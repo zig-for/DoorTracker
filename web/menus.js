@@ -189,8 +189,11 @@ const inRows = (choices, across) => choices.map((choice, place) => ({ ...choice,
 // pages: [{title, groups}]. With more than one page, each gets a tab. first: index of the page shown first
 // groups: lists of choices, each list in its own grid. A choice is {value, title, row, column, picture or text, taken}
 // size: side of a choice's button, in CSS pixels. pixels: false to scale the pictures smoothly instead of as pixel art
-function pickPicture(title, pages, size, { first = 0, pixels = true } = {}) {
+// cancelInLastRow: put Cancel at the right end of the last row of choices instead of below it, for a picker whose last
+// row is never full
+function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLastRow = false } = {}) {
   const dialog = $("picker"), tabs = dialog.querySelector(".picker-tabs");
+  dialog.classList.toggle("cancel-in-last-row", cancelInLastRow);
   let picked = null;
   const buildChoice = ({ value, title, row, column, picture, text, taken }) => {
     const button = element("button", { title, disabled: Boolean(taken), onclick: () => { picked = value; dialog.close(); } });

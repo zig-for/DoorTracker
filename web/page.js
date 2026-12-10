@@ -42,7 +42,8 @@ globalThis.page = {
   // The pickers and the menu return a promise of the value picked, or of null if nothing was picked
   pickBoss() { return pickPicture("Boss", [{ groups: [inRows(contents.bosses, 5)] }], 72); },
   pickEnemy() { return pickPicture("Enemy", [{ groups: [inRows(contents.enemies, 10)] }], 48); },
-  pickIcon(waysIn) { return pickPicture("Annotate door", [{ groups: [contents.icons, JSON.parse(waysIn)] }], 40); },
+  // The ways in take at most half of the last row, which leaves the rest of it for Cancel
+  pickIcon(waysIn) { return pickPicture("Annotate door", [{ groups: [contents.icons, JSON.parse(waysIn)] }], 40, { cancelInLastRow: true }); },
   async pickTile(name, unavailableTiles) {
     const unavailable = new Set(JSON.parse(unavailableTiles).map(String));
     const pages = contents.tilePages.map(({ title, groups }) => ({

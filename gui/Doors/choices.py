@@ -21,7 +21,9 @@ ICON_ROWS = (
     ("Fighter Sword", "Master Sword", "Tempered Sword", "Golden Sword", "Blue Shield", "Red Shield", "Mirror Shield", "Green Mail", "Blue Mail", "Red Mail"),
     ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)"),
 )
-MOST_ENTRANCES = 4  # the most entrances any dungeon has. ways_in puts REACHABLE in this column, after the entrances
+# The most entrances that are walked in by any dungeon has, and the most drops from outside. ways_in puts REACHABLE in
+# this column, after them
+MOST_ENTRANCES = 4
 # The text on the picker's button for each way in. An entrance has what its picture
 # on the icon sheet says, which is how players name it: its dungeon's initials and, on a second line in a dungeon that
 # has several, a compass letter. A drop from outside has a landing's triangle on its second line and, for Skull
@@ -62,15 +64,14 @@ WAY_IN_TEXTS = {
 
 
 def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> dict[str, int]:
-    """The last row of the door icon picker, below ICON_ROWS, as icon name -> column. The entrances in
-    dungeon_lobbies[world] take the columns from 0. REACHABLE is always in column MOST_ENTRANCES.
+    """The last row of the door icon picker, below ICON_ROWS, as icon name -> column. The entrances offered take the
+    columns from 0. REACHABLE is always in column MOST_ENTRANCES.
 
-    lobbies: offer the entrances. False leaves their columns empty. drops: the drops from outside to offer too, which
-    take the columns after REACHABLE.
+    lobbies: offer the entrances in dungeon_lobbies[world], on a door that can be one. drops: the drops from outside
+    to offer otherwise, on a door one can land at. No door can be both, so they share the columns.
     """
-    entrances = {name: column for column, name in enumerate(dungeon_lobbies[world])} if lobbies else {}
-    fallen = {name: MOST_ENTRANCES + 1 + column for column, name in enumerate(drops)}
-    return {**entrances, REACHABLE: MOST_ENTRANCES, **fallen}
+    entrances = list(dungeon_lobbies[world]) if lobbies else list(drops)
+    return {**{name: column for column, name in enumerate(entrances)}, REACHABLE: MOST_ENTRANCES}
 
 
 @dataclass(frozen=True)

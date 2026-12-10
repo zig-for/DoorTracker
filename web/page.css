@@ -109,5 +109,8 @@ dialog a { color: #8ab8ff; }
 .choices button { min-width: 0; padding: 2px; background: var(--panel); border: 1px solid transparent; white-space: pre-line; line-height: 1.15; }
 .choices button:hover:enabled { border-color: var(--text); }
 .choices button:disabled { opacity: 0.25; }
+/* Cancel at the right end of the last row of choices: moved up by that row, with no gap below the choices */
+#picker.cancel-in-last-row .choices { margin-bottom: 0; }
+#picker.cancel-in-last-row .answers { position: relative; width: fit-content; margin-left: auto; margin-top: calc(-1 * var(--choice-size)); height: var(--choice-size); align-items: center; }
 .choices img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .choices .pixels { image-rendering: pixelated; }
