@@ -13,13 +13,21 @@ from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, LOBBY_REACH, THUMB, BossSpot, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
-from gui.Doors.rooms import DOORS, DROP_ENDS, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.rooms import DOORS, DROP_ENDS, DROPS_IN, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
 COLLECTED_OPACITY = 0.35  # opacity of a collected check's picture
 
 Vector = tuple[float, float]
+Corners = tuple[Vector, ...]
+# The corners of the dot of a hole and of where a hole lands, relative to the dot's centre, for a dot of radius 1: a
+# triangle pointing down, and one pointing up. Each covers about what the circle of that radius does
+HOLE_CORNERS: Corners = ((-1.3, -0.75), (1.3, -0.75), (0.0, 1.5))
+LANDING_CORNERS: Corners = tuple((x, -y) for x, y in HOLE_CORNERS)
+# The marker of where a drop into a dungeon from outside lands is a landing's triangle of this radius, in world units.
+# It is as wide as the square of any other entrance's marker: 20
+DROP_MARKER_RADIUS = 20 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
 
 
 @dataclass(frozen=True)
@@ -72,6 +80,9 @@ class DoorIcon:
     name_below: bool  # True: draw the entrance's name below the icon. False: above it
     picture: str  # icon name, as pictures.icon takes it
     lobby: str | None  # the entrance's name. None for an annotation
+    # The corners of a marker that is a triangle, relative to (x, y): where a drop into the dungeon from outside lands.
+    # Empty for any other icon, which is a square. A triangle has a smaller black triangle in it in place of its picture
+    corners: Corners = ()
 
 
 @dataclass(frozen=True)
@@ -203,7 +214,8 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
         dx, dy = (0, 0) if lobby is None else model.lobby_direction(door)
         if lobby is not None:
             icon = "Drop" if "Drop" in lobby or "Drop" in door else lobby
-        found.append(DoorIcon(door, model.rooms.node(door), x, y, x + dx * LOBBY_REACH, y + dy * LOBBY_REACH, dy >= 0, icon, lobby))
+        corners = tuple((cx * DROP_MARKER_RADIUS, cy * DROP_MARKER_RADIUS) for cx, cy in LANDING_CORNERS) if door in DROPS_IN else ()
+        found.append(DoorIcon(door, model.rooms.node(door), x, y, x + dx * LOBBY_REACH, y + dy * LOBBY_REACH, dy >= 0, icon, lobby, corners))
     return found
 
 
@@ -225,13 +237,6 @@ def counts(model: GraphModel, node: Node, drops_left: Sequence[Drop]) -> list[Co
         if counted:
             found.append(Count(kind, left + 3, bottom - 3 - (COUNT_SIZE + 1) * len(found) - COUNT_SIZE, counted))
     return found
-
-
-Corners = tuple[Vector, ...]
-# The corners of the dot of a hole and of where a hole lands, relative to the dot's centre, for a dot of radius 1: a
-# triangle pointing down, and one pointing up. Each covers about what the circle of that radius does
-HOLE_CORNERS: Corners = ((-1.3, -0.75), (1.3, -0.75), (0.0, 1.5))
-LANDING_CORNERS: Corners = tuple((x, -y) for x, y in HOLE_CORNERS)
 
 
 @dataclass(frozen=True)

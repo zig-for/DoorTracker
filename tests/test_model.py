@@ -359,6 +359,19 @@ def test_a_hole_is_drawn_as_a_triangle_pointing_down_and_where_one_lands_as_one_
         assert drawing.door_look(model, other_door, selected).corners == ()
 
 
+def test_the_marker_of_where_a_drop_from_outside_lands_is_a_triangle_pointing_up():
+    for tab, landing, other_entrance in (("Skull_Woods", "Skull Drop Entrance Left", "Skull 1"), ("Hyrule_Castle", "Sewer Drop", "Hyrule Castle South")):
+        seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
+        model = new_model(tab)
+        model.show_seed(seed.links(decoupled=False), {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]})
+        corners = {icon.lobby: icon.corners for icon in drawing.door_icons(model)}
+        # The corner that is alone above the middle is the point. y grows downwards
+        assert len(corners[landing]) == 3
+        assert len([y for _x, y in corners[landing] if y < 0]) == 1
+        # Any other entrance's marker is a square, which is given no corners
+        assert corners[other_entrance] == ()
+
+
 def test_a_pit_that_is_two_holes_is_drawn_as_one_fall():
     # The Freezors pit: a hole that is a door, and one off the ledge that lands in the same room
     drop, hole = "Ice Freezors Hole", "Ice Freezors Ledge Hole"

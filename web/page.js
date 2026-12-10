@@ -377,6 +377,24 @@ function drawSquare(x, y, size, fill, edge, width) {
   context.strokeRect(x - size / 2, y - size / 2, size, size);
 }
 
+// Fills the polygon whose corners are given relative to (x, y), at a share of its size. Leaves its path current
+function fillPolygon(corners, x, y, share, fill) {
+  context.beginPath();
+  for (const [cornerX, cornerY] of corners) context.lineTo(x + cornerX * share, y + cornerY * share);
+  context.closePath();
+  context.fillStyle = fill;
+  context.fill();
+}
+
+// Whether the point (x, y) is in a polygon that has no dents, with both given relative to the same point
+function inPolygon(corners, x, y) {
+  const sides = corners.map(([ax, ay], number) => {
+    const [bx, by] = corners[(number + 1) % corners.length];
+    return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  });
+  return sides.every((side) => side >= 0) || sides.every((side) => side <= 0);
+}
+
 // Draws the plate of a boss or of a kill room enemy, centred on (x, y)
 function drawPlate(plate, x, y) {
   drawSquare(x, y, plate.size, plate.fill, plate.edge, 1);
@@ -439,10 +457,20 @@ function drawIcons(readable) {
       context.stroke();
       context.setLineDash([]);
     }
-    drawSquare(x, y, icon.lobby ? 20 : 18, icon.assumed ? "black" : "white", icon.lobby ? "#111" : "white", icon.lobby ? 2 : 1);
-    const image = icon.assumed || !icon.picture ? null : picture(icon.picture);
-    if (image) context.drawImage(image, x - 8, y - 8, 16, 16);
-    else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
+    if (icon.corners.length) {
+      // Where a drop from outside lands: a triangle, with a smaller black one in it in place of a picture
+      fillPolygon(icon.corners, x, y, 1, icon.assumed ? "black" : "white");
+      context.strokeStyle = "#111";
+      context.lineWidth = 2;
+      context.stroke();
+      if (icon.assumed) drawText("?", x, y + 1, 10, "white", "center");
+      else fillPolygon(icon.corners, x, y, 0.65, "black");
+    } else {
+      drawSquare(x, y, icon.lobby ? 20 : 18, icon.assumed ? "black" : "white", icon.lobby ? "#111" : "white", icon.lobby ? 2 : 1);
+      const image = icon.assumed || !icon.picture ? null : picture(icon.picture);
+      if (image) context.drawImage(image, x - 8, y - 8, 16, 16);
+      else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
+    }
     if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + (icon.below ? 19 : -19), 10, "white", "center", 3);
   }
   const size = scene.countSize;
@@ -525,7 +553,9 @@ function hitAt(point) {
   const [x, y] = worldPoint(point), { zoom } = cameras[shown];
   const icon = scene.icons.findLast((icon) => {
     const [cx, cy] = positions.rooms[icon.room];
-    return Math.abs(cx + icon.x - x) < 11 && Math.abs(cy + icon.y - y) < 11;
+    const fromIconX = x - cx - icon.x, fromIconY = y - cy - icon.y;
+    if (icon.corners.length) return inPolygon(icon.corners, fromIconX, fromIconY);
+    return Math.abs(fromIconX) < 11 && Math.abs(fromIconY) < 11;
   });
   if (icon) return { icon, room: icon.room, text: icon.text };
 

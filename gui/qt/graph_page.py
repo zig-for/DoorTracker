@@ -593,14 +593,23 @@ class IconItem(QGraphicsItem):
         self.name_below = icon.name_below
         self.origin = QPointF(icon.door_x, icon.door_y)
         self.spot = QPointF(icon.x, icon.y)
+        self.corners = icon.corners
 
     def boundingRect(self):
         rect = QRectF(self.spot.x() - 60, self.spot.y() - 30, 120, 60)
         return rect.united(QRectF(self.origin.x() - 2, self.origin.y() - 2, 4, 4))
 
+    def triangle(self, share: float) -> QPolygonF:
+        """The marker's triangle, at a share of its size."""
+        return QPolygonF([QPointF(self.spot.x() + x * share, self.spot.y() + y * share) for x, y in self.corners])
+
     def shape(self):
         path = QPainterPath()
-        path.addRect(QRectF(self.spot.x() - 11, self.spot.y() - 11, 22, 22))
+        if self.corners:
+            path.addPolygon(self.triangle(1))
+            path.closeSubpath()
+        else:
+            path.addRect(QRectF(self.spot.x() - 11, self.spot.y() - 11, 22, 22))
         return path
 
     def paint(self, painter, option, widget=None):
@@ -612,14 +621,24 @@ class IconItem(QGraphicsItem):
         assumed = bool(self.lobby) and self.page.model.assumed(self.door)
         painter.setPen(QPen(QColor("#111") if self.lobby else QColor("white"), 2 if self.lobby else 1))
         painter.setBrush(QColor("black" if assumed else "white"))
-        painter.drawRect(box.adjusted(-1, -1, 1, 1) if self.lobby else box)
+        if self.corners:
+            painter.drawPolygon(self.triangle(1))
+            box.translate(0, 1)
+        else:
+            painter.drawRect(box.adjusted(-1, -1, 1, 1) if self.lobby else box)
         if assumed:
             font = QFont()
-            font.setPixelSize(15)
+            # Smaller in a triangle, which is narrower than a square where the question mark is
+            font.setPixelSize(10 if self.corners else 15)
             font.setBold(True)
             painter.setFont(font)
             painter.setPen(QColor("white"))
             painter.drawText(box, Qt.AlignmentFlag.AlignCenter, "?")
+        elif self.corners:
+            # Where a drop from outside lands: a smaller black triangle in place of a picture
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("black"))
+            painter.drawPolygon(self.triangle(0.65))
         elif self.icon is not None:
             draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), self.icon)
         if self.lobby:
