@@ -7,7 +7,7 @@ from gui.Doors import drawing, seed_map
 from gui.Doors.bosses import BOSS_ROOMS
 from gui.Doors.graph_model import THUMB
 from gui.Doors.randomizer import doors_and_portals
-from gui.Doors.rooms import DOORS, INTERIOR_DOORS, SPLIT, SUPERTILES, Node, supertile
+from gui.Doors.rooms import DOORS, DROP_ENDS, INTERIOR_DOORS, MANUAL_DROPS, SPLIT, SUPERTILES, EdgeKind, Node, supertile
 from support import VANILLA, a_rom, grow, joined_doors, new_model, next_link, open_doors, point_in, positions
 
 
@@ -300,12 +300,39 @@ def test_a_fall_links_the_hole_to_where_it_landed_when_drops_are_shuffled():
     assert shuffled.fell(*fall) is None
     assert shuffled.fell(attic, 350, 140, below, 340, 140) == link[1]
     assert len(shuffled.door_links) == 2
-    # A hole that is not a door is not linked: the one off the big key's landing, in a room with two that are
-    pit_room, basement = DOORS["PoD Pit Room Freefall"].tile, DOORS["PoD Stalfos Basement Drop Entrance"].tile
-    assert new_model("Palace_of_Darkness", vanilla_drops=False).fell(pit_room, 292, 138, basement, 292, 138) is None
     # With holes landing where the original game's do, a fall links nothing
     as_they_were = new_model("Swamp_Palace")
     assert as_they_were.fell(*fall) is None and as_they_were.door_links == []
+
+
+def test_a_hole_that_is_a_door_only_for_shuffled_drops_is_a_line_between_its_rooms_otherwise():
+    # The top floor of Hera: two holes down to the floor below, and one to the fairies
+    star, normal, chain = "Hera 5F Star Hole", "Hera 5F Normal Holes", "Hera 5F Pothole Chain"
+    fairies_landing = "Hera Fairies Drop Entrance"
+    top, below, fairies = DOORS[star].tile, DOORS["Hera 4F Drop Entrance"].tile, DOORS[fairies_landing].tile
+
+    def dots(model, tile):
+        return {dot.door for dot in model.door_dots(Node(*tile))}
+
+    def falls(model):
+        return [(edge.a, edge.b) for edge in model.edges() if edge.kind is EdgeKind.HOLE and edge.a in (star, normal, chain)]
+
+    as_they_were = new_model("Tower_of_Hera")
+    as_they_were.add_tile(top, has_been_lit=True)
+    assert not dots(as_they_were, top) & {star, normal, chain} and not dots(as_they_were, below) & DROP_ENDS
+    # The floor below has doors of its own, so the fall brings it onto the map. The fairies' room has none
+    assert below in as_they_were.tiles and fairies not in as_they_were.tiles
+    # One line for the floor below, though two holes fall to it
+    assert falls(as_they_were) == [(star, MANUAL_DROPS[star])]
+    as_they_were.add_tile(fairies, has_been_lit=True)
+    assert falls(as_they_were) == [(star, MANUAL_DROPS[star]), (chain, fairies_landing)] and dots(as_they_were, fairies) == set()
+
+    shuffled = new_model("Tower_of_Hera", vanilla_drops=False)
+    shuffled.add_tile(top, has_been_lit=True)
+    assert {star, normal, chain} <= dots(shuffled, top) and falls(shuffled) == [] and below not in shuffled.tiles
+    # The holes that fall to the floor below in the original game, landing with the fairies in this seed
+    shuffled.add_link(normal, fairies_landing)
+    assert fairies in shuffled.tiles and dots(shuffled, fairies) == {fairies_landing}
 
 
 def test_the_big_chest_rooms_landing_is_beside_the_chest_when_drops_are_shuffled():

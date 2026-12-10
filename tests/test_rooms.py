@@ -4,7 +4,7 @@ import ast
 
 from data.doors_data import door_coordinates
 from gui.Doors.randomizer import syntax
-from gui.Doors.rooms import DOORS, ROOM_LINKS, ROOM_PORTS, SPLIT, SUPERTILES, WARP_SPOTS, WHOLE
+from gui.Doors.rooms import DOORS, ROOM_LINKS, ROOM_PORTS, SPLIT, SUPERTILES, WARP_SPOTS, WHOLE, find_hole
 from gui.Doors.rules import called
 
 from ALttPDoorRandomizer import Doors  # noqa: E402  after gui.Doors.randomizer, which makes it importable
@@ -44,6 +44,13 @@ def test_warps_and_holes_run_between_two_supertiles():
         assert link.a not in DOORS and link.b not in DOORS, link
         for view in (SPLIT, WHOLE):
             assert view.node(link.a).tile == start.tile and view.node(link.b).tile == end.tile
+
+
+def test_the_hole_fallen_down_is_the_one_with_the_nearest_pit():
+    top_of_hera = DOORS["Hera 5F Normal Holes"].tile
+    # A pit in the west of the room. The door of the fenced holes is nearer to it than the door of its own hole
+    assert find_hole(top_of_hera, 112, 160) == "Hera 5F Normal Holes"
+    assert find_hole(top_of_hera, 170, 90) == "Hera 5F Pothole Chain"
 
 
 def test_every_known_spot_is_of_a_warp_or_hole_that_is_drawn():

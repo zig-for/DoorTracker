@@ -129,6 +129,7 @@ MANUAL_REGIONS_ADDED = {
     "Ice Dead End WS": "Ice Big Key",
 }
 
+# Hole that is a door -> the door where it lands in the original game
 MANUAL_DROPS = {
     "Ice Bomb Drop Hole": "Ice Stalfos Hint Drop Entrance",
     "Ice Crystal Block Hole": "Ice Switch Room Drop Entrance",
@@ -146,6 +147,34 @@ MANUAL_DROPS = {
     "GT Bob's Room Hole": "GT Ice Armos Drop Entrance",
     "GT Falling Torches Hole": "GT Staredown Drop Entrance",
     "GT Moldorm Hole": "GT Moldorm Pit Drop Entrance",
+}
+# More holes and where each lands in the original game. These are doors only for a seed that shuffles where holes
+# land. For any other seed their doors are left off the map, and each fall is drawn as a line between its two rooms
+SHUFFLED_DROPS = {
+    "Eastern Courtyard Potholes": "Eastern Fairies Drop Entrance",
+    "Hera Beetles Holes Landing": "Hera Up Stairs Landing Drop Entrance",
+    "Hera Startile Corner Holes Landing": "Hera Down Stairs Landing Drop Entrance",
+    "Hera Startile Wide Holes": "Hera Back Drop Entrance",
+    "Hera Big Chest Landing Holes": "Hera Startile Wide Drop Entrance",
+    "Hera 5F Star Hole": "Hera Big Chest Landing Drop Entrance",
+    "Hera 5F Pothole Chain": "Hera Fairies Drop Entrance",
+    "Hera 5F Normal Holes": "Hera 4F Drop Entrance",
+    "Hera Boss Outer Hole": "Hera 5F Drop Entrance",
+    "PoD Big Key Landing Hole": "PoD Stalfos Basement Left Drop Entrance",
+    "Ice Backwards Room Hole": "Ice Fairy Drop Entrance",
+}
+SHUFFLED_DROP_DOORS = frozenset(SHUFFLED_DROPS) | frozenset(SHUFFLED_DROPS.values())
+MANUAL_DROPS |= SHUFFLED_DROPS
+# Hole that is not a door -> the hole that is one and has the same landing in a seed that shuffles where holes land.
+# Such a seed gives each landing to a group of holes: the sources of a Terminal in data/terminals.yaml, on the
+# randomizer's NewGeneration branch. In the original game the holes of a group can land in different regions
+HOLE_GROUPS = {
+    "Hera Beetles Holes Front": "Hera Beetles Holes Landing",
+    "Hera Startile Corner Holes Front": "Hera Startile Corner Holes Landing",
+    "Hera 4F Holes": "Hera Big Chest Landing Holes",
+    "Hera Boss Inner Hole": "Hera Boss Outer Hole",
+    "Ice Freezors Bomb Hole": "Ice Freezors Hole",
+    "Ice Crystal Right Blue Hole": "Ice Crystal Block Hole",
 }
 
 DEFAULT_DOORS = {}
@@ -174,7 +203,7 @@ class ShuffledLanding(NamedTuple):
 # That is right under the chest, so the landing is placed a little lower, clear of the chest's square
 SHUFFLED_LANDINGS = {"Ice Big Chest View Drop Entrance": ShuffledLanding("Ice Big Chest Landing", 72 / 512, 384 / 512)}
 
-# Rooms with no doors, by region
+# Rooms that are only fallen into and warped out of, by region. Each one's only door is where the fall lands
 DOORLESS_ROOMS = {
     "Ice Fairy": DoorlessRoom((15, 4), "Ice_Palace", 0.75, 0.25),
     "Eastern Fairies": DoorlessRoom((9, 8), "Eastern_Palace", 0.5, 0.31),
@@ -198,14 +227,10 @@ WARP_TILES = {
     "GT Warp Maze - Rail Choice Right Warp": (152, 344),
     "GT Hidden Star Warp": (392, 392),
 }
-# The middle of each hole's pit, likewise
+# The middle of the pit of each hole that is not a door, likewise
 PITS = {
-    # The left of the room's two
-    "Eastern Courtyard Potholes": (224, 128),
     "Ice Freezors Ledge Hole": (184, 392),
     "Ice Crystal Right Blue Hole": (384, 384),
-    # The left of the room's two
-    "Ice Backwards Room Hole": (336, 112),
 }
 # Known warp tile and hole positions. warp or hole: (start, landing), each 0..1 in its supertile picture. A hole
 # with none is drawn from the bottom of its room to the top of the one below
@@ -213,8 +238,12 @@ WARP_SPOTS = {
     **{name: ((x / 512, y / 512), (x / 512, y / 512)) for name, (x, y) in (WARP_TILES | PITS).items()},
     # This warp and the Warp Hint's lead to each other: each end is the room's own tile
     "PoD Warp Room Warp": ((360 / 512, 136 / 512), (392 / 512, 136 / 512)),
-    # Off the east side of the landing, where its rail has a gap. A fall lands at the same place in the room below
-    "PoD Big Key Landing Hole": ((0.57, 0.27), (0.57, 0.27)),
+}
+# Hole door -> the middles of its pits other than the one the door is on, 0..512 in its supertile's picture. For a
+# hole that is many pits, in a room that has other holes too: the nearest pit says which hole was fallen down. These
+# are the pits in the room's picture. Its star tile swaps them for others, which are not listed
+MORE_PITS = {
+    "Hera 5F Normal Holes": ((112, 160), (112, 224), (112, 336), (112, 400), (52, 270), (336, 240), (296, 328)),
 }
 
 
@@ -300,6 +329,8 @@ def _build_room_links() -> tuple[Mapping[str, Door], tuple[RoomLink, ...]]:
         for name, target in pairs:
             if name in MANUAL_DROPS or name in DOORS:
                 continue  # door-to-door drop, handled elsewhere
+            if name in HOLE_GROUPS and name not in WARP_SPOTS:
+                continue  # its pits have no place of their own: the door of its group stands for it
             start = next((p for p in map(place_of, home.get(name, [])) if p is not None), None)
             if start is None:
                 continue
@@ -505,11 +536,19 @@ def find_hole(tile: Tile, x: float, y: float) -> str | None:
     For a hole that is not a door, gives the hole that is one and falls between the same rooms. None if there is
     no such door, or the supertile has no holes.
     """
-    holes: list[tuple[Door, str | None]] = [(DOORS[hole], hole) for hole in MANUAL_DROPS if DOORS[hole].tile == tile]
-    holes += [(ROOM_PORTS[link.a], link.drop) for link in ROOM_LINKS if link.kind is EdgeKind.HOLE and ROOM_PORTS[link.a].tile == tile]
-    if not holes:
+    # (place of a pit in game pixels, the hole door it is a pit of)
+    pits: list[tuple[tuple[float, float], str | None]] = []
+    for hole in MANUAL_DROPS:
+        if DOORS[hole].tile == tile:
+            pits.append(((DOORS[hole].x * 512, DOORS[hole].y * 512), hole))
+            pits += [(place, hole) for place in MORE_PITS.get(hole, ())]
+    for link in ROOM_LINKS:
+        port = ROOM_PORTS[link.a]
+        if link.kind is EdgeKind.HOLE and port.tile == tile:
+            pits.append(((port.x * 512, port.y * 512), link.drop))
+    if not pits:
         return None
-    return min(holes, key=lambda hole: math.dist((hole[0].x * 512, hole[0].y * 512), (x, y)))[1]
+    return min(pits, key=lambda pit: math.dist(pit[0], (x, y)))[1]
 
 
 def find_landing(tile: Tile, x: float, y: float) -> str | None:

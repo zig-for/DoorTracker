@@ -591,6 +591,20 @@ def test_a_shuffled_fall_into_the_big_chests_room_lands_beside_the_chest():
     assert model.check_state(name) is CheckState.OPEN
 
 
+def test_a_hole_that_is_not_a_door_lands_where_the_door_of_its_group_is_linked_to():
+    # The holes of Hera's fourth floor are not a door. A seed that shuffles drops lands them where it lands the holes
+    # beside the big chest, which are one
+    name = "Tower of Hera - Big Chest"
+    model = new_model("Tower_of_Hera", vanilla_drops=False)
+    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_lobby_door("Hera 4F Down Stairs", "Tower_of_Hera")
+    # The only other way to the chest from this floor takes the hookshot
+    hold(model, frozenset(READABLE - {"Hookshot"}))
+    assert model.check_state(name) is CheckState.BLOCKED
+    model.add_link("Hera Big Chest Landing Holes", "Hera Big Chest Landing Drop Entrance")
+    assert model.check_state(name) is CheckState.OPEN
+
+
 def test_a_hole_leads_where_it_did_only_when_drops_are_not_shuffled():
     # The chest is where the pit room's freefall lands in the original game
     name = "Palace of Darkness - Stalfos Basement"

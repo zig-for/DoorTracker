@@ -27,10 +27,12 @@ class DoorEntry(TypedDict):
     name: str
 
 
-def add_manual_drop(source, source_eg_tile, dest_eg_tile, dest_region=None):
-    if dest_region is None:
-        dest_region = dict(falldown_pits)[source]
-    dest = f"{dest_region} Drop Entrance"
+def add_manual_drop(source, source_eg_tile, dest_eg_tile, dest=None):
+    """Make a hole a door, and a door where it lands in the original game: "<region> Drop Entrance", or dest for a
+    region that two holes land in at different places."""
+    dest_region = dict(falldown_pits)[source]
+    if dest is None:
+        dest = f"{dest_region} Drop Entrance"
     doors_data[source] = (source_eg_tile, "Dn", "00")
     doors_data[dest] = (dest_eg_tile, "Up", "00")
     doors_to_regions[dest] = dest_region
@@ -560,7 +562,10 @@ door_coordinates.update(
                 "y": 51,
                 "name": "Eastern Courtyard N",
             },
+            # The left of the room's two
+            {"x": 224, "y": 128, "name": "Eastern Courtyard Potholes"},
         ],
+        (9, 8): [{"x": 248, "y": 124, "name": "Eastern Fairies Drop Entrance"}],
         (10, 10): [
             {
                 "x": 33,
@@ -1091,6 +1096,11 @@ door_coordinates.update(
                 "y": 344,
                 "name": "Hera Lobby Up Stairs",
             },
+            # A fall lands at the foot of the stairs. Placed below that, clear of the stairs' door
+            {"x": 368, "y": 412, "name": "Hera Up Stairs Landing Drop Entrance"},
+            {"x": 136, "y": 412, "name": "Hera Down Stairs Landing Drop Entrance"},
+            # Below the chest, clear of it
+            {"x": 256, "y": 200, "name": "Hera Back Drop Entrance"},
         ],
         (7, 8): [
             {
@@ -1155,6 +1165,11 @@ door_coordinates.update(
                 "y": 129,
                 "name": "Hera Startile Wide Up Stairs",
             },
+            # Each room's holes get one door, on one of its pits
+            {"x": 336, "y": 420, "name": "Hera Beetles Holes Landing"},
+            {"x": 128, "y": 414, "name": "Hera Startile Corner Holes Landing"},
+            {"x": 336, "y": 128, "name": "Hera Startile Wide Holes"},
+            {"x": 256, "y": 132, "name": "Hera Startile Wide Drop Entrance"},
         ],
         (7, 2): [
             {
@@ -1167,6 +1182,10 @@ door_coordinates.update(
                 "y": 129,
                 "name": "Hera 4F Up Stairs",
             },
+            # The pit left of the big chest
+            {"x": 204, "y": 116, "name": "Hera Big Chest Landing Holes"},
+            {"x": 256, "y": 164, "name": "Hera Big Chest Landing Drop Entrance"},
+            {"x": 224, "y": 236, "name": "Hera 4F Drop Entrance"},
         ],
         (7, 1): [
             {
@@ -1179,14 +1198,24 @@ door_coordinates.update(
                 "y": 129,
                 "name": "Hera 5F Up Stairs",
             },
+            # The star tile opens this hole, over the big chest. The room's picture is without it
+            {"x": 256, "y": 148, "name": "Hera 5F Star Hole"},
+            # The fenced holes in the north west
+            {"x": 176, "y": 88, "name": "Hera 5F Pothole Chain"},
+            {"x": 216, "y": 248, "name": "Hera 5F Normal Holes"},
+            # A fall from the boss lands where the star hole is. Placed to its right, clear of it
+            {"x": 328, "y": 148, "name": "Hera 5F Drop Entrance"},
         ],
         (7, 0): [
             {
                 "x": 431,
                 "y": 129,
                 "name": "Hera Boss Down Stairs",
-            }
+            },
+            # The west side of the pit around the arena
+            {"x": 136, "y": 256, "name": "Hera Boss Outer Hole"},
         ],
+        (7, 10): [{"x": 176, "y": 92, "name": "Hera Fairies Drop Entrance"}],
         (0, 14): [
             {
                 "x": 127,
@@ -1455,6 +1484,8 @@ door_coordinates.update(
                 "y": 226,
                 "name": "PoD Pit Room Freefall",
             },
+            # The east side of the landing, which is jumped off. North of the gap in its rail, clear of the chest
+            {"x": 288, "y": 104, "name": "PoD Big Key Landing Hole"},
         ],
         (10, 0): [
             {
@@ -1472,6 +1503,7 @@ door_coordinates.update(
                 "y": 226,
                 "name": "PoD Stalfos Basement Drop Entrance",
             },
+            {"x": 342, "y": 136, "name": "PoD Stalfos Basement Left Drop Entrance"},
         ],
         (10, 2): [
             {
@@ -3053,7 +3085,10 @@ door_coordinates.update(
                 "y": 380,
                 "name": "Ice Crystal Block Hole",
             },
+            # The left of the room's two
+            {"x": 336, "y": 112, "name": "Ice Backwards Room Hole"},
         ],
+        (15, 4): [{"x": 424, "y": 116, "name": "Ice Fairy Drop Entrance"}],
         (14, 11): [
             {
                 "x": 383,
@@ -5553,6 +5588,18 @@ add_manual_drop("Mire Attic Hint Hole", 0x97, 0xD1)
 add_manual_drop("GT Bob's Room Hole", 0x8C, 0x1C)
 add_manual_drop("GT Falling Torches Hole", 0x3D, 0x96)
 add_manual_drop("GT Moldorm Hole", 0x4D, 0xA6)
+add_manual_drop("Eastern Courtyard Potholes", 0xA9, 0x89)
+add_manual_drop("Hera Beetles Holes Landing", 0x31, 0x77)
+add_manual_drop("Hera Startile Corner Holes Landing", 0x31, 0x77)
+add_manual_drop("Hera Startile Wide Holes", 0x31, 0x77)
+add_manual_drop("Hera Big Chest Landing Holes", 0x27, 0x31)
+add_manual_drop("Hera 5F Star Hole", 0x17, 0x27)
+add_manual_drop("Hera 5F Pothole Chain", 0x17, 0xA7)
+add_manual_drop("Hera 5F Normal Holes", 0x17, 0x27)
+add_manual_drop("Hera Boss Outer Hole", 0x07, 0x17)
+# The Freefall lands in the same region, further right
+add_manual_drop("PoD Big Key Landing Hole", 0x3A, 0x0A, "PoD Stalfos Basement Left Drop Entrance")
+add_manual_drop("Ice Backwards Room Hole", 0x9E, 0x4F)
 
 # These are tiles which only have single paths through them and can be ignored when mapping
 complex_tiles = {

@@ -56,6 +56,7 @@ from gui.Doors.rooms import (
     DROPS_IN,
     Box,
     EdgeKind,
+    HOLE_GROUPS,
     HOLES,
     Node,
     INTERIOR_DOORS,
@@ -63,6 +64,7 @@ from gui.Doors.rooms import (
     MANUAL_REGIONS_ADDED,
     ONE_WAY,
     ROOM_LINKS,
+    SHUFFLED_DROP_DOORS,
     SHUFFLED_LANDINGS,
     VALID_AUTO_LINKS,
     Rooms,
@@ -711,6 +713,11 @@ class GraphModel:
         original game's do."""
         return bool(self.settings.get("vanilla_drops")) and (door in MANUAL_DROPS or door in DROP_ENDS)
 
+    def hidden(self, door: str) -> bool:
+        """Whether a door is left off the map: a hole or landing that is a door only for a seed that shuffles where
+        holes land, with holes landing where the original game's do."""
+        return bool(self.settings.get("vanilla_drops")) and door in SHUFFLED_DROP_DOORS
+
     def can_link(self, door: str, linked_door: str) -> bool:
         """Whether two doors can be linked by the player. A hole is linked only to where a hole lands, and nothing
         else is linked to there."""
@@ -937,7 +944,7 @@ class GraphModel:
         # Add the supertiles that fixed connections lead to. That can show more parts, which lead further.
         while True:
             doors = self._reachable_doors(both_ways=False)
-            led_to = {DOORS[door].tile for door in doors if door in DOORS} - set(self.tiles)
+            led_to = {DOORS[door].tile for door in doors if door in DOORS and not self.hidden(door)} - set(self.tiles)
             if not led_to:
                 break
             for tile in sorted(led_to):
@@ -965,6 +972,10 @@ class GraphModel:
             adjacency[a].add(b)
             if both_ways or a not in ONE_WAY:
                 adjacency[b].add(a)
+        if moved:
+            # A hole that is not a door lands where the door of its group is linked to
+            for hole, door in HOLE_GROUPS.items():
+                adjacency[hole].add(door)
         # A dependent passage exits through its controller door
         for passage, door in out_by_door.items():
             adjacency[passage].add(door)
@@ -1027,6 +1038,11 @@ class GraphModel:
                 # A fall is tracked as a link too, and nothing comes up out of a hole
                 if b not in ONE_WAY:
                     leads[a].append(SHUFFLED_LANDINGS[b].region if b in SHUFFLED_LANDINGS and not falls else b)
+        if not falls:
+            # A hole that is not a door lands where the door of its group is linked to
+            for hole, door in HOLE_GROUPS.items():
+                if door in leads:
+                    leads[hole] = list(leads[door])
         return leads
 
     def _walk(self, starts: list[str], items: frozenset[str] | None, falls: bool | None = None) -> tuple[dict[str, int], frozenset[str], set[str]]:
@@ -1161,7 +1177,7 @@ class GraphModel:
                 continue
             if any(node.tile == tile for node in self.kept_expanded) or self.is_hidden_dark(tile):
                 continue
-            exits = [d for d in supertile(tile).doors if d not in INTERIOR_DOORS]
+            exits = [d for d in supertile(tile).doors if d not in INTERIOR_DOORS and not self.hidden(d)]
             if any(d in lobbies for d in exits):
                 continue
             linked = {d for d in exits if d in links}
@@ -1433,10 +1449,18 @@ class GraphModel:
             edges.append(Edge(a, b, EdgeKind.INTERIOR))
         # Drops can be shuffled: only assumed when the vanilla_drops setting is on
         vanilla_drops = MANUAL_DROPS if self.settings.get("vanilla_drops") else {}
+        fallen_between = set()
         for a, b in vanilla_drops.items():
             if frozenset((a, b)) in seen or self.has_target(a):
                 continue
-            if self.rooms.node(a) not in known or self.rooms.node(b) not in known:
+            na, nb = self.rooms.node(a), self.rooms.node(b)
+            if na not in known or nb not in known:
+                continue
+            if self.hidden(a):
+                # Drawn as a hole that is not a door is: one line for the two rooms, however many holes fall between them
+                if (na, nb) not in fallen_between and not self.is_hidden_dark(na.tile) and not self.is_hidden_dark(nb.tile):
+                    fallen_between.add((na, nb))
+                    edges.append(Edge(a, b, EdgeKind.HOLE))
                 continue
             if not self._door_visible(a) or not self._door_visible(b):
                 continue
@@ -1741,7 +1765,7 @@ class GraphModel:
         """The door dots drawn on a node."""
         dots = []
         for door in self.rooms.doors(node):
-            if entrance_only(door):
+            if entrance_only(door) or self.hidden(door):
                 continue
             if not self._door_visible(door):
                 continue
