@@ -607,15 +607,18 @@ class GraphModel:
         """The player fell down a hole at (from_x, from_y) of one supertile and landed at (x, y) of another, each in
         game pixels: link the hole to where it landed.
 
-        Returns the door landed at, or None if no link was made: holes land where the original game's do, the hole
-        is linked already, or the hole or the landing is not a door.
+        A seed lands each hole in one place and no two holes in the same place, so the link takes the place of any
+        other link the hole or the landing has.
+
+        Returns the door landed at, or None if no link was made: holes land where the original game's do, the two
+        are linked already, or the hole or the landing is not a door.
         """
         hole, landing = rooms.find_hole(from_tile, from_x, from_y), rooms.find_landing(tile, x, y, self.landings())
         if hole is None or landing is None or not self.can_link(hole, landing):
             return None
-        if any(hole in (link.door, link.linked_door) for link in self.door_links):
+        if any({link.door, link.linked_door} == {hole, landing} for link in self.door_links):
             return None
-        # A landing that is linked already gets this link too: two holes can land in one place
+        self.door_links = [link for link in self.door_links if not {link.door, link.linked_door} & {hole, landing}]
         self.add_link(hole, landing)
         return landing
 

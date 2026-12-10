@@ -389,10 +389,14 @@ def test_a_fall_links_the_hole_to_where_it_landed_when_drops_are_shuffled():
     shuffled = new_model("Swamp_Palace", drop_shuffle=True)
     assert shuffled.fell(*fall) == link[1]
     assert [(made.door, made.linked_door) for made in shuffled.door_links] == [link]
-    # The same fall again links nothing more, and the other pit can land in the same place
+    # The same fall again links nothing more
     assert shuffled.fell(*fall) is None
+    # The other pit landing in the same place takes the landing from the first
     assert shuffled.fell(attic, 350, 140, below, 340, 140) == link[1]
-    assert len(shuffled.door_links) == 2
+    assert [(made.door, made.linked_door) for made in shuffled.door_links] == [("Swamp Attic Right Pit", link[1])]
+    # That pit landing somewhere else next is linked to there instead
+    assert shuffled.fell(attic, 350, 140, below, 140, 140) == "Swamp West Ledge Drop Entrance"
+    assert [(made.door, made.linked_door) for made in shuffled.door_links] == [("Swamp Attic Right Pit", "Swamp West Ledge Drop Entrance")]
     # With holes landing where the original game's do, a fall links nothing
     as_they_were = new_model("Swamp_Palace")
     assert as_they_were.fell(*fall) is None and as_they_were.door_links == []

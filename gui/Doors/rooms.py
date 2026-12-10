@@ -174,6 +174,7 @@ HOLE_GROUPS = {
     "Hera 4F Holes": "Hera Big Chest Landing Holes",
     "Hera Boss Inner Hole": "Hera Boss Outer Hole",
     "Ice Freezors Bomb Hole": "Ice Freezors Hole",
+    "Ice Freezors Ledge Hole": "Ice Freezors Hole",
     "Ice Crystal Right Blue Hole": "Ice Crystal Block Hole",
 }
 
