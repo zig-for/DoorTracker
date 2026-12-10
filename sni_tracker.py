@@ -104,6 +104,15 @@ def des_data(mem_request_names, mem_data):
     return data
 
 
+def position_of(data: Mapping[str, str]) -> tuple[tuple[int, int], int, int]:
+    """Where the player is, from the link_x and link_y of a reading: (supertile, x, y), with x and y in game pixels
+    within the supertile."""
+    column, row = int(data["link_x"][2:], 16), int(data["link_y"][2:], 16)
+    x = (column % 2 * 255) + int(data["link_x"][:2], 16)
+    y = (row % 2 * 255) + int(data["link_y"][:2], 16)
+    return (column // 2, row // 2), x, y
+
+
 def find_closest_door(x, y, tile, layer, closest_distance=128):
     #  X and Y are none when dropping in a hole
     everything = door_coordinates.get(tile)
@@ -430,7 +439,13 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     # A stay the tracker joined part way through says nothing either way
                     stay.fell_in = True
                 elif stay.eg_tile is not None and stay.current_x is not None and stay.current_y is not None:
-                    stay.fell_from = (stay.eg_tile, stay.current_x, stay.current_y)
+                    if stay.fell_from is None:
+                        stay.fell_from = (stay.eg_tile, stay.current_x, stay.current_y)
+                    # Where the player is as they fall is what says which hole it is, so that is taken for as long
+                    # as they are still in the room they fell from
+                    falling_in, falling_x, falling_y = position_of(data)
+                    if falling_in == stay.eg_tile == tile_of(int(data["dungeon_room"], 16)):
+                        stay.fell_from = (falling_in, falling_x, falling_y)
                 stay.previous_tile = stay.current_tile = None
                 game.was_falling = True
                 continue
@@ -444,19 +459,15 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             # TODO: Check doors to see if they're entrances and add lobbies?
 
             eg_tile = stay.eg_tile = tile_of(int(data["dungeon_room"], 16))
-            current_x_supertile = int(data["link_x"][2:], 16) // 2
-            current_y_supertile = int(data["link_y"][2:], 16) // 2
+            standing_in, current_x, current_y = position_of(data)
 
-            if eg_tile != (current_x_supertile, current_y_supertile):
-                print(f"Supertile mismatch: {eg_tile} != {current_x_supertile}, {current_y_supertile}")
+            if eg_tile != standing_in:
+                print(f"Supertile mismatch: {eg_tile} != {standing_in[0]}, {standing_in[1]}")
                 continue
 
             dp_content = ui.maps[dungeon_ids[data["dungeon"]]]
 
-            current_x_subtile = int(data["link_x"][2:], 16) % 2
-            current_y_subtile = int(data["link_y"][2:], 16) % 2
-            current_x = stay.current_x = (current_x_subtile * 255) + int(data["link_x"][:2], 16)
-            current_y = stay.current_y = (current_y_subtile * 255) + int(data["link_y"][:2], 16)
+            stay.current_x, stay.current_y = current_x, current_y
 
             if eg_tile not in dp_content.tiles:
                 dp_content.auto_add_tile(eg_tile, was_lit=not is_dark, player=(current_x, current_y))

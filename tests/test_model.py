@@ -265,7 +265,7 @@ def test_adding_a_room_does_not_move_the_rooms_already_there():
 def test_a_hole_is_linked_only_to_where_a_hole_lands_and_nothing_else_is_linked_to_there():
     hole, landing = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance"
     stairs = ("Hera Lobby Key Stairs", "Hera Tile Room Up Stairs")
-    shuffled = new_model("Ice_Palace", vanilla_drops=False)
+    shuffled = new_model("Ice_Palace", drop_shuffle=True)
     assert shuffled.can_link(hole, landing) and shuffled.can_link(*stairs)
     assert not shuffled.can_link(stairs[0], landing) and not shuffled.can_link(hole, stairs[1])
     # Auto-tracking makes no such link either
@@ -279,7 +279,7 @@ def test_a_hole_keeps_the_room_it_lands_in_on_the_map_only_when_drops_are_not_sh
     hole, landing = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance"
     below = DOORS[landing].tile
     for as_they_were in (True, False):
-        model = new_model("Ice_Palace", vanilla_drops=as_they_were)
+        model = new_model("Ice_Palace", drop_shuffle=not as_they_were)
         model.add_tile(DOORS[hole].tile, has_been_lit=True)
         assert (below in model.tiles) is as_they_were
         # Added by the player and then removed, it comes back only where the hole is known to land in it
@@ -293,7 +293,7 @@ def test_a_fall_links_the_hole_to_where_it_landed_when_drops_are_shuffled():
     # Down the attic's left pit, landing where its right pit does in the original game
     fall = (attic, 140, 140, below, 340, 140)
     link = ("Swamp Attic Left Pit", "Swamp Barrier Ledge Drop Entrance")
-    shuffled = new_model("Swamp_Palace", vanilla_drops=False)
+    shuffled = new_model("Swamp_Palace", drop_shuffle=True)
     assert shuffled.fell(*fall) == link[1]
     assert [(made.door, made.linked_door) for made in shuffled.door_links] == [link]
     # The same fall again links nothing more, and the other pit can land in the same place
@@ -327,7 +327,7 @@ def test_a_hole_that_is_a_door_only_for_shuffled_drops_is_a_line_between_its_roo
     as_they_were.add_tile(fairies, has_been_lit=True)
     assert falls(as_they_were) == [(star, MANUAL_DROPS[star]), (chain, fairies_landing)] and dots(as_they_were, fairies) == set()
 
-    shuffled = new_model("Tower_of_Hera", vanilla_drops=False)
+    shuffled = new_model("Tower_of_Hera", drop_shuffle=True)
     shuffled.add_tile(top, has_been_lit=True)
     assert {star, normal, chain} <= dots(shuffled, top) and falls(shuffled) == [] and below not in shuffled.tiles
     # The holes that fall to the floor below in the original game, landing with the fairies in this seed
@@ -339,7 +339,7 @@ def test_the_big_chest_rooms_landing_is_beside_the_chest_when_drops_are_shuffled
     landing = "Ice Big Chest View Drop Entrance"
     places = {}
     for as_they_were in (True, False):
-        model = new_model("Ice_Palace", vanilla_drops=as_they_were)
+        model = new_model("Ice_Palace", drop_shuffle=not as_they_were)
         model.add_tile(DOORS[landing].tile, has_been_lit=True)
         places[as_they_were] = model.port_offset(landing)
     # On the ledge, where the original game's fall lands
@@ -409,7 +409,7 @@ def test_the_cheat_gives_each_tab_its_own_dungeon_as_the_seed_made_it():
     seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
     for tab in sorted({record.dungeon for record in SUPERTILES.values() if record.dungeon}):
         # Rooms only fallen into are the dungeon's too, whatever the option says of where holes land
-        model = new_model(tab, vanilla_drops=False)
+        model = new_model(tab, drop_shuffle=True)
         model.add_tile(DOORS["Hera Lobby S"].tile, has_been_lit=True)  # what was on the map goes
         mine = {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]}
         model.show_seed(seed.links(decoupled=False), mine)

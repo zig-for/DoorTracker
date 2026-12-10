@@ -81,7 +81,7 @@ def test_a_hole_that_lands_where_the_original_games_does_is_not_picked_to_link(w
     page = window.pages["Ice_Palace"]
     hole = "Ice Bomb Drop Hole"
     for as_they_were in (True, False):
-        page.model.settings["vanilla_drops"] = as_they_were
+        page.model.settings["drop_shuffle"] = not as_they_were
         page.model.add_tile(DOORS[hole].tile, has_been_lit=True)
         page.rebuild()
         page.fit_view()

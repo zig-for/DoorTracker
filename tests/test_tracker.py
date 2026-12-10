@@ -454,7 +454,7 @@ def test_falling_into_a_dungeon_by_a_drop_makes_the_drop_a_way_in(tracker, monke
 
 
 def test_falling_down_a_hole_links_it_to_where_the_player_lands_when_drops_are_shuffled(tracker, monkeypatch):
-    tracker.set_option("vanilla_drops", False)
+    tracker.set_option("drop_shuffle", True)
     # Beside the pit room's bomb hole, then landed where its freefall does in the original game
     above, below = dict(tile=(10, 3), x=130, y=202), dict(tile=(10, 0), x=385, y=226)
     steps = [("above", reading(**above)), ("above still", reading(**above)), ("falling", reading(**above, falling=True))]
@@ -464,6 +464,17 @@ def test_falling_down_a_hole_links_it_to_where_the_player_lands_when_drops_are_s
     assert seen["falling"]["links"] == []
     assert seen["end"]["links"] == [("PoD Pit Room Bomb Hole", "PoD Stalfos Basement Drop Entrance")]
     assert seen["end"]["player"] == (10, 0)
+
+
+def test_the_hole_fallen_down_goes_by_where_the_player_is_read_as_they_fall(tracker, monkeypatch):
+    tracker.set_option("drop_shuffle", True)
+    # Last read standing beside the pit room's bomb hole, then read falling down the hole off the big key's landing
+    beside, falling, below = dict(tile=(10, 3), x=130, y=202), dict(tile=(10, 3), x=300, y=120), dict(tile=(10, 0), x=385, y=226)
+    steps = [("beside", reading(**beside)), ("falling", reading(**falling, falling=True)), ("falling below", reading(**below, falling=True))]
+    steps += [(f"landed {k}", reading(**below)) for k in range(3)]
+
+    seen = play(tracker, monkeypatch, steps)
+    assert seen["end"]["links"] == [("PoD Big Key Landing Hole", "PoD Stalfos Basement Drop Entrance")]
 
 
 def test_leaving_a_dungeon_before_a_position_is_read_adds_no_entrance(tracker, monkeypatch):

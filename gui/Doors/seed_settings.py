@@ -39,9 +39,9 @@ DEFAULTS: dict[str, Any] = {
     "boss_shuffle": False,
     "enemy_shuffle": False,
     "decoupled_doors": False,
-    # Each pit lands where the original game's does. False for a seed with intensity 4, or pit_warps of "pits" or
-    # "both", which can land a pit at any pit's landing in its dungeon
-    "vanilla_drops": True,
+    # A pit can land at any pit's landing in its dungeon: a seed with intensity 4, or pit_warps of "pits" or "both".
+    # Otherwise each pit lands where the original game's does
+    "drop_shuffle": False,
     "trap_door_shuffle": False,  # door_type_mode is "all" or "chaos"
     "trap_door_mode": "optional",  # one of TRAP_DOOR_MODES
     "pottery_mode": "none",  # one of POTTERY

@@ -409,11 +409,11 @@ class GraphModel:
             # Fixed drops and warps, as directed (from, to)
             fixed = []
             for link in ROOM_LINKS:
-                if link.kind is not EdgeKind.HOLE or self.settings.get("vanilla_drops"):
+                if link.kind is not EdgeKind.HOLE or not self.settings.get("drop_shuffle"):
                     fixed.append((link.a, link.b))
                     if link.both_ways:
                         fixed.append((link.b, link.a))
-            if self.settings.get("vanilla_drops"):
+            if not self.settings.get("drop_shuffle"):
                 fixed += list(MANUAL_DROPS.items())
             leads = [(self.rooms.node(a), self.rooms.node(b)) for a, b in fixed]
             leads = [(a, b) for a, b in leads if a.tile in self.tiles and b.tile in self.tiles]
@@ -711,12 +711,12 @@ class GraphModel:
     def unlinkable(self, door: str) -> bool:
         """Whether the player does not link a door: a hole or where one lands, with holes landing where the
         original game's do."""
-        return bool(self.settings.get("vanilla_drops")) and (door in MANUAL_DROPS or door in DROP_ENDS)
+        return not self.settings.get("drop_shuffle") and (door in MANUAL_DROPS or door in DROP_ENDS)
 
     def hidden(self, door: str) -> bool:
         """Whether a door is left off the map: a hole or landing that is a door only for a seed that shuffles where
         holes land, with holes landing where the original game's do."""
-        return bool(self.settings.get("vanilla_drops")) and door in SHUFFLED_DROP_DOORS
+        return not self.settings.get("drop_shuffle") and door in SHUFFLED_DROP_DOORS
 
     def can_link(self, door: str, linked_door: str) -> bool:
         """Whether two doors can be linked by the player. A hole is linked only to where a hole lands, and nothing
@@ -965,7 +965,7 @@ class GraphModel:
         """
         adjacency = defaultdict(set)
         # With drops shuffled, a hole leads nowhere until it is linked
-        moved = set() if self.settings.get("vanilla_drops") else HOLES
+        moved = HOLES if self.settings.get("drop_shuffle") else set()
         for a, b in DEFAULT_DOORS.items():
             if a in moved:
                 continue
@@ -1063,7 +1063,7 @@ class GraphModel:
         items: what the player holds. None for no rules and no barriers.
         falls: whether a hole lands where it does in the original game. None for what the option says.
         """
-        leads = self._leads(bool(self.settings.get("vanilla_drops")) if falls is None else falls)
+        leads = self._leads(not self.settings.get("drop_shuffle") if falls is None else falls)
         reached: dict[str, int] = {}
         held = items or frozenset()
         gone_out_by: set[str] = set()
@@ -1276,7 +1276,7 @@ class GraphModel:
         """Door position relative to its node's centre, world units."""
         node = self.rooms.node(door)
         fx, fy = door_fraction(door)
-        if door in SHUFFLED_LANDINGS and not self.settings.get("vanilla_drops"):
+        if door in SHUFFLED_LANDINGS and self.settings.get("drop_shuffle"):
             fx, fy = SHUFFLED_LANDINGS[door].x, SHUFFLED_LANDINGS[door].y
         w, h = self.size(node)
         if node in self.compact:
@@ -1447,8 +1447,8 @@ class GraphModel:
             if not self._door_visible(a) or not self._door_visible(b):
                 continue
             edges.append(Edge(a, b, EdgeKind.INTERIOR))
-        # Drops can be shuffled: only assumed when the vanilla_drops setting is on
-        vanilla_drops = MANUAL_DROPS if self.settings.get("vanilla_drops") else {}
+        # Drops can be shuffled: only assumed when the drop_shuffle setting is off
+        vanilla_drops = {} if self.settings.get("drop_shuffle") else MANUAL_DROPS
         fallen_between = set()
         for a, b in vanilla_drops.items():
             if frozenset((a, b)) in seen or self.has_target(a):
@@ -1465,10 +1465,10 @@ class GraphModel:
             if not self._door_visible(a) or not self._door_visible(b):
                 continue
             edges.append(Edge(a, b, EdgeKind.DROP))
-        # Warps are never shuffled; unmarked holes follow vanilla_drops
+        # Warps are never shuffled; unmarked holes follow drop_shuffle
         drawn = {frozenset((edge.a, edge.b)) for edge in edges}
         for link in ROOM_LINKS:
-            if link.kind is EdgeKind.HOLE and not self.settings.get("vanilla_drops"):
+            if link.kind is EdgeKind.HOLE and self.settings.get("drop_shuffle"):
                 continue
             if link.drop and frozenset((link.drop, MANUAL_DROPS[link.drop])) in drawn:
                 continue  # a drop is drawn between the same rooms

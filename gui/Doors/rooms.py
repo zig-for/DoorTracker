@@ -239,11 +239,44 @@ WARP_SPOTS = {
     # This warp and the Warp Hint's lead to each other: each end is the room's own tile
     "PoD Warp Room Warp": ((360 / 512, 136 / 512), (392 / 512, 136 / 512)),
 }
-# Hole door -> the middles of its pits other than the one the door is on, 0..512 in its supertile's picture. For a
-# hole that is many pits, in a room that has other holes too: the nearest pit says which hole was fallen down. These
-# are the pits in the room's picture. Its star tile swaps them for others, which are not listed
-MORE_PITS = {
-    "Hera 5F Normal Holes": ((112, 160), (112, 224), (112, 336), (112, 400), (52, 270), (336, 240), (296, 328)),
+
+
+class HoleBox(NamedTuple):
+    """A hole door, and where the player's top left corner is as they fall down one of its pits: game pixels within the
+    supertile, each edge included."""
+
+    left: int
+    right: int
+    top: int
+    bottom: int
+    hole: str
+
+
+# How the base ROM of a seed that shuffles where holes land tells apart the holes of a room that has more than one
+# landing to give: by the quarter of the room the player is in, or by the first of a list of boxes that holds them.
+# Read from data/base2current.bps on the randomizer's NewGeneration branch: the table of rooms at $A7:C740
+# (PitWarpLookupTable), its quarters at $A7:C840 and its boxes from $A7:C860, which the code at $A5:8000 reads.
+# Supertile -> the hole door of its top left, top right, bottom left and bottom right quarter. None for a quarter
+# that has no hole
+HOLE_QUARTERS: dict[Tile, tuple[str | None, str | None, str | None, str | None]] = {
+    (1, 3): ("Hera Startile Wide Holes", "Hera Startile Wide Holes", "Hera Startile Corner Holes Landing", "Hera Beetles Holes Landing"),
+    (4, 5): ("Swamp Attic Left Pit", "Swamp Attic Right Pit", None, None),
+    (7, 9): ("Mire Torches Top Holes", None, "Mire Torches Bottom Holes", "Mire Attic Hint Hole"),
+    (14, 9): (None, "Ice Backwards Room Hole", None, "Ice Crystal Block Hole"),
+}
+# Supertile -> its boxes, in the order the ROM tries them
+HOLE_BOXES: dict[Tile, tuple[HoleBox, ...]] = {
+    (7, 1): (
+        HoleBox(162, 192, 48, 90, "Hera 5F Pothole Chain"),
+        HoleBox(224, 272, 120, 163, "Hera 5F Star Hole"),
+        # Anywhere else in the room
+        HoleBox(0, 511, 0, 511, "Hera 5F Normal Holes"),
+    ),
+    (10, 3): (
+        HoleBox(311, 438, 175, 296, "PoD Pit Room Freefall"),
+        HoleBox(112, 128, 150, 202, "PoD Pit Room Bomb Hole"),
+        HoleBox(272, 352, 96, 148, "PoD Big Key Landing Hole"),
+    ),
 }
 
 
@@ -531,17 +564,25 @@ def find_door(name: str) -> Door | None:
 
 
 def find_hole(tile: Tile, x: float, y: float) -> str | None:
-    """The hole fallen down from (x, y) of a supertile, in game pixels: the nearest of the supertile's holes.
+    """The hole fallen down with the player's top left corner at (x, y) of a supertile, in game pixels.
 
-    For a hole that is not a door, gives the hole that is one and falls between the same rooms. None if there is
-    no such door, or the supertile has no holes.
+    Where the room has several landings to give, the hole is told as the base ROM tells it: HOLE_QUARTERS and
+    HOLE_BOXES. Otherwise, and for a place the ROM has no hole at, it is the nearest of the supertile's holes. For a
+    hole that is not a door, gives the hole that is one and falls between the same rooms. None if there is no such
+    door, or the supertile has no holes.
     """
+    if tile in HOLE_QUARTERS:
+        hole = HOLE_QUARTERS[tile][(2 if y >= 256 else 0) + (1 if x >= 256 else 0)]
+        if hole is not None:
+            return hole
+    for box in HOLE_BOXES.get(tile, ()):
+        if box.left <= x <= box.right and box.top <= y <= box.bottom:
+            return box.hole
     # (place of a pit in game pixels, the hole door it is a pit of)
     pits: list[tuple[tuple[float, float], str | None]] = []
     for hole in MANUAL_DROPS:
         if DOORS[hole].tile == tile:
             pits.append(((DOORS[hole].x * 512, DOORS[hole].y * 512), hole))
-            pits += [(place, hole) for place in MORE_PITS.get(hole, ())]
     for link in ROOM_LINKS:
         port = ROOM_PORTS[link.a]
         if link.kind is EdgeKind.HOLE and port.tile == tile:
