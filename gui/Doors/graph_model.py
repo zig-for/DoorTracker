@@ -693,26 +693,45 @@ class GraphModel:
         self.update()
         return True
 
-    def show_seed(self, links: list[tuple[str, str]], entrances: dict[str, str], marks: Mapping[str, str] | None = None) -> None:
+    def show_seed(
+        self,
+        links: list[tuple[str, str]],
+        entrances: dict[str, str],
+        marks: Mapping[str, str] | None = None,
+        falls: Mapping[str, str] | None = None,
+        drops: Mapping[str, str] | None = None,
+    ) -> None:
         """This tab's dungeon as the seed made it, in place of the map that was there.
 
         links: the doors the seed joined, in every dungeon, as (door, the door it leads to).
         entrances: this dungeon's own, by name -> the door each comes in by.
         marks: door -> door type, in every dungeon, from a spoiler log. The ones on this dungeon's doors are set.
+        falls: hole that is a door -> the door it lands at, in every dungeon, where the seed says. They are the
+        holes' links in a seed that shuffles where holes land. With none, holes are taken to land where the original
+        game's do.
+        drops: drop from outside -> the door it lands at, in every dungeon, where the seed says. This dungeon's are
+        its entrances in a seed that shuffles those drops. With none of them, the drops the player put on landings
+        stay.
         What can be walked to from the entrances is this dungeon: the links there are kept, and every room is lit.
         A boss room still on the map keeps its boss, and a kill room its enemies.
         """
         used, bosses, bosses_revealed, enemies = self.used_entrances, self.bosses, self.bosses_revealed, self.enemies
         notes = {door: icon for door, icon in self.special_doors.items() if door not in self.lobby_door_names()}
+        landed_drops: list[tuple[str, str]] = []  # (the door landed at, the drop)
+        if self.shuffles_drops_in():
+            landed_drops = [(drops[drop], drop) for drop in self.drops_in() if drops and drop in drops]
+            landed_drops = landed_drops or [(lobby.door, lobby.lobby) for lobby in self.lobby_doors if lobby.lobby in DROPS_IN]
+        seeded_falls = dict(falls or {}) if self.settings.get("drop_shuffle") else {}
         # Trap door marks the player removed
         not_trap_doors = {door for door in kept_trap_doors(self.settings) if DOORS[door].tile in self.tiles and door not in self.special_doors}
         self.reset()
         self.used_entrances, self.revealed = used, True
         for name, door in entrances.items():
             self.add_lobby_door(door, name)
-        self.door_links = [Link(door, leads_to) for door, leads_to in links]
-        # The ROM read says nothing of holes: they are taken to land where the original game's do
-        reached, _, gone_out_by = self._walk(self.lobby_door_names(), None, falls=True)
+        for door, drop in landed_drops:
+            self._put_entrance(door, drop)
+        self.door_links = [Link(door, leads_to) for door, leads_to in [*links, *seeded_falls.items()]]
+        reached, _, gone_out_by = self._walk(self.lobby_door_names(), None, falls=not seeded_falls)
         # Keep a link if its door is an exit of a reached region, directly or through a dependent passage
         self.door_links = [link for link in self.door_links if link.door in gone_out_by]
         self.special_doors.update(notes)

@@ -506,6 +506,17 @@ def test_falling_down_a_hole_links_it_to_where_the_player_lands_when_drops_are_s
     assert seen["end"]["player"] == (10, 0)
 
 
+def test_a_fall_that_lands_in_the_supertile_it_started_in_is_linked_too(tracker, monkeypatch):
+    tracker.set_option("drop_shuffle", True)
+    # Hera's fifth floor: down its star hole, landing where the boss room's holes do in the original game
+    above, below = dict(tile=(7, 1), x=256, y=148), dict(tile=(7, 1), x=328, y=148)
+    steps = [("above", reading(**above)), ("above still", reading(**above)), ("falling", reading(**above, falling=True))]
+    steps += [(f"landed {k}", reading(**below)) for k in range(3)]
+
+    seen = play(tracker, monkeypatch, steps)
+    assert seen["end"]["links"] == [("Hera 5F Star Hole", "Hera 5F Drop Entrance")]
+
+
 def test_the_hole_fallen_down_goes_by_where_the_player_is_read_as_they_fall(tracker, monkeypatch):
     tracker.set_option("drop_shuffle", True)
     # Last read standing beside the pit room's bomb hole, then read falling down the hole off the big key's landing

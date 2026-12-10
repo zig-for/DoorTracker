@@ -349,6 +349,41 @@ def test_shuffling_the_drops_from_outside_takes_off_the_ones_nothing_was_tracked
     assert drops == {door: door for door in model.drops_in()}
 
 
+def test_a_drop_the_player_put_on_a_landing_is_still_there_when_the_seeds_map_is_shown():
+    drop, landing = "Skull Drop Entrance Right", "Skull Boss Drop Entrance"
+    seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
+    model = new_model("Skull_Woods", **BOTH_SHUFFLED)
+    model.annotate(landing, drop, dungeon_lobbies[model.tab_world])
+    model.show_seed(seed.links(decoupled=False), {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]})
+    assert (landing, drop) in [(lobby.door, lobby.lobby) for lobby in model.lobby_doors]
+    assert DOORS[landing].tile in model.tiles and "Skull Boss" in model._routed
+    # It can still be taken off
+    model.remove_annotation(landing)
+    assert landing not in model.lobby_door_names()
+
+
+def test_where_a_seed_lands_its_falls_is_read_back_from_its_rom_and_shown_on_its_map():
+    in_place = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
+    assert in_place.falls == MANUAL_DROPS and in_place.drops == {drop: drop for drop in DROPS_IN}
+    # A hole and a drop from outside, each landing where the other does in the original game
+    fall, drop = ("Skull Final Drop Hole", "Skull Drop Entrance Right"), ("Skull Drop Entrance Right", "Skull Boss Drop Entrance")
+    seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections, falls=dict([fall]), drops=dict([drop])))
+    assert seed.falls == MANUAL_DROPS | dict([fall]) and seed.drops == in_place.drops | dict([drop])
+
+    model = new_model("Skull_Woods", **BOTH_SHUFFLED)
+    entrances = {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]}
+    # A drop the player put on a landing goes where the seed has it
+    model.annotate("Skull Boss Drop Entrance", "Skull Drop Entrance Left", dungeon_lobbies[model.tab_world])
+    model.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)
+    assert {lobby.lobby: lobby.door for lobby in model.lobby_doors if lobby.lobby in DROPS_IN} == {name: name for name in model.drops_in()} | dict([drop])
+    assert fall in [(link.door, link.linked_door) for link in model.door_links]
+    # A seed that does not shuffle the holes has them land where the original game's do, whatever its ROM has
+    as_they_were = new_model("Skull_Woods")
+    as_they_were.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)
+    assert not [link for link in as_they_were.door_links if link.door in MANUAL_DROPS]
+    assert {lobby.lobby: lobby.door for lobby in as_they_were.lobby_doors if lobby.lobby in DROPS_IN} == {name: name for name in as_they_were.drops_in()}
+
+
 def test_a_hole_keeps_the_room_it_lands_in_on_the_map_only_when_drops_are_not_shuffled():
     hole, landing = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance"
     below = DOORS[landing].tile

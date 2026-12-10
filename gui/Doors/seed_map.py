@@ -1,17 +1,18 @@
-"""What a seed did with the doors and the bosses, read out of its ROM: which door leads to which, which door each
-dungeon entrance comes in by, and which boss is in each boss room.
+"""What a seed did with the doors, the falls and the bosses, read out of its ROM: which door leads to which, which
+door each dungeon entrance comes in by, where each hole and each drop from outside lands, and which boss is in each
+boss room.
 
 The randomizer writes, for every door a seed can move, where it leads (Rom.py: door.getAddress() gets
 door.dest.getTarget(door)), and for every dungeon entrance the room and door it comes in by. This reads those back
 into door names, with the randomizer's own doors to say where each is kept. A boss is put first among its room's
-sprites (Bossmizer.py), and is read back from there.
+sprites (Bossmizer.py), and is read back from there. Where the falls land is read as HOLE_LANDINGS says.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from gui.Doors.randomizer import doors_and_portals
-from gui.Doors.rooms import tile_of
+from gui.Doors.rooms import MANUAL_DROPS, tile_of
 
 # After gui.Doors.randomizer, which makes the randomizer importable
 from ALttPDoorRandomizer.BaseClasses import Direction, DoorType  # noqa: E402
@@ -35,18 +36,75 @@ ENTRANCE_ROOMS, ENTRANCE_SCROLLS = 0x14577, 0x14AA9
 # write_sprite_data_to_rom
 SPRITE_TABLE_AT, SPRITE_TABLE_BANK, SPRITE_BANK = 0x09C298, 0x090000, 0x280000
 
+# Where the falls land in a seed that shuffles them. A landing is told by its room and where in it the player is put:
+# (room, y, x). These are the "pits" of data/terminals.yaml, on the randomizer's NewGeneration branch.
+# Hole that is a door -> (its row in the ROM's table of landings, the landing it has in the original game). The
+# seed writes the landing of each hole to its row: Rom.py's write_pitwarps
+HOLE_LANDINGS = {
+    "Eastern Courtyard Potholes": (0x12, (0x89, 0x1070, 0x12D8)),
+    "Hera Beetles Holes Landing": (0x1C, (0x77, 0x0F58, 0x0F68)),
+    "Hera Startile Corner Holes Landing": (0x1B, (0x77, 0x0F88, 0x0E80)),
+    "Hera Startile Wide Holes": (0x1A, (0x77, 0x0EA8, 0x0EF8)),
+    "Hera Big Chest Landing Holes": (0x05, (0x31, 0x0678, 0x02F8)),
+    "Hera 5F Star Hole": (0x29, (0x27, 0x0488, 0x0EF7)),
+    "Hera 5F Pothole Chain": (0x28, (0xA7, 0x1450, 0x0EA8)),
+    "Hera 5F Normal Holes": (0x2A, (0x27, 0x04D8, 0x0EE0)),
+    "Hera Boss Outer Hole": (0x00, (0x17, 0x0288, 0x0EF8)),
+    "PoD Pit Room Freefall": (0x2B, (0x0A, 0x00D6, 0x1590)),
+    "PoD Pit Room Bomb Hole": (0x2C, (0x0A, 0x00A8, 0x1470)),
+    "PoD Big Key Landing Hole": (0x2D, (0x0A, 0x007C, 0x154E)),
+    "Swamp Attic Right Pit": (0x1E, (0x34, 0x0678, 0x0948)),
+    "Swamp Attic Left Pit": (0x1D, (0x34, 0x0680, 0x0888)),
+    "Skull Final Drop Hole": (0x06, (0x29, 0x0580, 0x1380)),
+    "Ice Bomb Drop Hole": (0x04, (0x3E, 0x0668, 0x1D80)),
+    "Ice Falling Square Hole": (0x0B, (0x7E, 0x0E48, 0x1DB0)),
+    "Ice Freezors Hole": (0x0D, (0x9E, 0x1368, 0x1C40)),
+    "Ice Crystal Block Hole": (0x23, (0xBE, 0x1778, 0x1D70)),
+    "Ice Backwards Room Hole": (0x22, (0x4F, 0x0868, 0x1FA0)),
+    "Ice Antechamber Hole": (0x14, (0xDE, 0x1AB0, 0x1D40)),
+    "Mire Attic Hint Hole": (0x21, (0xD1, 0x1B78, 0x0390)),
+    "Mire Torches Top Holes": (0x1F, (0xD1, 0x1A40, 0x02A8)),
+    "Mire Torches Bottom Holes": (0x20, (0xD1, 0x1BA0, 0x02A0)),
+    "GT Bob's Room Hole": (0x0F, (0x1C, 0x03B8, 0x19B0)),
+    "GT Falling Torches Hole": (0x07, (0x96, 0x1330, 0x0D60)),
+    "GT Moldorm Hole": (0x09, (0xA6, 0x1498, 0x0CB0)),
+}
+# Drop into a dungeon from outside, by its name in rooms.DROPS_IN -> (the number of the entrance it comes in by, the
+# landing it has in the original game). The seed writes the landing of each drop to its entrance: Rom.py's
+# write_drop_entrances
+DROP_LANDINGS = {
+    "Skull Drop Entrance Top": (0x76, (0x58, 0x0A69, 0x1190)),
+    "Skull Drop Entrance Left": (0x77, (0x67, 0x0C68, 0x0E80)),
+    "Skull Drop Entrance Right": (0x78, (0x68, 0x0C96, 0x1100)),
+    "Skull Drop Entrance Back": (0x79, (0x56, 0x0A68, 0x0D40)),
+    "Sewer Drop": (0x81, (0x11, 0x031A, 0x0393)),
+}
+# Landing -> the door a fall that has it lands at
+LANDING_DOORS = {landing: MANUAL_DROPS[hole] for hole, (_row, landing) in HOLE_LANDINGS.items()} | {landing: drop for drop, (_number, landing) in DROP_LANDINGS.items()}
+# The table of landings, as the game addresses it. A row starts with its landing: three words
+LANDING_ROWS_AT, LANDING_ROW_SIZE = 0xA7C940, 25
+# Two bytes for each entrance, by its number: where in its room the player is put
+ENTRANCE_YS, ENTRANCE_XS = 0x14CBD, 0x14DC7
+# What is read of the entrances that drops come in by, by name in READS: the table each is read from
+DROP_READS = {"drop_rooms": ENTRANCE_ROOMS, "drop_ys": ENTRANCE_YS, "drop_xs": ENTRANCE_XS}
+FIRST_DROP_ENTRANCE = min(number for number, _landing in DROP_LANDINGS.values())
+
 
 def _reads() -> dict[str, tuple[int, int]]:
     doors, portals = doors_and_portals()
     places = [door.getAddress() for door in doors if door.type in LINKED]
     numbers = [portal.ent_offset for portal in portals]
     entrances = (max(numbers) - min(numbers) + 1) * 2
+    rows = max(row for row, _landing in HOLE_LANDINGS.values()) + 1
+    drop_entrances = (max(number for number, _landing in DROP_LANDINGS.values()) - FIRST_DROP_ENTRANCE + 1) * 2
     return {
         "links": (min(places), max(places) + 4 - min(places)),  # the longest link is four bytes
         "entrance_rooms": (ENTRANCE_ROOMS + min(numbers) * 2, entrances),
         "entrance_scrolls": (ENTRANCE_SCROLLS + min(numbers) * 2, entrances),
         # Where the table of each room's sprites is: the randomizer can move it
         "sprite_table_at": (snes_to_pc(SPRITE_TABLE_AT), 2),
+        "landings": (snes_to_pc(LANDING_ROWS_AT), rows * LANDING_ROW_SIZE),
+        **{name: (table + FIRST_DROP_ENTRANCE * 2, drop_entrances) for name, table in DROP_READS.items()},
     }
 
 
@@ -100,6 +158,11 @@ class SeedMap:
     leads: dict[str, str]  # door -> the door going through it comes out of
     entrances: dict[str, str]  # dungeon entrance, as the randomizer names it -> the door it comes in by
     bosses: dict[tuple[int, int], str]  # boss room's supertile -> its boss
+    # Hole that is a door -> the door it lands at, and the same for each drop from outside, by its name in
+    # rooms.DROPS_IN. Only a ROM says these, and only of a fall whose landing it has: a seed that does not shuffle the
+    # holes leaves their landings as the base ROM has them, which need not be one of LANDING_DOORS
+    falls: dict[str, str] = field(default_factory=dict)
+    drops: dict[str, str] = field(default_factory=dict)
 
     def links(self, decoupled: bool) -> list[tuple[str, str]]:
         """The doors the seed joined, as (door, the door it leads to).
@@ -165,4 +228,20 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
         boss = BOSS_SPRITES.get(memory[f"sprites {room:#x}"][3])
         if boss is not None:
             bosses[tile_of(room)] = boss
-    return SeedMap(leads, entrances, bosses)
+
+    def word(table: bytes, at: int) -> int:
+        return int.from_bytes(table[at : at + 2], "little")
+
+    falls = {}
+    for hole, (row, _landing) in HOLE_LANDINGS.items():
+        table, at = memory["landings"], row * LANDING_ROW_SIZE
+        door = LANDING_DOORS.get((word(table, at), word(table, at + 2), word(table, at + 4)))
+        if door is not None:
+            falls[hole] = door
+    drops = {}
+    for drop, (number, _landing) in DROP_LANDINGS.items():
+        at = (number - FIRST_DROP_ENTRANCE) * 2
+        door = LANDING_DOORS.get((word(memory["drop_rooms"], at), word(memory["drop_ys"], at), word(memory["drop_xs"], at)))
+        if door is not None:
+            drops[drop] = door
+    return SeedMap(leads, entrances, bosses, falls, drops)

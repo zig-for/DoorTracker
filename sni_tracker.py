@@ -58,13 +58,7 @@ READINGS_PER_CHECK_READ = 10
 # The "entrance" byte, as it is read, -> the drop into a dungeon from outside that it is the entrance of, by its name
 # in rooms.DROPS_IN. A hole on the overworld gives the entrance it leads to, wherever a seed has put that hole and
 # wherever in the dungeon the seed lands it (drop_portals in the randomizer's source/dungeon/DropPortals.py)
-DROP_ENTRANCES = {
-    "76": "Skull Drop Entrance Top",
-    "77": "Skull Drop Entrance Left",
-    "78": "Skull Drop Entrance Right",
-    "79": "Skull Drop Entrance Back",
-    "81": "Sewer Drop",
-}
+DROP_ENTRANCES = {f"{number:02x}": drop for drop, (number, _landing) in seed_map.DROP_LANDINGS.items()}
 
 # The game's modes, as its main routine numbers them, that have a file loaded. In the others the save data is not
 # this game's: the title, the file select and its screens and a file being loaded (0x00 to 0x05), and the game
@@ -502,9 +496,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 if stay.fell_from is not None:
                     from_tile, from_x, from_y = stay.fell_from
                     stay.fell_from = None
-                    # A pit that only hurts puts the player back in the same supertile
-                    if from_tile != eg_tile:
-                        dp_content.auto_fell(from_tile, from_x, from_y, eg_tile, current_x, current_y)
+                    # A pit that only hurts puts the player back in the same supertile. Nothing is linked for it: the
+                    # supertiles with those pits have no holes. A seed can land a hole in the supertile it is in
+                    dp_content.auto_fell(from_tile, from_x, from_y, eg_tile, current_x, current_y)
                 if game.was_falling or game.was_dead or stay.resumed:
                     game.was_falling = False
                     game.was_dead = False
