@@ -13,7 +13,7 @@ from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, LOBBY_REACH, THUMB, BossSpot, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
-from gui.Doors.rooms import DOORS, DROPS_IN, LANDINGS, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
@@ -25,9 +25,12 @@ Corners = tuple[Vector, ...]
 # triangle pointing down, and one pointing up. Each covers about what the circle of that radius does
 HOLE_CORNERS: Corners = ((-1.3, -0.75), (1.3, -0.75), (0.0, 1.5))
 LANDING_CORNERS: Corners = tuple((x, -y) for x, y in HOLE_CORNERS)
-# The marker of where a drop into a dungeon from outside lands is a landing's triangle of this radius, in world units.
-# It is as wide as the square of any other entrance's marker: 20
+# The marker of a drop into a dungeon from outside is a landing's triangle of this radius, in world units. It is as
+# wide as the square of any other entrance's marker: 20
 DROP_MARKER_RADIUS = 20 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
+# An annotation on a hole, or on where one lands, is the door's triangle of this radius. It is as wide as the square
+# of an annotation on any other door: 18
+ANNOTATION_RADIUS = 18 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
 
 
 @dataclass(frozen=True)
@@ -80,8 +83,10 @@ class DoorIcon:
     name_below: bool  # True: draw the entrance's name below the icon. False: above it
     picture: str  # icon name, as pictures.icon takes it
     lobby: str | None  # the entrance's name. None for an annotation
-    # The corners of a marker that is a triangle, relative to (x, y): that of a drop into the dungeon from outside.
-    # Empty for any other icon, which is a square. A triangle has a smaller black triangle in it in place of its picture
+    # The corners of an icon that is a triangle, relative to (x, y). Empty for any other icon, which is a square.
+    # The marker of a drop into the dungeon from outside is one, with a smaller black triangle in it in place of its
+    # picture. So is an annotation on a hole or on where one lands, which shows the part of its picture that is in
+    # the triangle
     corners: Corners = ()
 
 
@@ -201,6 +206,16 @@ def curve(line: Line, pos: Mapping[Node, Sequence[float]]) -> Curve:
     return Curve((ax, ay), controls, (bx, by), arrow)
 
 
+def dot_corners(model: GraphModel, door: str) -> Corners:
+    """The corners of a door's dot, for a radius of 1: those of a hole or of where a hole lands. Empty for any other
+    door, whose dot is a circle."""
+    return HOLE_CORNERS if door in MANUAL_DROPS else LANDING_CORNERS if door in model.landings() else ()
+
+
+def scaled(corners: Corners, radius: float) -> Corners:
+    return tuple((x * radius, y * radius) for x, y in corners)
+
+
 def door_icons(model: GraphModel) -> list[DoorIcon]:
     lobbies = {lobby.door: lobby.lobby for lobby in model.lobby_doors}
     drawn = set(drawn_nodes(model))
@@ -214,7 +229,12 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
         dx, dy = (0, 0) if lobby is None else model.lobby_direction(door)
         if lobby is not None:
             icon = "Drop" if "Drop" in lobby or "Drop" in door else lobby
-        corners = tuple((cx * DROP_MARKER_RADIUS, cy * DROP_MARKER_RADIUS) for cx, cy in LANDING_CORNERS) if lobby in DROPS_IN else ()
+        if lobby in DROPS_IN:
+            corners = scaled(LANDING_CORNERS, DROP_MARKER_RADIUS)
+        elif lobby is None:
+            corners = scaled(dot_corners(model, door), ANNOTATION_RADIUS)
+        else:
+            corners = ()
         found.append(DoorIcon(door, model.rooms.node(door), x, y, x + dx * LOBBY_REACH, y + dy * LOBBY_REACH, dy >= 0, icon, lobby, corners))
     return found
 
@@ -250,7 +270,7 @@ class DoorLook:
 
 def door_look(model: GraphModel, door: str, selected: bool) -> DoorLook:
     """How to draw a door's dot. selected: the door is the first door of a link in progress."""
-    corners = HOLE_CORNERS if door in MANUAL_DROPS else LANDING_CORNERS if door in LANDINGS else ()
+    corners = dot_corners(model, door)
     if selected:
         return DoorLook(style.DOOR_SELECTED, style.OUTLINE, style.DOOR_RADIUS + 1, 2, corners)
     look = style.DOOR_STYLES[model.door_state(door)]

@@ -21,9 +21,36 @@ ICON_ROWS = (
     ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)"),
 )
 MOST_ENTRANCES = 4  # the most entrances any dungeon has. ways_in puts REACHABLE in this column, after the entrances
-# The drops into a dungeon from outside have no pictures. Each one's button in the picker has this text instead: a
-# landing's triangle and, for Skull Woods, the first letter of where its drop is
-DROP_TEXTS = {
+# The text on the picker's button for each way in but CHICKEN, which has a picture. An entrance of a dungeon that has
+# several has what tells it from the others, and the only entrance of a dungeon has the dungeon's initials. A drop
+# from outside has a landing's triangle and, for Skull Woods, the first letter of where the drop is
+WAY_IN_TEXTS = {
+    "Hyrule Castle East": "E",
+    "Hyrule Castle South": "S",
+    "Hyrule Castle West": "W",
+    "Sanctuary": "Sanc",
+    "Eastern": "EP",
+    "Desert Back": "B",
+    "Desert East": "E",
+    "Desert South": "S",
+    "Desert West": "W",
+    "Hera": "ToH",
+    "Agahnims Tower": "AT",
+    "Palace of Darkness": "PoD",
+    "Swamp": "SP",
+    "Skull 3": "3",
+    "Skull 2 East": "2E",
+    "Skull 1": "1",
+    "Skull 2 West": "2W",
+    "Thieves Town": "TT",
+    "Ice": "IP",
+    "Mire": "MM",
+    "Turtle Rock Main": "Main",
+    "Turtle Rock Chest": "Chest",
+    "Turtle Rock Eye Bridge": "Eye",
+    "Turtle Rock Lazy Eyes": "Lazy",
+    "Ganons Tower": "GT",
+    REACHABLE: "?",
     "Sewer Drop": "▲",
     "Skull Drop Entrance Top": "▲T",
     "Skull Drop Entrance Right": "▲R",

@@ -5,10 +5,10 @@ from PySide6.QtGui import QImage, QTransform
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QToolButton
 
-from data.doors_sprite_data import POT, REACHABLE
+from data.doors_sprite_data import POT, REACHABLE, dungeon_lobbies
 from gui.Doors import mouse
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import DROP_TEXTS
+from gui.Doors.choices import WAY_IN_TEXTS
 from gui.Doors.kill_rooms import PICKS, PICTURES
 from gui.Doors.mouse import Hit
 from gui.Doors.rooms import DOORS, SUPERTILES, has_dead_rooms
@@ -151,12 +151,14 @@ def test_the_window_has_each_picture_at_the_size_it_draws_it(window):
         assert pixels(assets.enemy(kind).toImage()) == pixels(QImage(str(PICTURES / f"{kind}.png"))), kind
 
 
-def test_the_icon_picker_has_a_button_for_each_drop_it_offers(window, app):
+def test_the_icon_picker_has_a_text_button_for_each_way_in_it_offers(window, app):
     skull = window.tracker.maps["Skull_Woods"]
     window.tracker.set_option("drop_shuffle", True)
+    window.tracker.set_option("lobby_shuffle", True)
     picker = IconPicker(window, window.assets, skull.ways_in("Skull Boss Drop Entrance"), {"Skull Drop Entrance Top"})
     buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
-    assert {name: buttons[name].text() for name in skull.model.drops_in()} == {name: DROP_TEXTS[name] for name in skull.model.drops_in()}
+    ways_in = [*skull.model.drops_in(), *dungeon_lobbies[skull.model.tab_world], REACHABLE]
+    assert {name: buttons[name].text() for name in ways_in} == {name: WAY_IN_TEXTS[name] for name in ways_in}
     assert not buttons["Skull Drop Entrance Top"].isEnabled() and buttons["Skull Drop Entrance Left"].isEnabled()
 
 

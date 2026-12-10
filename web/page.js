@@ -457,14 +457,28 @@ function drawIcons(readable) {
       context.stroke();
       context.setLineDash([]);
     }
-    if (icon.corners.length) {
-      // Where a drop from outside lands: a triangle, with a smaller black one in it in place of a picture
+    if (icon.corners.length && icon.lobby) {
+      // A drop from outside: a triangle, with a smaller black one in it in place of a picture
       fillPolygon(icon.corners, x, y, 1, icon.assumed ? "black" : "white");
       context.strokeStyle = "#111";
       context.lineWidth = 2;
       context.stroke();
       if (icon.assumed) drawText("?", x, y + 1, 10, "white", "center");
       else fillPolygon(icon.corners, x, y, 0.65, "black");
+    } else if (icon.corners.length) {
+      // An annotation on a hole or on where one lands: the part of its picture that is in the door's triangle
+      fillPolygon(icon.corners, x, y, 1, "white");
+      context.strokeStyle = "white";
+      context.lineWidth = 1;
+      context.stroke();
+      const image = icon.picture ? picture(icon.picture) : null;
+      // The picture is centred between the triangle's flat side and its point
+      const heights = icon.corners.map(([, cornerY]) => cornerY), middle = (Math.min(...heights) + Math.max(...heights)) / 2;
+      context.save();
+      context.clip();
+      if (image) context.drawImage(image, x - 8, y + middle - 8, 16, 16);
+      else drawText("?", x, y + middle, 15, "#111", "center");
+      context.restore();
     } else {
       drawSquare(x, y, icon.lobby ? 20 : 18, icon.assumed ? "black" : "white", icon.lobby ? "#111" : "white", icon.lobby ? 2 : 1);
       const image = icon.assumed || !icon.picture ? null : picture(icon.picture);

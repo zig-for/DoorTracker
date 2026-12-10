@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QTabWidget, QToolButton, QVB
 
 from gui.Doors import rooms
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import DROP_TEXTS, ICON_ROWS, tile_pages
+from gui.Doors.choices import ICON_ROWS, WAY_IN_TEXTS, tile_pages
 from gui.Doors.kill_rooms import NA, PICKS
 
 
@@ -31,7 +31,7 @@ class Picker(QDialog):
         if picture is None:
             button.setText(text or name)
             if text:
-                button.setToolTip(name)
+                button.setToolTip(name.replace("_", " "))
         else:
             picture = picture.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
             icon = QIcon(picture)
@@ -61,14 +61,19 @@ class IconPicker(Picker):
         """ways_in: the last row, as DungeonMap.ways_in gives it. taken: entrances already on the map. Their
         buttons are disabled."""
         super().__init__(parent, "Annotate door")
+        picture_button_size = QSize()
         for row, names in enumerate(ICON_ROWS):
             for column, name in enumerate(names):
-                self.grid.addWidget(self._button(name, assets.icon(name), self.SIDE), row, column)
+                picture_button = self._button(name, assets.icon(name), self.SIDE)
+                picture_button_size = picture_button.sizeHint()
+                self.grid.addWidget(picture_button, row, column)
         self.grid.setRowMinimumHeight(len(ICON_ROWS), 8)  # a gap above the ways_in row
         for name, column in ways_in.items():
-            # A drop from outside has no picture
-            picture = None if name in DROP_TEXTS else assets.icon(name)
-            self.grid.addWidget(self._button(name, picture, self.SIDE, name in taken, DROP_TEXTS.get(name)), len(ICON_ROWS) + 1, column)
+            picture = None if name in WAY_IN_TEXTS else assets.icon(name)
+            button = self._button(name, picture, self.SIDE, name in taken, WAY_IN_TEXTS.get(name))
+            # A button with text is as big as one with a picture, so that the columns stay the same width
+            button.setFixedSize(picture_button_size)
+            self.grid.addWidget(button, len(ICON_ROWS) + 1, column)
 
 
 class BossPicker(Picker):

@@ -1,7 +1,7 @@
 """Static room data derived from the door tables: supertiles, their parts, doors, warps and holes."""
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 from types import MappingProxyType
@@ -116,8 +116,8 @@ for _pair in interior_doors:
     INTERIOR_DOORS.update(_pair)
 
 # Where a drop into a dungeon from outside lands in the original game. Each is also the name of that drop as an
-# entrance, in dungeon_lobbies. A seed that shuffles where holes land can land the drop anywhere a hole lands in its
-# dungeon, and a hole of the dungeon here: see GraphModel.entrance_only
+# entrance, in dungeon_lobbies. A seed that shuffles these drops can land one anywhere a hole lands in its dungeon,
+# and a hole of the dungeon here: see GraphModel.shuffles_drops_in
 DROPS_IN = frozenset(DROP_ENTRANCES.values())
 MIRROR_ROUTE = "Sanctuary Mirror Route"  # a door that is only a way into the dungeon, drawn as an entrance with no dot
 
@@ -184,7 +184,7 @@ ONE_WAY = {name for name, _target in list(falldown_pits) + list(dungeon_warps)} 
 HOLES = {name for name, _target in falldown_pits} | set(MANUAL_DROPS)
 # Where the holes that are doors land: only ever fallen onto
 DROP_ENDS = frozenset(MANUAL_DROPS.values())
-# Everywhere a fall can land in a seed that shuffles where holes land, from a hole inside the dungeon or from outside
+# Everywhere a fall can land in a seed that shuffles the drops from outside with the holes inside the dungeons
 LANDINGS = DROP_ENDS | DROPS_IN
 
 
@@ -591,11 +591,11 @@ def find_hole(tile: Tile, x: float, y: float) -> str | None:
     return min(pits, key=lambda pit: math.dist(pit[0], (x, y)))[1]
 
 
-def find_landing(tile: Tile, x: float, y: float) -> str | None:
-    """Where a fall that ends at (x, y) of a supertile, in game pixels, landed: the nearest of the doors in the
-    supertile that a hole lands at. None if it has none."""
-    landings = [door for door in LANDINGS if DOORS[door].tile == tile]
-    return min(landings, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y)), default=None)
+def find_landing(tile: Tile, x: float, y: float, landings: Iterable[str]) -> str | None:
+    """Where a fall that ends at (x, y) of a supertile, in game pixels, landed: the nearest of the landings that are
+    in the supertile. None if none is."""
+    here = [door for door in landings if DOORS[door].tile == tile]
+    return min(here, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y)), default=None)
 
 
 def door_direction(name: str) -> str | None:

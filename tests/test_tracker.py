@@ -455,8 +455,9 @@ def test_falling_into_a_dungeon_by_a_drop_makes_the_drop_a_way_in(tracker, monke
     assert not castle.assumed("Sewer Drop")
 
 
-def test_falling_in_by_a_hole_makes_it_an_entrance_where_the_player_lands_when_drops_are_shuffled(tracker, monkeypatch):
+def test_falling_in_by_a_hole_makes_it_an_entrance_where_the_player_lands_when_drops_and_lobbies_are_shuffled(tracker, monkeypatch):
     tracker.set_option("drop_shuffle", True)
+    tracker.set_option("lobby_shuffle", True)
     skull = tracker.maps["Skull_Woods"].model
     # Down the hole that the original game lands in the pinball room, landing where the hole to its left does
     hole, landing = "Skull Drop Entrance Right", "Skull Drop Entrance Left"
@@ -468,10 +469,11 @@ def test_falling_in_by_a_hole_makes_it_an_entrance_where_the_player_lands_when_d
     assert [(lobby.door, lobby.lobby) for lobby in skull.lobby_doors] == [(landing, hole)]
 
 
-def test_the_icon_picker_offers_a_dungeons_drops_on_a_landing_when_drops_are_shuffled(tracker):
+def test_the_icon_picker_offers_a_dungeons_drops_on_a_landing_when_drops_and_lobbies_are_shuffled(tracker):
     skull, landing = tracker.maps["Skull_Woods"], "Skull Boss Drop Entrance"
-    assert not set(skull.ways_in(landing)) & DROPS_IN
     tracker.set_option("drop_shuffle", True)
+    assert not set(skull.ways_in(landing)) & DROPS_IN
+    tracker.set_option("lobby_shuffle", True)
     offered = skull.ways_in(landing)
     assert {name for name in offered if name in DROPS_IN} == set(skull.model.drops_in())
     # Each choice has a column of its own

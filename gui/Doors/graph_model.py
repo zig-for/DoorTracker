@@ -327,28 +327,39 @@ class GraphModel:
             self._ensure_tile(tile)
         self.update()
 
+    def shuffles_drops_in(self) -> bool:
+        """Whether the seed shuffles the drops into dungeons from outside with the dungeons' holes: it shuffles both
+        where holes land and the dungeons' entrances. A drop can then land at any landing in its dungeon, a hole can
+        land where the original game lands a drop, and the rooms those drops land in can be in any dungeon."""
+        return bool(self.settings.get("drop_shuffle") and self.settings.get("lobby_shuffle"))
+
+    def landings(self) -> frozenset[str]:
+        """The doors a hole can be linked to in a seed that shuffles where holes land."""
+        return LANDINGS if self.shuffles_drops_in() else DROP_ENDS
+
     def fixed_tiles(self) -> list[Tile]:
         """The supertiles that are always on this dungeon's map and cannot be removed: its boss room, and the rooms
-        the drops from outside land in. A seed that shuffles where holes land can put those rooms in any dungeon,
-        so with one they are not fixed."""
-        drop_tiles = {DOORS[door].tile for door in DROPS_IN} if self.settings.get("drop_shuffle") else set()
+        the drops from outside land in. A seed that shuffles those drops can put their rooms in any dungeon, so with
+        one they are not fixed."""
+        drop_tiles = {DOORS[door].tile for door in DROPS_IN} if self.shuffles_drops_in() else set()
         return [tile for tile in mandatory_tiles[self.tab_world] if tile not in drop_tiles]
 
     def entrance_only(self, door: str) -> bool:
         """Whether a door is only a way into the dungeon, which gets an entrance marker and no dot: the sanctuary's
-        mirror route, and where a drop from outside lands. In a seed that shuffles where holes land, where a drop
-        lands is not one: it is a landing like any other, with a dot to link a hole to."""
-        return door == MIRROR_ROUTE or (door in DROPS_IN and not self.settings.get("drop_shuffle"))
+        mirror route, and where a drop from outside lands. In a seed that shuffles those drops, where one lands in
+        the original game is not one: it is a landing like any other, with a dot to link a hole to."""
+        return door == MIRROR_ROUTE or (door in DROPS_IN and not self.shuffles_drops_in())
 
-    def drop_shuffle_changed(self) -> None:
-        """Bring the map in line with the drop_shuffle setting, which has just changed. Call update() after it.
+    def drops_in_shuffle_changed(self) -> None:
+        """Bring the map in line with shuffles_drops_in(), after a setting it goes by has changed. Call update()
+        after it.
 
-        Turned on: the rooms that drops from outside land in are no longer fixed. Each is taken off the map if
+        Now shuffled: the rooms that drops from outside land in are no longer fixed. Each is taken off the map if
         nothing has been tracked in it. _sync_model takes off the drops that the player has not used.
-        Turned off: those rooms are put back, and a drop that was tracked as landing anywhere but where the
+        No longer shuffled: those rooms are put back, and a drop that was tracked as landing anywhere but where the
         original game's does is taken off.
         """
-        if self.settings.get("drop_shuffle"):
+        if self.shuffles_drops_in():
             unused = {lobby.door for lobby in self.lobby_doors if lobby.door in DROPS_IN and lobby.lobby == lobby.door} - self.used_entrances
             tracked = {door for link in self.door_links for door in (link.door, link.linked_door)}
             tracked |= {lobby.door for lobby in self.lobby_doors if lobby.door not in unused}
@@ -527,17 +538,17 @@ class GraphModel:
         """The player fell into the dungeon from outside and landed at (x, y) of a supertile, in game pixels.
 
         drop: the drop they fell down, by its name in DROPS_IN, if the game says which.
-        With holes landing where the original game's do, the nearest drop into the supertile is marked as used.
-        With them shuffled, the drop is made an entrance at the landing nearest to where the player is, unless it is
-        on the map already. Returns True if the map changed.
+        With drops from outside landing where the original game's do, the nearest drop into the supertile is marked
+        as used. With them shuffled, the drop is made an entrance at the landing nearest to where the player is,
+        unless it is on the map already. Returns True if the map changed.
         """
-        if not self.settings.get("drop_shuffle"):
+        if not self.shuffles_drops_in():
             drops = [d.door for d in self.lobby_doors if d.door in DROPS_IN and self.assumed(d.door) and DOORS[d.door].tile == tile]
             if not drops:
                 return False
             self._use_entrance(min(drops, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y))))
             return True
-        landing = rooms.find_landing(tile, x, y)
+        landing = rooms.find_landing(tile, x, y, self.landings())
         if drop not in self.drops_in() or landing is None or any(lobby.lobby == drop for lobby in self.lobby_doors):
             return False
         self._put_entrance(landing, drop)
@@ -550,9 +561,9 @@ class GraphModel:
         return [lobby for lobby in dungeon_lobbies[self.tab_world] if lobby in DROPS_IN]
 
     def takes_drop(self, door: str) -> bool:
-        """Whether a drop from outside can be put on a door as an entrance: on a landing, in a seed that shuffles where
-        holes land. In any other seed each drop is on its own landing from the start."""
-        return bool(self.settings.get("drop_shuffle")) and door in LANDINGS
+        """Whether a drop from outside can be put on a door as an entrance: on a landing, in a seed that shuffles those
+        drops. In any other seed each drop is on its own landing from the start."""
+        return self.shuffles_drops_in() and door in LANDINGS
 
     def _put_entrance(self, door: str, lobby: str) -> None:
         """Make a door an entrance, in place of any entrance it was."""
@@ -572,7 +583,7 @@ class GraphModel:
         Returns the door landed at, or None if no link was made: holes land where the original game's do, the hole
         is linked already, or the hole or the landing is not a door.
         """
-        hole, landing = rooms.find_hole(from_tile, from_x, from_y), rooms.find_landing(tile, x, y)
+        hole, landing = rooms.find_hole(from_tile, from_x, from_y), rooms.find_landing(tile, x, y, self.landings())
         if hole is None or landing is None or not self.can_link(hole, landing):
             return None
         if any(hole in (link.door, link.linked_door) for link in self.door_links):
@@ -802,7 +813,7 @@ class GraphModel:
         ends = {door, linked_door}
         if any(self.unlinkable(end) for end in ends):
             return False
-        return bool(ends & set(MANUAL_DROPS)) == bool(ends & LANDINGS)
+        return bool(ends & set(MANUAL_DROPS)) == bool(ends & self.landings())
 
     def auto_add_door_link(self, door: str | None, linked_door: str | None) -> bool:
         for d in [door, linked_door] if not self.decoupled() else [door]:
@@ -1008,7 +1019,7 @@ class GraphModel:
             if door in DOORS:
                 self._ensure_tile(DOORS[door].tile)
 
-        if self.settings.get("drop_shuffle"):
+        if self.shuffles_drops_in():
             # A drop from outside is an entrance only where the player found it to land. One that is on its own
             # landing without having been used was put there for a seed that lands it there
             unfound = {lobby.door for lobby in self.lobby_doors if lobby.door in DROPS_IN and lobby.lobby == lobby.door} - self.used_entrances

@@ -19,7 +19,7 @@ from pyodide.ffi import JsException
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, hover, items, mouse, style, view
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import DROP_TEXTS, ICON_ROWS, tile_pages
+from gui.Doors.choices import ICON_ROWS, WAY_IN_TEXTS, tile_pages
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge, GraphModel
 from gui.Doors.kill_rooms import NA, PICKS
 from gui.Doors.mouse import Hit
@@ -96,8 +96,7 @@ class BrowserStorage:
 
 def icon_choice(name: str, row: int, column: int, taken: bool = False) -> dict:
     """A door icon choice, in the format menus.js's pickPicture takes."""
-    # REACHABLE has no picture file, so its choice is the text "?". Nor has a drop from outside
-    look = {"text": "?"} if name == REACHABLE else {"text": DROP_TEXTS[name]} if name in DROP_TEXTS else {"picture": icon_path(name)}
+    look = {"text": WAY_IN_TEXTS[name]} if name in WAY_IN_TEXTS else {"picture": icon_path(name)}
     return {"value": name, "title": name.replace("_", " "), "row": row, "column": column, "taken": taken, **look}
 
 

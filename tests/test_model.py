@@ -10,6 +10,8 @@ from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, DROP_ENDS, DROPS_IN, INTERIOR_DOORS, MANUAL_DROPS, SPLIT, SUPERTILES, EdgeKind, Node, supertile
 from support import VANILLA, a_rom, grow, joined_doors, new_model, next_link, open_doors, point_in, positions
 
+# The settings of a seed that shuffles the drops into dungeons from outside
+BOTH_SHUFFLED = {"drop_shuffle": True, "lobby_shuffle": True}
 
 def stairs_pair(model):
     """An up stair and a down stair, in two lit, unsplit supertiles that are not on the map."""
@@ -275,10 +277,12 @@ def test_a_hole_is_linked_only_to_where_a_hole_lands_and_nothing_else_is_linked_
     assert not as_they_were.can_link(hole, landing) and as_they_were.can_link(*stairs)
 
 
-def test_where_a_drop_from_outside_lands_is_a_landing_like_any_other_when_drops_are_shuffled():
+def test_where_a_drop_from_outside_lands_is_a_landing_like_any_other_when_drops_and_lobbies_are_shuffled():
     hole, landing = "Skull Final Drop Hole", "Skull Drop Entrance Left"
-    for as_they_were in (True, False):
-        model = new_model("Skull_Woods", drop_shuffle=not as_they_were)
+    # Last: the only seed that shuffles the drops from outside
+    for seed in ({}, {"lobby_shuffle": True}, {"drop_shuffle": True}, BOTH_SHUFFLED):
+        as_they_were = seed != BOTH_SHUFFLED
+        model = new_model("Skull_Woods", **seed)
         model.add_tile(DOORS[landing].tile, has_been_lit=True)
         dots = {dot.door for dot in model.door_dots(model.rooms.node(landing))}
         # In the original game it is an entrance from the start, with a marker and no dot
@@ -292,10 +296,10 @@ def test_where_a_drop_from_outside_lands_is_a_landing_like_any_other_when_drops_
     assert "Skull Left Drop" in model._routed
 
 
-def test_the_rooms_drops_from_outside_land_in_stay_on_the_map_only_when_drops_are_not_shuffled():
+def test_the_rooms_drops_from_outside_land_in_stay_on_the_map_unless_those_drops_are_shuffled():
     drop_rooms = {DOORS[door].tile for door in DROPS_IN}
     for tab in ("Skull_Woods", "Hyrule_Castle"):
-        as_they_were, shuffled = new_model(tab), new_model(tab, drop_shuffle=True)
+        as_they_were, shuffled = new_model(tab, drop_shuffle=True), new_model(tab, **BOTH_SHUFFLED)
         mine = drop_rooms & set(as_they_were.tiles)
         assert mine and not as_they_were.remove_tile(min(mine))
         assert not drop_rooms & set(shuffled.tiles)
@@ -304,11 +308,11 @@ def test_the_rooms_drops_from_outside_land_in_stay_on_the_map_only_when_drops_ar
         assert shuffled.remove_tile(min(mine))
 
 
-def test_a_drop_from_outside_is_put_on_any_landing_when_drops_are_shuffled():
+def test_a_drop_from_outside_is_put_on_any_landing_when_drops_and_lobbies_are_shuffled():
     drop, landing = "Skull Drop Entrance Right", "Skull Boss Drop Entrance"
-    model = new_model("Skull_Woods", drop_shuffle=True)
+    model = new_model("Skull_Woods", **BOTH_SHUFFLED)
     assert model.takes_drop(landing) and not model.takes_drop("Skull 3 Lobby SW")
-    assert not new_model("Skull_Woods").takes_drop(landing)
+    assert not new_model("Skull_Woods", drop_shuffle=True).takes_drop(landing)
     model.annotate(landing, drop, dungeon_lobbies[model.tab_world])
     assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors] == [(landing, drop)]
     # Its marker is a triangle off the landing, which keeps its dot
@@ -319,16 +323,16 @@ def test_a_drop_from_outside_is_put_on_any_landing_when_drops_are_shuffled():
     assert "Skull Boss" in model._routed
 
 
-def test_turning_drop_shuffle_on_takes_off_the_drops_nothing_was_tracked_at_and_off_puts_them_back():
+def test_shuffling_the_drops_from_outside_takes_off_the_ones_nothing_was_tracked_at_and_not_puts_them_back():
     used, linked, untouched = "Skull Drop Entrance Left", "Skull Drop Entrance Right", "Skull Drop Entrance Back"
-    model = new_model("Skull_Woods")
+    model = new_model("Skull_Woods", lobby_shuffle=True)
     model.set_entrance_used(used, True)
     # Between the rooms of the first two
     model.add_link("Skull Pinball WS", "Skull Compass Room ES")
     start = set(model.tiles)
 
     model.settings["drop_shuffle"] = True
-    model.drop_shuffle_changed()
+    model.drops_in_shuffle_changed()
     model.update()
     assert DOORS[untouched].tile not in model.tiles and {DOORS[used].tile, DOORS[linked].tile} <= set(model.tiles)
     # The drop the player came in by stays an entrance. The one in the room that only has a link does not
@@ -337,8 +341,8 @@ def test_turning_drop_shuffle_on_takes_off_the_drops_nothing_was_tracked_at_and_
     model.remove_annotation(used)
     model.annotate("Skull Boss Drop Entrance", used, dungeon_lobbies[model.tab_world])
 
-    model.settings["drop_shuffle"] = False
-    model.drop_shuffle_changed()
+    model.settings["lobby_shuffle"] = False
+    model.drops_in_shuffle_changed()
     model.update()
     assert set(model.tiles) == start
     drops = {lobby.door: lobby.lobby for lobby in model.lobby_doors if lobby.lobby in DROPS_IN}
@@ -440,6 +444,22 @@ def test_the_marker_of_where_a_drop_from_outside_lands_is_a_triangle_pointing_up
         assert len([y for _x, y in corners[landing] if y < 0]) == 1
         # Any other entrance's marker is a square, which is given no corners
         assert corners[other_entrance] == ()
+
+
+def test_an_annotation_on_a_hole_or_on_where_one_lands_is_the_doors_triangle():
+    hole, landing, other_door = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance", "Ice Bomb Drop SE"
+    model = new_model("Ice_Palace", drop_shuffle=True)
+    for door in (hole, landing, other_door):
+        if DOORS[door].tile not in model.tiles:
+            model.add_tile(DOORS[door].tile, has_been_lit=True)
+        model.annotate(door, "Bow", dungeon_lobbies[model.tab_world])
+    corners = {icon.door: icon.corners for icon in drawing.door_icons(model)}
+    # The corner that is alone on its side of the middle is the point. y grows downwards
+    assert len(corners[hole]) == 3 and len([y for _x, y in corners[hole] if y > 0]) == 1
+    assert len(corners[landing]) == 3 and len([y for _x, y in corners[landing] if y < 0]) == 1
+    # As wide as the square of an annotation on any other door, which is given no corners
+    assert round(max(x for x, _y in corners[hole]) - min(x for x, _y in corners[hole]), 6) == 18
+    assert corners[other_door] == ()
 
 
 def test_a_pit_that_is_two_holes_is_drawn_as_one_fall():

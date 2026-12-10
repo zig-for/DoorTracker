@@ -600,7 +600,7 @@ class IconItem(QGraphicsItem):
         return rect.united(QRectF(self.origin.x() - 2, self.origin.y() - 2, 4, 4))
 
     def triangle(self, share: float) -> QPolygonF:
-        """The marker's triangle, at a share of its size."""
+        """The icon's triangle, at a share of its size."""
         return QPolygonF([QPointF(self.spot.x() + x * share, self.spot.y() + y * share) for x, y in self.corners])
 
     def shape(self):
@@ -634,11 +634,20 @@ class IconItem(QGraphicsItem):
             painter.setFont(font)
             painter.setPen(QColor("white"))
             painter.drawText(box, Qt.AlignmentFlag.AlignCenter, "?")
-        elif self.corners:
-            # Where a drop from outside lands: a smaller black triangle in place of a picture
+        elif self.corners and self.lobby:
+            # A drop from outside: a smaller black triangle in place of a picture
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor("black"))
             painter.drawPolygon(self.triangle(0.65))
+        elif self.corners and self.icon is not None:
+            # An annotation on a hole or on where one lands: the part of its picture that is in the door's triangle.
+            # The picture is centred between the triangle's flat side and its point
+            heights = [y for _x, y in self.corners]
+            middle = (min(heights) + max(heights)) / 2
+            painter.save()
+            painter.setClipPath(self.shape(), Qt.ClipOperation.IntersectClip)
+            draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() + middle - 8, 16, 16), self.icon)
+            painter.restore()
         elif self.icon is not None:
             draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), self.icon)
         if self.lobby:
