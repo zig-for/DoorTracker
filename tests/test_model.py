@@ -362,6 +362,25 @@ def test_a_hole_keeps_the_room_it_lands_in_on_the_map_only_when_drops_are_not_sh
         assert (below in model.tiles) is as_they_were
 
 
+def test_shuffling_the_holes_takes_off_the_rooms_only_holes_led_to_and_not_puts_them_back():
+    model = new_model("Tower_of_Hera")
+    fifth, fourth, third = (DOORS[door].tile for door in ("Hera 5F Drop Entrance", "Hera 4F Drop Entrance", "Hera Startile Wide Drop Entrance"))
+    start = set(model.tiles)
+    assert {fifth, fourth, third} <= start
+    model.annotate("Hera 4F Down Stairs", "Bow", dungeon_lobbies[model.tab_world])
+
+    model.settings["drop_shuffle"] = True
+    model.drop_shuffle_changed()
+    model.update()
+    # The room with a mark in it stays
+    assert fourth in model.tiles and not {fifth, third} & set(model.tiles)
+
+    model.settings["drop_shuffle"] = False
+    model.drop_shuffle_changed()
+    model.update()
+    assert set(model.tiles) == start
+
+
 def test_a_fall_links_the_hole_to_where_it_landed_when_drops_are_shuffled():
     attic, below = DOORS["Swamp Attic Left Pit"].tile, DOORS["Swamp West Ledge Drop Entrance"].tile
     # Down the attic's left pit, landing where its right pit does in the original game
