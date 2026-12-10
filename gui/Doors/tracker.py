@@ -456,6 +456,13 @@ class DungeonMap:
         if len(self.model.used_entrances) != used:
             self.changed()
 
+    def auto_fell(self, from_tile: Tile, from_x: float, from_y: float, tile: Tile, x: float, y: float) -> None:
+        """The player fell down a hole at (from_x, from_y) of one supertile of the dungeon and landed at (x, y) of
+        another."""
+        landing = self.model.fell(from_tile, from_x, from_y, tile, x, y)
+        if landing is not None:
+            self.arrived(landing, map_changed=True)
+
 
 class Tracker:
     """All of the tracker's state. sni_tracker.py calls it through its TrackerUI protocol.

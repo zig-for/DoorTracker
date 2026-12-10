@@ -147,6 +147,8 @@ class TrackerMap(Protocol):
 
     def auto_dropped_in(self, tile: tuple[int, int], x: float, y: float) -> None: ...
 
+    def auto_fell(self, from_tile: tuple[int, int], from_x: float, from_y: float, tile: tuple[int, int], x: float, y: float) -> None: ...
+
     def auto_add_door_link(self, door: str | None, linked_door: str | None) -> None: ...
 
 
@@ -209,6 +211,9 @@ class Stay:
     # unknown, so the first room read adds no entrance
     resumed: bool = False
     fell_in: bool = False  # the player came into the dungeon falling, down a drop
+    # (supertile, x, y) of the last position read before the player fell down a hole inside the dungeon. None once
+    # they have landed
+    fell_from: tuple[tuple[int, int], int, int] | None = None
 
 
 @dataclass
@@ -415,6 +420,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             # Both dying and falling can change supertile with no real doors
             if data["dead"] == "01":
                 stay.previous_tile = stay.current_tile = None
+                stay.fell_from = None
                 game.was_dead = True
                 continue
 
@@ -423,6 +429,8 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     # Falling before any room of this dungeon was read: from outside, not down a pit inside it.
                     # A stay the tracker joined part way through says nothing either way
                     stay.fell_in = True
+                elif stay.eg_tile is not None and stay.current_x is not None and stay.current_y is not None:
+                    stay.fell_from = (stay.eg_tile, stay.current_x, stay.current_y)
                 stay.previous_tile = stay.current_tile = None
                 game.was_falling = True
                 continue
@@ -468,6 +476,12 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 if stay.fell_in:
                     stay.fell_in = False
                     dp_content.auto_dropped_in(eg_tile, current_x, current_y)
+                if stay.fell_from is not None:
+                    from_tile, from_x, from_y = stay.fell_from
+                    stay.fell_from = None
+                    # A pit that only hurts puts the player back in the same supertile
+                    if from_tile != eg_tile:
+                        dp_content.auto_fell(from_tile, from_x, from_y, eg_tile, current_x, current_y)
                 if game.was_falling or game.was_dead or stay.resumed:
                     game.was_falling = False
                     game.was_dead = False

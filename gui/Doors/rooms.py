@@ -1,5 +1,6 @@
 """Static room data derived from the door tables: supertiles, their parts, doors, warps and holes."""
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -157,6 +158,11 @@ ONE_WAY = {name for name, _target in list(falldown_pits) + list(dungeon_warps)} 
 HOLES = {name for name, _target in falldown_pits} | set(MANUAL_DROPS)
 # Where the holes that are doors land: only ever fallen onto
 DROP_ENDS = frozenset(MANUAL_DROPS.values())
+# Landing door -> the region a fall onto it arrives in when the seed shuffles where holes land, for a landing that
+# is then not in the door's own region. The original game lands the Freezors' hole on the ledge that looks onto the
+# big chest. A seed that shuffles holes lands every fall into that room beside the chest instead (the Ice Big Chest
+# Landing Terminal in data/terminals.yaml, on the randomizer's NewGeneration branch)
+SHUFFLED_LANDING_REGIONS = {"Ice Big Chest View Drop Entrance": "Ice Big Chest Landing"}
 
 # Rooms with no doors, by region
 DOORLESS_ROOMS = {
@@ -481,6 +487,26 @@ def supertile(tile: Tile) -> Supertile:
 def find_door(name: str) -> Door | None:
     """Record of a door or port; None if unknown."""
     return DOORS.get(name) or ROOM_PORTS.get(name)
+
+
+def find_hole(tile: Tile, x: float, y: float) -> str | None:
+    """The hole fallen down from (x, y) of a supertile, in game pixels: the nearest of the supertile's holes.
+
+    For a hole that is not a door, gives the hole that is one and falls between the same rooms. None if there is
+    no such door, or the supertile has no holes.
+    """
+    holes: list[tuple[Door, str | None]] = [(DOORS[hole], hole) for hole in MANUAL_DROPS if DOORS[hole].tile == tile]
+    holes += [(ROOM_PORTS[link.a], link.drop) for link in ROOM_LINKS if link.kind is EdgeKind.HOLE and ROOM_PORTS[link.a].tile == tile]
+    if not holes:
+        return None
+    return min(holes, key=lambda hole: math.dist((hole[0].x * 512, hole[0].y * 512), (x, y)))[1]
+
+
+def find_landing(tile: Tile, x: float, y: float) -> str | None:
+    """Where a fall that ends at (x, y) of a supertile, in game pixels, landed: the nearest of the doors in the
+    supertile that a hole lands at. None if it has none."""
+    landings = [door for door in DROP_ENDS if DOORS[door].tile == tile]
+    return min(landings, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y)), default=None)
 
 
 def door_direction(name: str) -> str | None:

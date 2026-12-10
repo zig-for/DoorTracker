@@ -287,6 +287,26 @@ def test_a_hole_keeps_the_room_it_lands_in_on_the_map_only_when_drops_are_not_sh
         assert (below in model.tiles) is as_they_were
 
 
+def test_a_fall_links_the_hole_to_where_it_landed_when_drops_are_shuffled():
+    attic, below = DOORS["Swamp Attic Left Pit"].tile, DOORS["Swamp West Ledge Drop Entrance"].tile
+    # Down the attic's left pit, landing where its right pit does in the original game
+    fall = (attic, 140, 140, below, 340, 140)
+    link = ("Swamp Attic Left Pit", "Swamp Barrier Ledge Drop Entrance")
+    shuffled = new_model("Swamp_Palace", vanilla_drops=False)
+    assert shuffled.fell(*fall) == link[1]
+    assert [(made.door, made.linked_door) for made in shuffled.door_links] == [link]
+    # The same fall again links nothing more, and the other pit can land in the same place
+    assert shuffled.fell(*fall) is None
+    assert shuffled.fell(attic, 350, 140, below, 340, 140) == link[1]
+    assert len(shuffled.door_links) == 2
+    # A hole that is not a door is not linked: the one off the big key's landing, in a room with two that are
+    pit_room, basement = DOORS["PoD Pit Room Freefall"].tile, DOORS["PoD Stalfos Basement Drop Entrance"].tile
+    assert new_model("Palace_of_Darkness", vanilla_drops=False).fell(pit_room, 292, 138, basement, 292, 138) is None
+    # With holes landing where the original game's do, a fall links nothing
+    as_they_were = new_model("Swamp_Palace")
+    assert as_they_were.fell(*fall) is None and as_they_were.door_links == []
+
+
 def test_a_pit_that_is_two_holes_is_drawn_as_one_fall():
     # The Freezors pit: a hole that is a door, and one off the ledge that lands in the same room
     drop, hole = "Ice Freezors Hole", "Ice Freezors Ledge Hole"

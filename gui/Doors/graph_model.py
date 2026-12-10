@@ -63,6 +63,7 @@ from gui.Doors.rooms import (
     MANUAL_REGIONS_ADDED,
     ONE_WAY,
     ROOM_LINKS,
+    SHUFFLED_LANDING_REGIONS,
     VALID_AUTO_LINKS,
     Rooms,
     Tile,
@@ -482,6 +483,22 @@ class GraphModel:
         drops = [d.door for d in self.lobby_doors if d.door in DROPS_IN and self.assumed(d.door) and DOORS[d.door].tile == tile]
         if drops:
             self._use_entrance(min(drops, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y))))
+
+    def fell(self, from_tile: Tile, from_x: float, from_y: float, tile: Tile, x: float, y: float) -> str | None:
+        """The player fell down a hole at (from_x, from_y) of one supertile and landed at (x, y) of another, each in
+        game pixels: link the hole to where it landed.
+
+        Returns the door landed at, or None if no link was made: holes land where the original game's do, the hole
+        is linked already, or the hole or the landing is not a door.
+        """
+        hole, landing = rooms.find_hole(from_tile, from_x, from_y), rooms.find_landing(tile, x, y)
+        if hole is None or landing is None or not self.can_link(hole, landing):
+            return None
+        if any(hole in (link.door, link.linked_door) for link in self.door_links):
+            return None
+        # A landing that is linked already gets this link too: two holes can land in one place
+        self.add_link(hole, landing)
+        return landing
 
     def _use_entrance(self, door: str) -> None:
         self.used_entrances.add(door)
@@ -1009,7 +1026,7 @@ class GraphModel:
             for a, b in ways:
                 # A fall is tracked as a link too, and nothing comes up out of a hole
                 if b not in ONE_WAY:
-                    leads[a].append(b)
+                    leads[a].append(b if falls else SHUFFLED_LANDING_REGIONS.get(b, b))
         return leads
 
     def _walk(self, starts: list[str], items: frozenset[str] | None, falls: bool | None = None) -> tuple[dict[str, int], frozenset[str], set[str]]:
