@@ -21,34 +21,35 @@ ICON_ROWS = (
     ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)"),
 )
 MOST_ENTRANCES = 4  # the most entrances any dungeon has. ways_in puts REACHABLE in this column, after the entrances
-# The text on the picker's button for each way in but CHICKEN, which has a picture. An entrance has its dungeon's
-# initials and, on a second line in a dungeon that has several, what tells it from the others. A drop from outside
-# has a landing's triangle on its second line and, for Skull Woods, the first letter of where the drop is
+# The text on the picker's button for each way in but CHICKEN, which has a picture. An entrance has what its picture
+# on the icon sheet says, which is how players name it: its dungeon's initials and, on a second line in a dungeon that
+# has several, a compass letter. A drop from outside has a landing's triangle on its second line and, for Skull
+# Woods, the first letter of where the drop is
 WAY_IN_TEXTS = {
     "Hyrule Castle East": "HC\nE",
     "Hyrule Castle South": "HC\nS",
     "Hyrule Castle West": "HC\nW",
-    "Sanctuary": "HC\nSanc",
+    "Sanctuary": "HC\nSNC",
     "Eastern": "EP",
-    "Desert Back": "DP\nB",
+    "Desert Back": "DP\nN",
     "Desert East": "DP\nE",
     "Desert South": "DP\nS",
     "Desert West": "DP\nW",
-    "Hera": "ToH",
+    "Hera": "TOH",
     "Agahnims Tower": "AT",
-    "Palace of Darkness": "PoD",
+    "Palace of Darkness": "POD",
     "Swamp": "SP",
-    "Skull 3": "SW\n3",
-    "Skull 2 East": "SW\n2E",
-    "Skull 1": "SW\n1",
-    "Skull 2 West": "SW\n2W",
+    "Skull 3": "SW\nN",
+    "Skull 2 East": "SW\nE",
+    "Skull 1": "SW\nS",
+    "Skull 2 West": "SW\nW",
     "Thieves Town": "TT",
     "Ice": "IP",
     "Mire": "MM",
-    "Turtle Rock Main": "TR\nMain",
-    "Turtle Rock Chest": "TR\nChest",
-    "Turtle Rock Eye Bridge": "TR\nEye",
-    "Turtle Rock Lazy Eyes": "TR\nLazy",
+    "Turtle Rock Main": "TR\nN",
+    "Turtle Rock Chest": "TR\nE",
+    "Turtle Rock Eye Bridge": "TR\nS",
+    "Turtle Rock Lazy Eyes": "TR\nW",
     "Ganons Tower": "GT",
     REACHABLE: "?",
     "Sewer Drop": "HC\n▲",
