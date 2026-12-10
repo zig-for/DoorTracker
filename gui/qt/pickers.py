@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QTabWidget, QToolButton, QVB
 
 from gui.Doors import rooms
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, tile_pages, ways_in
+from gui.Doors.choices import DROP_TEXTS, ICON_ROWS, tile_pages
 from gui.Doors.kill_rooms import NA, PICKS
 
 
@@ -24,12 +24,14 @@ class Picker(QDialog):
         self.choice = self.sender().objectName()
         self.accept()
 
-    def _button(self, name: str, picture: QPixmap | None, side: int, taken: bool = False) -> QToolButton:
-        """A button for name. It shows picture scaled to side pixels without smoothing, or the name as text if
-        picture is None. taken: the button is disabled and darkened."""
+    def _button(self, name: str, picture: QPixmap | None, side: int, taken: bool = False, text: str | None = None) -> QToolButton:
+        """A button for name. It shows picture scaled to side pixels without smoothing. If picture is None it shows
+        text, or the name if no text is given. taken: the button is disabled and darkened."""
         button = QToolButton()
         if picture is None:
-            button.setText(name)
+            button.setText(text or name)
+            if text:
+                button.setToolTip(name)
         else:
             picture = picture.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
             icon = QIcon(picture)
@@ -55,15 +57,18 @@ class IconPicker(Picker):
 
     SIDE = 32
 
-    def __init__(self, parent, assets, world, taken):
-        """taken: entrances already on the map. Their buttons are disabled."""
+    def __init__(self, parent, assets, ways_in, taken):
+        """ways_in: the last row, as DungeonMap.ways_in gives it. taken: entrances already on the map. Their
+        buttons are disabled."""
         super().__init__(parent, "Annotate door")
         for row, names in enumerate(ICON_ROWS):
             for column, name in enumerate(names):
                 self.grid.addWidget(self._button(name, assets.icon(name), self.SIDE), row, column)
         self.grid.setRowMinimumHeight(len(ICON_ROWS), 8)  # a gap above the ways_in row
-        for name, column in ways_in(world).items():
-            self.grid.addWidget(self._button(name, assets.icon(name), self.SIDE, name in taken), len(ICON_ROWS) + 1, column)
+        for name, column in ways_in.items():
+            # A drop from outside has no picture
+            picture = None if name in DROP_TEXTS else assets.icon(name)
+            self.grid.addWidget(self._button(name, picture, self.SIDE, name in taken, DROP_TEXTS.get(name)), len(ICON_ROWS) + 1, column)
 
 
 class BossPicker(Picker):

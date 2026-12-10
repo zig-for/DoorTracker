@@ -35,6 +35,7 @@ mem_addresses = {
     "transitioning": (0xF500B0, 0x1),
     "layer": (0xF500EE, 0x1),
     "dead": (0xF5010A, 0x1),
+    "entrance": (0xF5010E, 0x1),  # the number of the entrance last come in by, which a hole fallen down sets too
     "dungeon": (0xF5040C, 0x1),
     "lampcone": (0xF50458, 0x1),
     "torches": (0xF5045A, 0x1),
@@ -53,6 +54,17 @@ check_addresses = {
     "dungeon": mem_addresses["dungeon"],  # which dungeon's keys the game is counting apart
 }
 READINGS_PER_CHECK_READ = 10
+
+# The "entrance" byte, as it is read, -> the drop into a dungeon from outside that it is the entrance of, by its name
+# in rooms.DROPS_IN. A hole on the overworld gives the entrance it leads to, wherever a seed has put that hole and
+# wherever in the dungeon the seed lands it (drop_portals in the randomizer's source/dungeon/DropPortals.py)
+DROP_ENTRANCES = {
+    "76": "Skull Drop Entrance Top",
+    "77": "Skull Drop Entrance Left",
+    "78": "Skull Drop Entrance Right",
+    "79": "Skull Drop Entrance Back",
+    "81": "Sewer Drop",
+}
 
 # The game's modes, as its main routine numbers them, that have a file loaded. In the others the save data is not
 # this game's: the title, the file select and its screens and a file being loaded (0x00 to 0x05), and the game
@@ -154,7 +166,7 @@ class TrackerMap(Protocol):
 
     def auto_add_lobby(self, door: str | None) -> None: ...
 
-    def auto_dropped_in(self, tile: tuple[int, int], x: float, y: float) -> None: ...
+    def auto_dropped_in(self, tile: tuple[int, int], x: float, y: float, drop: str | None = None) -> None: ...
 
     def auto_fell(self, from_tile: tuple[int, int], from_x: float, from_y: float, tile: tuple[int, int], x: float, y: float) -> None: ...
 
@@ -486,7 +498,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 stay.current_tile = eg_tile
                 if stay.fell_in:
                     stay.fell_in = False
-                    dp_content.auto_dropped_in(eg_tile, current_x, current_y)
+                    dp_content.auto_dropped_in(eg_tile, current_x, current_y, DROP_ENTRANCES.get(data["entrance"]))
                 if stay.fell_from is not None:
                     from_tile, from_x, from_y = stay.fell_from
                     stay.fell_from = None

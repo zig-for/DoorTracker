@@ -19,13 +19,13 @@ from pyodide.ffi import JsException
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, hover, items, mouse, style, view
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, tile_pages, ways_in
+from gui.Doors.choices import DROP_TEXTS, ICON_ROWS, tile_pages
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge, GraphModel
 from gui.Doors.kill_rooms import NA, PICKS
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
-from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile, entrance_only
+from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
 from pictures import boss_path, enemy_path, icon_path, item_path, room_path
 
@@ -96,8 +96,8 @@ class BrowserStorage:
 
 def icon_choice(name: str, row: int, column: int, taken: bool = False) -> dict:
     """A door icon choice, in the format menus.js's pickPicture takes."""
-    # REACHABLE has no picture file, so its choice is the text "?"
-    look = {"text": "?"} if name == REACHABLE else {"picture": icon_path(name)}
+    # REACHABLE has no picture file, so its choice is the text "?". Nor has a drop from outside
+    look = {"text": "?"} if name == REACHABLE else {"text": DROP_TEXTS[name]} if name in DROP_TEXTS else {"picture": icon_path(name)}
     return {"value": name, "title": name.replace("_", " "), "row": row, "column": column, "taken": taken, **look}
 
 
@@ -142,8 +142,8 @@ class Page:
 
     # The JavaScript pickers return null for no pick, which is falsy in Python but is not None. Hence "or None"
 
-    async def pick_icon(self, dungeon: DungeonMap) -> str | None:
-        return await js_page.pickIcon(self._ways_in(dungeon)) or None
+    async def pick_icon(self, dungeon: DungeonMap, door: str) -> str | None:
+        return await js_page.pickIcon(self._ways_in(dungeon, door)) or None
 
     async def pick_boss(self) -> str | None:
         return await js_page.pickBoss() or None
@@ -296,7 +296,7 @@ class Page:
         icons = [
             {
                 "door": icon.door,
-                "entranceOnly": entrance_only(icon.door),
+                "entranceOnly": model.entrance_only(icon.door),
                 "room": numbers[icon.node],
                 "from": [icon.door_x, icon.door_y],
                 "x": icon.x,
@@ -449,11 +449,11 @@ class Page:
         """As JSON: the camera that fits the shown map in a view of width x height pixels."""
         return json.dumps(view.fit(self.model.bounds(), width, height))
 
-    def _ways_in(self, dungeon: DungeonMap) -> str:
-        """As JSON: the icon picker's last row for a dungeon, which is the choices from choices.ways_in. An entrance
-        that is already on the map is marked taken."""
+    def _ways_in(self, dungeon: DungeonMap, door: str) -> str:
+        """As JSON: the icon picker's last row for a door of a dungeon, which is the choices from DungeonMap.ways_in.
+        An entrance that is already on the map is marked taken."""
         taken = dungeon.entrances_taken()
-        return json.dumps([icon_choice(name, 0, column, name in taken) for name, column in ways_in(dungeon.model.tab_world).items()])
+        return json.dumps([icon_choice(name, 0, column, name in taken) for name, column in dungeon.ways_in(door).items()])
 
     # ------------------------------------------------------------ the mouse, on the shown map
     # gui/Doors/mouse.py decides what each click does. page.js passes the result of its hitAt as JSON: at most one of

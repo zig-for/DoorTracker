@@ -54,7 +54,7 @@ class FakeUI:
         self.offered.append(offered)
         return self.picks.pop(0)
 
-    async def pick_icon(self, dungeon):
+    async def pick_icon(self, dungeon, door):
         return self._pick("icon")
 
     async def pick_boss(self):

@@ -11,8 +11,8 @@ from data.doors_data import dark_tiles, default_one_way_connections, door_coordi
 from gui.Doors import link_sprite, seed_map
 from gui.Doors.checks import DROPS
 from gui.Doors.graph_model import THUMB
-from gui.Doors.logic import BITS, COMPASSES, ITEMS_AT, MAPS, STARTING_ITEMS
-from gui.Doors.rooms import INTERIOR_DOORS, SUPERTILES
+from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, STARTING_ITEMS
+from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, SUPERTILES
 from gui.Doors.tracker import DISCONNECT, NEW_MAP, OK
 from support import VANILLA, a_rom, new_tracker, rom_reads
 
@@ -33,11 +33,12 @@ def door_facing(facing, avoid=None):
 
 
 def reading(
-    tile, x, y, lamp=True, transitioning=False, on_stairs=False, layer="00", indoors=True, seed="0102030405", falling=False, dungeon=DUNGEON
+    tile, x, y, lamp=True, transitioning=False, on_stairs=False, layer="00", indoors=True, seed="0102030405", falling=False, dungeon=DUNGEON, entrance="00"
 ):
     """What the tracker reads from memory with the player at pixel (x, y) of a supertile.
 
     transitioning: passing through a door. on_stairs: going down the stairs inside a room.
+    entrance: the number of the entrance the player came in by.
     """
 
     def coordinate(supertile, pixel):
@@ -57,6 +58,7 @@ def reading(
         "transitioning": "01" if transitioning or on_stairs else "00",
         "layer": layer,
         "dead": "00",
+        "entrance": entrance,
         "dungeon": dungeon,
         "lampcone": "01" if lamp else "00",
         "torches": "00",
@@ -451,6 +453,33 @@ def test_falling_into_a_dungeon_by_a_drop_makes_the_drop_a_way_in(tracker, monke
 
     play(tracker, monkeypatch, steps)
     assert not castle.assumed("Sewer Drop")
+
+
+def test_falling_in_by_a_hole_makes_it_an_entrance_where_the_player_lands_when_drops_are_shuffled(tracker, monkeypatch):
+    tracker.set_option("drop_shuffle", True)
+    skull = tracker.maps["Skull_Woods"].model
+    # Down the hole that the original game lands in the pinball room, landing where the hole to its left does
+    hole, landing = "Skull Drop Entrance Right", "Skull Drop Entrance Left"
+    skull_woods = next(f"{number:02x}" for number, tab in DUNGEON_NUMBERS.items() if tab == "Skull_Woods")
+    at = dict(tile=DOORS[landing].tile, x=round(DOORS[landing].x * 512), y=round(DOORS[landing].y * 512), dungeon=skull_woods, entrance="78")
+    steps = [("falling", reading(**at, falling=True))] + [(f"landed {k}", reading(**at)) for k in range(3)]
+
+    play(tracker, monkeypatch, steps)
+    assert [(lobby.door, lobby.lobby) for lobby in skull.lobby_doors] == [(landing, hole)]
+
+
+def test_the_icon_picker_offers_a_dungeons_drops_on_a_landing_when_drops_are_shuffled(tracker):
+    skull, landing = tracker.maps["Skull_Woods"], "Skull Boss Drop Entrance"
+    assert not set(skull.ways_in(landing)) & DROPS_IN
+    tracker.set_option("drop_shuffle", True)
+    offered = skull.ways_in(landing)
+    assert {name for name in offered if name in DROPS_IN} == set(skull.model.drops_in())
+    # Each choice has a column of its own
+    assert len(set(offered.values())) == len(offered)
+    assert not set(skull.ways_in("Skull 3 Lobby SW")) & DROPS_IN
+    # One that is on the map is not offered again
+    skull.annotate(landing, "Skull Drop Entrance Top")
+    assert "Skull Drop Entrance Top" in skull.entrances_taken()
 
 
 def test_falling_down_a_hole_links_it_to_where_the_player_lands_when_drops_are_shuffled(tracker, monkeypatch):

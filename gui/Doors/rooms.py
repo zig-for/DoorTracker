@@ -115,14 +115,11 @@ INTERIOR_DOORS = set()
 for _pair in interior_doors:
     INTERIOR_DOORS.update(_pair)
 
-# Doors that only exist as a way into the dungeon, drawn as entrances rather than ports
-DROPS_IN = frozenset(DROP_ENTRANCES.values())  # where a drop into a dungeon from outside lands
-ENTRANCE_ONLY_DOORS = DROPS_IN | {"Sanctuary Mirror Route"}
-
-
-def entrance_only(door: str) -> bool:
-    """Whether a door is only a way into the dungeon. It gets an entrance marker and no dot."""
-    return door in ENTRANCE_ONLY_DOORS
+# Where a drop into a dungeon from outside lands in the original game. Each is also the name of that drop as an
+# entrance, in dungeon_lobbies. A seed that shuffles where holes land can land the drop anywhere a hole lands in its
+# dungeon, and a hole of the dungeon here: see GraphModel.entrance_only
+DROPS_IN = frozenset(DROP_ENTRANCES.values())
+MIRROR_ROUTE = "Sanctuary Mirror Route"  # a door that is only a way into the dungeon, drawn as an entrance with no dot
 
 MANUAL_REGIONS_ADDED = {
     "Eastern Hint Tile WN": "Eastern Hint Tile Blocked Path",
@@ -187,6 +184,8 @@ ONE_WAY = {name for name, _target in list(falldown_pits) + list(dungeon_warps)} 
 HOLES = {name for name, _target in falldown_pits} | set(MANUAL_DROPS)
 # Where the holes that are doors land: only ever fallen onto
 DROP_ENDS = frozenset(MANUAL_DROPS.values())
+# Everywhere a fall can land in a seed that shuffles where holes land, from a hole inside the dungeon or from outside
+LANDINGS = DROP_ENDS | DROPS_IN
 
 
 class ShuffledLanding(NamedTuple):
@@ -595,7 +594,7 @@ def find_hole(tile: Tile, x: float, y: float) -> str | None:
 def find_landing(tile: Tile, x: float, y: float) -> str | None:
     """Where a fall that ends at (x, y) of a supertile, in game pixels, landed: the nearest of the doors in the
     supertile that a hole lands at. None if it has none."""
-    landings = [door for door in DROP_ENDS if DOORS[door].tile == tile]
+    landings = [door for door in LANDINGS if DOORS[door].tile == tile]
     return min(landings, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y)), default=None)
 
 

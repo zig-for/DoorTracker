@@ -1,5 +1,6 @@
 """The contents and layout of the door icon picker and the supertile picker. Both UIs build their dialogs from this."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 
@@ -20,14 +21,24 @@ ICON_ROWS = (
     ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)"),
 )
 MOST_ENTRANCES = 4  # the most entrances any dungeon has. ways_in puts REACHABLE in this column, after the entrances
+# The drops into a dungeon from outside have no pictures. Each one's button in the picker has this text instead: a
+# landing's triangle and, for Skull Woods, the first letter of where its drop is
+DROP_TEXTS = {
+    "Sewer Drop": "▲",
+    "Skull Drop Entrance Top": "▲T",
+    "Skull Drop Entrance Right": "▲R",
+    "Skull Drop Entrance Left": "▲L",
+    "Skull Drop Entrance Back": "▲B",
+}
 
 
-def ways_in(world: World) -> dict[str, int]:
+def ways_in(world: World, drops: Sequence[str] = ()) -> dict[str, int]:
     """The last row of the door icon picker, below ICON_ROWS, as icon name -> column. The entrances in
     dungeon_lobbies[world] take the columns from 0. REACHABLE is always in column MOST_ENTRANCES, and CHICKEN is in
-    the last column."""
+    the last column. drops: the drops from outside to offer too, which take the columns after REACHABLE."""
     entrances = {name: column for column, name in enumerate(dungeon_lobbies[world])}
-    return {**entrances, REACHABLE: MOST_ENTRANCES, CHICKEN: len(ICON_ROWS[0]) - 1}
+    fallen = {name: MOST_ENTRANCES + 1 + column for column, name in enumerate(drops)}
+    return {**entrances, REACHABLE: MOST_ENTRANCES, **fallen, CHICKEN: len(ICON_ROWS[0]) - 1}
 
 
 @dataclass(frozen=True)

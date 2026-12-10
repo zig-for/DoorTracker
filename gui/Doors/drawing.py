@@ -13,7 +13,7 @@ from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, LOBBY_REACH, THUMB, BossSpot, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
-from gui.Doors.rooms import DOORS, DROP_ENDS, DROPS_IN, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.rooms import DOORS, DROPS_IN, LANDINGS, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
@@ -80,7 +80,7 @@ class DoorIcon:
     name_below: bool  # True: draw the entrance's name below the icon. False: above it
     picture: str  # icon name, as pictures.icon takes it
     lobby: str | None  # the entrance's name. None for an annotation
-    # The corners of a marker that is a triangle, relative to (x, y): where a drop into the dungeon from outside lands.
+    # The corners of a marker that is a triangle, relative to (x, y): that of a drop into the dungeon from outside.
     # Empty for any other icon, which is a square. A triangle has a smaller black triangle in it in place of its picture
     corners: Corners = ()
 
@@ -214,7 +214,7 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
         dx, dy = (0, 0) if lobby is None else model.lobby_direction(door)
         if lobby is not None:
             icon = "Drop" if "Drop" in lobby or "Drop" in door else lobby
-        corners = tuple((cx * DROP_MARKER_RADIUS, cy * DROP_MARKER_RADIUS) for cx, cy in LANDING_CORNERS) if door in DROPS_IN else ()
+        corners = tuple((cx * DROP_MARKER_RADIUS, cy * DROP_MARKER_RADIUS) for cx, cy in LANDING_CORNERS) if lobby in DROPS_IN else ()
         found.append(DoorIcon(door, model.rooms.node(door), x, y, x + dx * LOBBY_REACH, y + dy * LOBBY_REACH, dy >= 0, icon, lobby, corners))
     return found
 
@@ -250,7 +250,7 @@ class DoorLook:
 
 def door_look(model: GraphModel, door: str, selected: bool) -> DoorLook:
     """How to draw a door's dot. selected: the door is the first door of a link in progress."""
-    corners = HOLE_CORNERS if door in MANUAL_DROPS else LANDING_CORNERS if door in DROP_ENDS else ()
+    corners = HOLE_CORNERS if door in MANUAL_DROPS else LANDING_CORNERS if door in LANDINGS else ()
     if selected:
         return DoorLook(style.DOOR_SELECTED, style.OUTLINE, style.DOOR_RADIUS + 1, 2, corners)
     look = style.DOOR_STYLES[model.door_state(door)]
