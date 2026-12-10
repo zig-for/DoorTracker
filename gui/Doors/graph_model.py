@@ -63,7 +63,7 @@ from gui.Doors.rooms import (
     MANUAL_REGIONS_ADDED,
     ONE_WAY,
     ROOM_LINKS,
-    SHUFFLED_LANDING_REGIONS,
+    SHUFFLED_LANDINGS,
     VALID_AUTO_LINKS,
     Rooms,
     Tile,
@@ -1026,7 +1026,7 @@ class GraphModel:
             for a, b in ways:
                 # A fall is tracked as a link too, and nothing comes up out of a hole
                 if b not in ONE_WAY:
-                    leads[a].append(b if falls else SHUFFLED_LANDING_REGIONS.get(b, b))
+                    leads[a].append(SHUFFLED_LANDINGS[b].region if b in SHUFFLED_LANDINGS and not falls else b)
         return leads
 
     def _walk(self, starts: list[str], items: frozenset[str] | None, falls: bool | None = None) -> tuple[dict[str, int], frozenset[str], set[str]]:
@@ -1260,6 +1260,8 @@ class GraphModel:
         """Door position relative to its node's centre, world units."""
         node = self.rooms.node(door)
         fx, fy = door_fraction(door)
+        if door in SHUFFLED_LANDINGS and not self.settings.get("vanilla_drops"):
+            fx, fy = SHUFFLED_LANDINGS[door].x, SHUFFLED_LANDINGS[door].y
         w, h = self.size(node)
         if node in self.compact:
             direction = door_direction(door)

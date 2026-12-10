@@ -5,6 +5,7 @@ import copy
 from data.doors_data import dark_tiles, default_one_way_connections, dungeon_lobbies
 from gui.Doors import drawing, seed_map
 from gui.Doors.bosses import BOSS_ROOMS
+from gui.Doors.graph_model import THUMB
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, INTERIOR_DOORS, SPLIT, SUPERTILES, Node, supertile
 from support import VANILLA, a_rom, grow, joined_doors, new_model, next_link, open_doors, point_in, positions
@@ -305,6 +306,19 @@ def test_a_fall_links_the_hole_to_where_it_landed_when_drops_are_shuffled():
     # With holes landing where the original game's do, a fall links nothing
     as_they_were = new_model("Swamp_Palace")
     assert as_they_were.fell(*fall) is None and as_they_were.door_links == []
+
+
+def test_the_big_chest_rooms_landing_is_beside_the_chest_when_drops_are_shuffled():
+    landing = "Ice Big Chest View Drop Entrance"
+    places = {}
+    for as_they_were in (True, False):
+        model = new_model("Ice_Palace", vanilla_drops=as_they_were)
+        model.add_tile(DOORS[landing].tile, has_been_lit=True)
+        places[as_they_were] = model.port_offset(landing)
+    # On the ledge, where the original game's fall lands
+    assert places[True] == ((DOORS[landing].x - 0.5) * THUMB, (DOORS[landing].y - 0.5) * THUMB)
+    # Under the chest, which is at (64, 336) of the supertile
+    assert places[False] == ((72 / 512 - 0.5) * THUMB, (384 / 512 - 0.5) * THUMB)
 
 
 def test_a_pit_that_is_two_holes_is_drawn_as_one_fall():

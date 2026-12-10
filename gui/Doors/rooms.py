@@ -158,11 +158,21 @@ ONE_WAY = {name for name, _target in list(falldown_pits) + list(dungeon_warps)} 
 HOLES = {name for name, _target in falldown_pits} | set(MANUAL_DROPS)
 # Where the holes that are doors land: only ever fallen onto
 DROP_ENDS = frozenset(MANUAL_DROPS.values())
-# Landing door -> the region a fall onto it arrives in when the seed shuffles where holes land, for a landing that
-# is then not in the door's own region. The original game lands the Freezors' hole on the ledge that looks onto the
-# big chest. A seed that shuffles holes lands every fall into that room beside the chest instead (the Ice Big Chest
-# Landing Terminal in data/terminals.yaml, on the randomizer's NewGeneration branch)
-SHUFFLED_LANDING_REGIONS = {"Ice Big Chest View Drop Entrance": "Ice Big Chest Landing"}
+
+
+class ShuffledLanding(NamedTuple):
+    """Where a landing is in a seed that shuffles where holes land, for one that such a seed moves."""
+
+    region: str  # the region a fall onto it arrives in
+    x: float  # position in the supertile picture, 0..1
+    y: float
+
+
+# By landing door. The original game lands the Freezors' hole on the ledge that looks onto the big chest. A seed that
+# shuffles holes lands every fall into that room beside the chest instead: the Ice Big Chest Landing Terminal in
+# data/terminals.yaml, on the randomizer's NewGeneration branch, which puts the player's top left corner at (64, 360).
+# That is right under the chest, so the landing is placed a little lower, clear of the chest's square
+SHUFFLED_LANDINGS = {"Ice Big Chest View Drop Entrance": ShuffledLanding("Ice Big Chest Landing", 72 / 512, 384 / 512)}
 
 # Rooms with no doors, by region
 DOORLESS_ROOMS = {
