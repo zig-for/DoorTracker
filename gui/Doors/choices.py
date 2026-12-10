@@ -21,49 +21,53 @@ ICON_ROWS = (
     ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)"),
 )
 MOST_ENTRANCES = 4  # the most entrances any dungeon has. ways_in puts REACHABLE in this column, after the entrances
-# The text on the picker's button for each way in but CHICKEN, which has a picture. An entrance of a dungeon that has
-# several has what tells it from the others, and the only entrance of a dungeon has the dungeon's initials. A drop
-# from outside has a landing's triangle and, for Skull Woods, the first letter of where the drop is
+# The text on the picker's button for each way in but CHICKEN, which has a picture. An entrance has its dungeon's
+# initials and, on a second line in a dungeon that has several, what tells it from the others. A drop from outside
+# has a landing's triangle on its second line and, for Skull Woods, the first letter of where the drop is
 WAY_IN_TEXTS = {
-    "Hyrule Castle East": "E",
-    "Hyrule Castle South": "S",
-    "Hyrule Castle West": "W",
-    "Sanctuary": "Sanc",
+    "Hyrule Castle East": "HC\nE",
+    "Hyrule Castle South": "HC\nS",
+    "Hyrule Castle West": "HC\nW",
+    "Sanctuary": "HC\nSanc",
     "Eastern": "EP",
-    "Desert Back": "B",
-    "Desert East": "E",
-    "Desert South": "S",
-    "Desert West": "W",
+    "Desert Back": "DP\nB",
+    "Desert East": "DP\nE",
+    "Desert South": "DP\nS",
+    "Desert West": "DP\nW",
     "Hera": "ToH",
     "Agahnims Tower": "AT",
     "Palace of Darkness": "PoD",
     "Swamp": "SP",
-    "Skull 3": "3",
-    "Skull 2 East": "2E",
-    "Skull 1": "1",
-    "Skull 2 West": "2W",
+    "Skull 3": "SW\n3",
+    "Skull 2 East": "SW\n2E",
+    "Skull 1": "SW\n1",
+    "Skull 2 West": "SW\n2W",
     "Thieves Town": "TT",
     "Ice": "IP",
     "Mire": "MM",
-    "Turtle Rock Main": "Main",
-    "Turtle Rock Chest": "Chest",
-    "Turtle Rock Eye Bridge": "Eye",
-    "Turtle Rock Lazy Eyes": "Lazy",
+    "Turtle Rock Main": "TR\nMain",
+    "Turtle Rock Chest": "TR\nChest",
+    "Turtle Rock Eye Bridge": "TR\nEye",
+    "Turtle Rock Lazy Eyes": "TR\nLazy",
     "Ganons Tower": "GT",
     REACHABLE: "?",
-    "Sewer Drop": "▲",
-    "Skull Drop Entrance Top": "▲T",
-    "Skull Drop Entrance Right": "▲R",
-    "Skull Drop Entrance Left": "▲L",
-    "Skull Drop Entrance Back": "▲B",
+    "Sewer Drop": "HC\n▲",
+    "Skull Drop Entrance Top": "SW\n▲T",
+    "Skull Drop Entrance Right": "SW\n▲R",
+    "Skull Drop Entrance Left": "SW\n▲L",
+    "Skull Drop Entrance Back": "SW\n▲B",
 }
 
 
-def ways_in(world: World, drops: Sequence[str] = ()) -> dict[str, int]:
+def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> dict[str, int]:
     """The last row of the door icon picker, below ICON_ROWS, as icon name -> column. The entrances in
     dungeon_lobbies[world] take the columns from 0. REACHABLE is always in column MOST_ENTRANCES, and CHICKEN is in
-    the last column. drops: the drops from outside to offer too, which take the columns after REACHABLE."""
-    entrances = {name: column for column, name in enumerate(dungeon_lobbies[world])}
+    the last column.
+
+    lobbies: offer the entrances. False leaves their columns empty. drops: the drops from outside to offer too, which
+    take the columns after REACHABLE.
+    """
+    entrances = {name: column for column, name in enumerate(dungeon_lobbies[world])} if lobbies else {}
     fallen = {name: MOST_ENTRANCES + 1 + column for column, name in enumerate(drops)}
     return {**entrances, REACHABLE: MOST_ENTRANCES, **fallen, CHICKEN: len(ICON_ROWS[0]) - 1}
 

@@ -48,7 +48,7 @@ from gui.Doors.options import (
     parse_settings,
     right_kind,
 )
-from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, WHOLE, Node, Tile, door_vector
+from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, WHOLE, Node, Tile, door_vector
 from gui.Doors.seed_map import SeedMap
 from gui.Doors.view import Camera
 
@@ -338,9 +338,10 @@ class DungeonMap:
         return {lobby.lobby for lobby in self.model.lobby_doors if lobby.lobby in all_dungeon_lobbies or lobby.lobby in DROPS_IN}
 
     def ways_in(self, door: str) -> dict[str, int]:
-        """The last row of the icon picker for a door of this map, as choices.ways_in gives it. On a door that a
-        drop from outside can land at, it offers this dungeon's drops."""
-        return ways_in(self.model.tab_world, self.model.drops_in() if self.model.takes_drop(door) else ())
+        """The last row of the icon picker for a door of this map, as choices.ways_in gives it. It offers what the
+        door can be: this dungeon's entrances on a door a seed can make one, and its drops from outside on a door
+        one can land at."""
+        return ways_in(self.model.tab_world, door in LOBBY_DOORS, self.model.drops_in() if self.model.takes_drop(door) else ())
 
     def annotate(self, door: str, icon: str) -> None:
         self.model.annotate(door, icon, all_dungeon_lobbies)

@@ -155,10 +155,13 @@ def test_the_icon_picker_has_a_text_button_for_each_way_in_it_offers(window, app
     skull = window.tracker.maps["Skull_Woods"]
     window.tracker.set_option("drop_shuffle", True)
     window.tracker.set_option("lobby_shuffle", True)
+    # On a landing, which offers the drops from outside, and on a door that can be an entrance
+    for door, ways_in in (("Skull Boss Drop Entrance", skull.model.drops_in()), ("Skull 3 Lobby SW", dungeon_lobbies[skull.model.tab_world])):
+        picker = IconPicker(window, window.assets, skull.ways_in(door), {"Skull Drop Entrance Top"})
+        buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
+        assert {name: buttons[name].text() for name in [*ways_in, REACHABLE]} == {name: WAY_IN_TEXTS[name] for name in [*ways_in, REACHABLE]}
     picker = IconPicker(window, window.assets, skull.ways_in("Skull Boss Drop Entrance"), {"Skull Drop Entrance Top"})
     buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
-    ways_in = [*skull.model.drops_in(), *dungeon_lobbies[skull.model.tab_world], REACHABLE]
-    assert {name: buttons[name].text() for name in ways_in} == {name: WAY_IN_TEXTS[name] for name in ways_in}
     assert not buttons["Skull Drop Entrance Top"].isEnabled() and buttons["Skull Drop Entrance Left"].isEnabled()
 
 

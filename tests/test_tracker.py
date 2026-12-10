@@ -8,11 +8,14 @@ from PySide6.QtCore import QPointF
 
 import sni_tracker
 from data.doors_data import dark_tiles, default_one_way_connections, door_coordinates, doors_data
+from data.doors_sprite_data import REACHABLE
+from data.doors_sprite_data import dungeon_lobbies as sprite_lobbies
 from gui.Doors import link_sprite, seed_map
 from gui.Doors.checks import DROPS
 from gui.Doors.graph_model import THUMB
 from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, STARTING_ITEMS
-from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, SUPERTILES
+from gui.Doors.randomizer import doors_and_portals
+from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, SUPERTILES
 from gui.Doors.tracker import DISCONNECT, NEW_MAP, OK
 from support import VANILLA, a_rom, new_tracker, rom_reads
 
@@ -479,6 +482,12 @@ def test_the_icon_picker_offers_a_dungeons_drops_on_a_landing_when_drops_and_lob
     # Each choice has a column of its own
     assert len(set(offered.values())) == len(offered)
     assert not set(skull.ways_in("Skull 3 Lobby SW")) & DROPS_IN
+    # The entrances that are walked in by are offered on a door that can be one, which no landing is
+    walked_in_by = set(sprite_lobbies[skull.model.tab_world])
+    assert walked_in_by <= set(skull.ways_in("Skull 3 Lobby SW")) and not walked_in_by & set(offered)
+    assert REACHABLE in offered
+    # Each is on such a door in the original game
+    assert {portal.door.name for portal in doors_and_portals()[1]} <= LOBBY_DOORS
     # One that is on the map is not offered again
     skull.annotate(landing, "Skull Drop Entrance Top")
     assert "Skull Drop Entrance Top" in skull.entrances_taken()

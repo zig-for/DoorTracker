@@ -20,6 +20,7 @@ from data.doors_data import (
     regions_to_doors,
 )
 from data.room_bounds import room_bounds
+from gui.Doors.randomizer import doors_and_portals
 
 
 Tile = tuple[int, int]  # a supertile, as (column, row) on the EG map
@@ -119,6 +120,8 @@ for _pair in interior_doors:
 # entrance, in dungeon_lobbies. A seed that shuffles these drops can land one anywhere a hole lands in its dungeon,
 # and a hole of the dungeon here: see GraphModel.shuffles_drops_in
 DROPS_IN = frozenset(DROP_ENTRANCES.values())
+# The doors a seed can make a dungeon entrance that is walked in by: the randomizer puts those on no other door
+LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if door.portalAble)
 MIRROR_ROUTE = "Sanctuary Mirror Route"  # a door that is only a way into the dungeon, drawn as an entrance with no dot
 
 MANUAL_REGIONS_ADDED = {
