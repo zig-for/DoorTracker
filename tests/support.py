@@ -1,5 +1,8 @@
-"""Helpers for building maps in tests. Maps are built from the door tables, not from tracker files."""
+"""Helpers for building maps in tests, and a Tracker with a fake UI. Maps are built from the door tables, not from
+tracker files."""
 
+import argparse
+import asyncio
 import copy
 
 from PySide6.QtCore import QPointF
@@ -13,6 +16,7 @@ from gui.Doors.logic import Progress
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, INTERIOR_DOORS, SPLIT, SUPERTILES, supertile
 from gui.Doors.rules import check_regions
+from gui.Doors.tracker import Tracker
 
 # After gui.Doors, which makes the randomizer importable
 from ALttPDoorRandomizer.source.enemizer import Bossmizer  # noqa: E402
@@ -21,6 +25,106 @@ from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa
 OPPOSITE = {"No": "So", "So": "No", "Ea": "We", "We": "Ea"}
 # The pairs of doors joined both ways in the original game
 VANILLA = [*default_door_connections, *spiral_staircases, *straight_staircases, *open_edges, *ladders]
+
+
+class FakeUI:
+    """A UI that shows nothing. Each ask call returns the next of the answers passed to the constructor. Each picker
+    or menu call returns the next of picks."""
+
+    tracker: Tracker
+
+    def __init__(self, *answers, picks=()):
+        self.answers = list(answers)
+        self.asked = []  # titles passed to ask
+        self.warnings = []  # titles passed to warn
+        self.save_delay = None  # the delay of the pending save_after call, or None
+        self.picks = list(picks)
+        self.offered = []  # for each pick: the picker's name, or the menu's entries
+
+    async def ask(self, title, text, *answers, warning=False):
+        self.asked.append(title)
+        answer = self.answers.pop(0)
+        assert answer in answers
+        return answer
+
+    def warn(self, title, text):
+        self.warnings.append(title)
+
+    def _pick(self, offered):
+        self.offered.append(offered)
+        return self.picks.pop(0)
+
+    async def pick_icon(self, dungeon):
+        return self._pick("icon")
+
+    async def pick_boss(self):
+        return self._pick("boss")
+
+    async def pick_enemy(self):
+        return self._pick("enemy")
+
+    async def pick_tile(self, dungeon):
+        return self._pick("tile")
+
+    async def menu(self, *entries):
+        picked = self._pick(entries)
+        assert picked is None or picked in entries
+        return picked
+
+    def select_dungeon(self, dungeon):
+        self.tracker.show(dungeon)
+
+    def save_after(self, seconds):
+        self.save_delay = seconds
+
+    def cancel_save(self):
+        self.save_delay = None
+
+    def start_task(self, work):
+        return asyncio.ensure_future(work)
+
+    def option_changed(self, name): ...
+    def autosave_changed(self): ...
+    def tracking_changed(self): ...
+    def devices_changed(self): ...
+    def map_changed(self, dungeon): ...
+    def map_replaced(self, dungeon): ...
+    def rooms_moved(self, dungeon): ...
+    def player_moved(self, dungeon): ...
+    def held_changed(self): ...
+    def repaint_maps(self): ...
+    def highlight_dungeon(self, dungeon): ...
+
+
+class MemoryStorage(dict):
+    """An in-memory Storage: name -> text."""
+
+    def exists(self, name):
+        return name in self
+
+    def read(self, name):
+        if name not in self:
+            raise FileNotFoundError(name)
+        return self[name]
+
+    def write(self, name, text):
+        self[name] = text
+
+    def names(self):
+        return list(self)
+
+    def remove(self, name):
+        self.pop(name, None)
+
+    def location(self, name):
+        return name
+
+
+def new_tracker(storage=None, answers=(), picks=()):
+    """A tracker with a FakeUI. It does not autosave until start_autosave is called."""
+    ui = FakeUI(*answers, picks=picks)
+    ui.tracker = Tracker(ui, MemoryStorage() if storage is None else storage, argparse.Namespace(port=0, debug=False))
+    return ui.tracker
 
 
 class Image:

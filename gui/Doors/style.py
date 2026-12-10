@@ -1,12 +1,11 @@
 """Colours and sizes used to draw the map."""
 
+import colorsys
 from dataclasses import dataclass
-
-from PIL import ImageColor
 
 from gui.Doors.graph_model import CheckState, DoorState
 
-DOOR_RADIUS = 5.5  # an unexplored door; linked and interior doors are drawn smaller
+DOOR_RADIUS = 5.5  # radius of a door's dot in world units, before it is multiplied by DoorStyle.scale
 
 DUNGEON_COLOURS = {
     "Hyrule_Castle": "#566573",
@@ -27,7 +26,7 @@ UNKNOWN_DUNGEON_COLOUR = "#666666"
 
 BACKGROUND = "#eef0f3"
 DOOR_OPEN = "#1fd655"
-BLOCKED = "#e0262c"  # a door or a check the player's items do not let them get to
+BLOCKED = "#e0262c"  # red: marks a door or check the player's items cannot reach, and a boss or enemy they cannot beat
 DOOR_LINKED = "#9aa0a6"
 DOOR_INTERIOR = "#1b2a8a"
 DOOR_SELECTED = "#ff9800"
@@ -35,22 +34,23 @@ PLAYER = "#e60000"
 EDGE_FADED = "#c9cdd4"
 WARP_COLOUR = "#7b4fc4"
 DROP_COLOUR = "#4a4f57"
-OUTLINE = "#111"  # around a door dot or a check
+JOINED_COLOUR = "white"  # line colour of a joined link
+INTERIOR_COLOUR = "#222"  # line colour of a connection inside a supertile
+OUTLINE = "#111"  # outline colour of door dots, checks and plates
 
 
 @dataclass(frozen=True)
 class DoorStyle:
     fill: str
-    scale: float  # of DOOR_RADIUS
-    outline: float  # width
-    edge: str = OUTLINE  # the outline's colour
+    scale: float  # the dot's radius is DOOR_RADIUS * scale
+    outline: float  # outline width
+    edge: str = OUTLINE  # outline colour
 
 
-# How a door dot is drawn, by its state
 DOOR_STYLES = {
     DoorState.OPEN: DoorStyle(DOOR_OPEN, 1.0, 1.5),
     DoorState.BLOCKED: DoorStyle(BLOCKED, 1.0, 1.5),
-    # Hollow, as a check the map does not lead to is
+    # Dark fill with a thick green outline, so the dot looks like a ring. CheckState.UNROUTED uses the same colours
     DoorState.UNROUTED: DoorStyle(OUTLINE, 1.0, 2, DOOR_OPEN),
     DoorState.LINKED: DoorStyle(DOOR_LINKED, 0.7, 1),
     DoorState.INTERIOR: DoorStyle(DOOR_INTERIOR, 0.7, 1),
@@ -63,18 +63,18 @@ class CheckStyle:
     outline: str
 
 
-# How a check's square is drawn until it is collected; then it is the grey of a linked door
+# Uncollected checks. A collected check uses CHECK_COLLECTED
 CHECK_STYLES = {
     CheckState.OPEN: CheckStyle(DOOR_OPEN, OUTLINE),
     CheckState.BLOCKED: CheckStyle(BLOCKED, OUTLINE),
-    # Hollow: it may well be findable, but the map does not show the way yet
+    # The map has no route to the check yet. Dark fill with a coloured outline, so the square looks hollow
     CheckState.UNROUTED: CheckStyle(OUTLINE, DOOR_OPEN),
     CheckState.UNROUTED_BLOCKED: CheckStyle(OUTLINE, BLOCKED),
 }
 CHECK_COLLECTED = CheckStyle(DOOR_LINKED, OUTLINE)
 
-# What a boss, or one of a kill room's enemies, is drawn on: light, as two kinds of enemy are all but black. Red
-# while the player's items do not beat it, and grey for an enemy that need not be killed
+# Plate fills for bosses and kill room enemies. PLATE is light because two enemy pictures are nearly black.
+# PLATE_BLOCKED: the player's items cannot beat the boss or enemy. PLATE_NA: an enemy set to N/A
 PLATE = "#e4e7ec"
 PLATE_BLOCKED = "#f2a3a6"
 PLATE_NA = DOOR_LINKED
@@ -86,8 +86,8 @@ def dungeon_colour(dungeon: str | None) -> str:
 
 
 def lighten(colour: str, amount: float) -> str:
-    r, g, b = ImageColor.getrgb(colour)[:3]
-    r, g, b = (int(c + (255 - c) * amount) for c in (r, g, b))
+    """Blend a #rrggbb colour towards white. amount 0 returns the colour unchanged, and 1 returns white."""
+    r, g, b = (int(c + (255 - c) * amount) for c in bytes.fromhex(colour[1:]))
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
@@ -95,9 +95,9 @@ def link_colours(n: int) -> list[str]:
     """n distinct hues, dark enough to read on the light background."""
     colours = []
     for i in range(n):
-        # Golden angle hue steps
-        hue = (i * 137.508) % 360
-        r, g, b = ImageColor.getrgb(f"hsl({hue:.0f}, 78%, {38 + (i % 3) * 6}%)")[:3]
+        # Step the hue by the golden angle (137.5°), so that consecutive colours are far apart
+        hue = round((i * 137.508) % 360)
+        r, g, b = (round(c * 255) for c in colorsys.hls_to_rgb(hue / 360, (38 + (i % 3) * 6) / 100, 0.78))
         colours.append(f"#{r:02x}{g:02x}{b:02x}")
     return colours
 

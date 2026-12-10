@@ -129,8 +129,8 @@ def find_closest_door(x, y, tile, layer, closest_distance=128):
 RETRY_SECONDS = 2
 
 
-class TrackerPage(Protocol):
-    """What the tracker needs from a dungeon's page."""
+class TrackerMap(Protocol):
+    """The part of gui/Doors/tracker.py's DungeonMap that auto-tracking uses."""
 
     @property
     def tiles(self) -> Container[tuple[int, int]]: ...
@@ -151,27 +151,27 @@ class TrackerPage(Protocol):
 
 
 class TrackerUI(Protocol):
-    """What the tracker needs from the window."""
+    """The part of gui/Doors/tracker.py's Tracker that auto-tracking uses."""
 
     device: str | None  # the one last read from, which is picked again if SNI still lists it
-    devices_wanted: bool  # the window wants set_devices called with SNI's list as it is now
+    devices_wanted: bool  # set to request a new device listing, which is passed to set_devices
     connected: bool  # reading from a device through SNI
     lost: bool  # the last try to reach SNI or the device failed, and SNI has not answered since
 
     @property
-    def seed_map_wanted(self) -> bool: ...  # the window has a use for seed_map_read
+    def seed_map_wanted(self) -> bool: ...  # if True, read the seed's layout from the ROM and call seed_map_read
 
     @property
-    def pages(self) -> Mapping[str, TrackerPage]: ...  # by dungeon name
+    def maps(self) -> Mapping[str, TrackerMap]: ...  # dungeon name -> that dungeon's map
 
-    def set_title(self, text: str) -> None: ...
+    def set_status(self, text: str) -> None: ...
 
-    def set_devices(self, uris: list[str], current: str | None) -> None: ...  # what SNI lists, and the one in use
+    def set_devices(self, uris: list[str]) -> None: ...  # the device URIs SNI lists
 
     def race_rom_warning(self) -> None: ...
 
     # Told the game's seed at each reading, before anything read from that game: False to stop tracking
-    def seed_seen(self, seed_hash: str) -> bool: ...
+    async def seed_seen(self, seed_hash: str) -> bool: ...
 
     def checks_read(self, memory: Mapping[str, bytes]) -> None: ...  # by name in check_addresses
 
@@ -241,7 +241,7 @@ async def sni_probe(ui: TrackerUI, args: argparse.Namespace, forced_autotrack: b
             if details != last_error:
                 print(f"Auto-tracking lost its connection: {details}")
                 last_error = details
-            ui.set_title(f"Janker Door Tracker -Reconnecting... ({details.split(chr(59))[0][:70]})")
+            ui.set_status(f"Reconnecting... ({details.split(chr(59))[0][:70]})")
             ui.lost = True
         finally:
             ui.connected = False
@@ -261,12 +261,12 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
         if uris:
             break
         # The window is told of an empty list too: the device it last listed has gone
-        ui.set_devices([], None)
-        ui.set_title("Janker Door Tracker -Waiting for devices...")
+        ui.set_devices([])
+        ui.set_status("Waiting for devices...")
         await asyncio.sleep(1)
     dev_uri = device if device is not None and device in uris else uris[0]
     ui.device = dev_uri
-    ui.set_devices(uris, dev_uri)
+    ui.set_devices(uris)
     if debug:
         print("Found device: " + response.devices[0].uri)
     dev_addrspace = 0
@@ -280,11 +280,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
     ui.connected = True
 
     if not forced_autotrack:
-        ui.set_title(f"Janker Door Tracker -Auto-tracking Enabled (Connected to {dev_uri})")
+        ui.set_status(f"Auto-tracking Enabled (Connected to {dev_uri})")
     else:
-        ui.set_title(
-            f"Janker Door Tracker -Auto-tracking Forced (!! Race Rom Detected !!) (Connected to {dev_uri})"
-        )
+        ui.set_status(f"Auto-tracking Forced (!! Race Rom Detected !!) (Connected to {dev_uri})")
 
     game = Game()
     old_data = {k: None for k in mem_request_names}
@@ -296,7 +294,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             if ui.devices_wanted:
                 ui.devices_wanted = False
                 response = await stub.ListDevices(sni_pb2.DevicesRequest(kinds=""))
-                ui.set_devices([found.uri for found in response.devices], dev_uri)
+                ui.set_devices([found.uri for found in response.devices])
             mem_req = sni_pb2.MultiReadMemoryRequest(uri=dev_uri, requests=list(mem_request.values()))
             mem_data = await mem_stub.MultiRead(mem_req)
             data = des_data(mem_request_names, mem_data)
@@ -342,13 +340,13 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     game.seed = seed_map.decode(memory)
 
             # Before the race check, so a race seed gets its own map even though it is not tracked
-            if not ui.seed_seen(data["seed_hash"]):
-                ui.set_title("Janker Door Tracker -Auto-tracking stopped: disconnected to leave the map as it is")
+            if not await ui.seed_seen(data["seed_hash"]):
+                ui.set_status("Auto-tracking stopped: disconnected to leave the map as it is")
                 break
 
             if race:
                 ui.race_rom_warning()
-                ui.set_title("Janker Door Tracker -Auto-tracking Disabled")
+                ui.set_status("Auto-tracking Disabled")
                 break
 
             if heads is not None:
@@ -396,7 +394,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     # position was read, as in a doorway: there is then no door to find
                     if stay.eg_tile is not None and stay.current_x is not None:
                         new_door = find_closest_door(stay.current_x, stay.current_y, stay.eg_tile, stay.previous_layer)
-                        ui.pages[dungeon_ids[stay.previous_dungeon]].auto_add_lobby(new_door)
+                        ui.maps[dungeon_ids[stay.previous_dungeon]].auto_add_lobby(new_door)
                 game.stay = Stay()
                 await asyncio.sleep(0.1)
                 continue
@@ -445,7 +443,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 print(f"Supertile mismatch: {eg_tile} != {current_x_supertile}, {current_y_supertile}")
                 continue
 
-            dp_content = ui.pages[dungeon_ids[data["dungeon"]]]
+            dp_content = ui.maps[dungeon_ids[data["dungeon"]]]
 
             current_x_subtile = int(data["link_x"][2:], 16) % 2
             current_y_subtile = int(data["link_y"][2:], 16) % 2

@@ -3,11 +3,11 @@
 import copy
 
 from data.doors_data import dark_tiles, default_one_way_connections, dungeon_lobbies
-from gui.Doors import seed_map
+from gui.Doors import drawing, seed_map
 from gui.Doors.bosses import BOSS_ROOMS
 from gui.Doors.randomizer import doors_and_portals
-from gui.Doors.rooms import DOORS, INTERIOR_DOORS, SPLIT, SUPERTILES, supertile
-from support import VANILLA, a_rom, grow, joined_doors, new_model, next_link, open_doors, positions
+from gui.Doors.rooms import DOORS, INTERIOR_DOORS, SPLIT, SUPERTILES, Node, supertile
+from support import VANILLA, a_rom, grow, joined_doors, new_model, next_link, open_doors, point_in, positions
 
 
 def stairs_pair(model):
@@ -24,6 +24,25 @@ def stairs_pair(model):
 
     up = stair("Up")
     return up, stair("Dn", avoid=DOORS[up].tile)
+
+
+def test_nothing_is_drawn_on_a_part_that_stops_being_shown_when_the_player_turns_out_to_be_in_another():
+    model = new_model("Hyrule_Castle")
+    door = "Mire Neglected Room NE"
+    tile = DOORS[door].tile
+    # The part that contains Mire Warping Pool ES, a vanilla trap door
+    guessed = Node(*tile, model.real_rooms.node("Mire Warping Pool ES").part)
+    assert guessed != model.real_rooms.node(door)
+    model.add_tile(tile, has_been_lit=True, player=point_in(model, tile, guessed.part))
+    # The guessed part is on the map and has an icon: the model marks the vanilla trap door. The test asserts below that
+    # this icon does not keep the part on the map once the player is known to be in another part
+    assert guessed in model.pos and any(model.rooms.node(marked) == guessed for marked in model.special_doors)
+
+    model.arrive(door)
+    drawn = set(drawing.drawn_nodes(model))
+    assert guessed not in drawn
+    assert all(icon.node in drawn for icon in drawing.door_icons(model))
+    assert all({line.node_a, line.node_b} <= drawn for line in drawing.lines(model))
 
 
 def test_rooms_linked_through_facing_doorways_are_joined():
@@ -48,21 +67,6 @@ def test_stairs_link_rooms_without_joining_them():
     link = model.door_links[-1]
     assert link not in model.blocks.joined
     assert model.blocks.root[model.rooms.node(up)] != model.blocks.root[model.rooms.node(down)]
-    assert "cannot be joined" in (model.toggle_join(link) or "")
-
-
-def test_a_join_split_by_hand_stays_split():
-    model = grow(new_model(), 3)
-    link = model.door_links[0]
-    assert link in model.blocks.joined
-    assert model.toggle_join(link) is None
-    model.add_link(*next_link(model))
-    assert link not in model.blocks.joined
-
-    again = new_model()
-    again.load(model.save())
-    assert (link.door, link.linked_door) not in joined_doors(again)
-    assert joined_doors(again) == joined_doors(model)
 
 
 def test_removing_a_link_leaves_the_other_joins_alone():
@@ -90,7 +94,6 @@ def decorated_map():
     """A contested map with a bit of everything else a save has to carry."""
     model = contested_map()
     model.add_link(*stairs_pair(model))
-    model.toggle_join(next(x for x in model.door_links if x in model.blocks.joined))
     model.set_pinned(model.rooms.node(model.door_links[3].door), True)
     spare = [d for tile in model.tiles for d in open_doors(model, tile)]
     model.annotate(spare[0], "Bow", [])
@@ -109,7 +112,7 @@ def decorated_map():
 def contents(model):
     """Everything a save has to carry, read from the model."""
     return {
-        "links": [(link.door, link.linked_door, link.join) for link in model.door_links],
+        "links": [(link.door, link.linked_door) for link in model.door_links],
         "joined": joined_doors(model),
         "lobbies": [(lobby.door, lobby.lobby) for lobby in model.lobby_doors],
         "icons": model.special_doors,
@@ -135,12 +138,8 @@ def test_a_save_loads_back_to_the_same_map():
 
 def test_files_from_before_join_was_called_join_still_load():
     model = decorated_map()
-    saved = model.save()
-    older = copy.deepcopy(saved)
+    older = model.save()
     older["stacked_links"] = older.pop("joined_links")
-    for entry in older["door_links"]:
-        if "join" in entry:
-            entry["stack"] = entry.pop("join")
     again = new_model()
     again.load(older)
     assert contents(again) == contents(model)
