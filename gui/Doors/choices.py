@@ -11,9 +11,10 @@ from gui.Doors.rooms import SUPERTILES, Tile
 
 Place = tuple[int, int]  # (row, column)
 
-# The icon names in each row of the door icon picker. "Slash Door" is not offered: Fighter Sword marks a slash door
+# The icon names in each row of the door icon picker. "Slash Door" is not offered: Fighter Sword marks a slash door.
+# Nor is "Drop", which made a door an entrance fallen into: a drop from outside is one of ways_in's, by its name
 ICON_ROWS = (
-    ("Bomb Door", "Dash Door", "Trap Door", "Skull", "Checkmark", "Crossmark", "Peg Switch", "Blue Peg", "Orange Peg", "Drop"),
+    ("Bomb Door", "Dash Door", "Trap Door", "Skull", "Checkmark", "Crossmark", "Peg Switch", "Blue Peg", "Orange Peg", CHICKEN),
     ("Bow", "Blue Boomerang", "Red Boomerang", "Hookshot", "Bombs", "Mushroom", "Magic Powder", "Fire Rod", "Ice Rod", "Lamp"),
     ("Bombos", "Ether", "Quake", "Hammer", "Shovel", "Ocarina", "Bug Catching Net", "Book of Mudora", "Bottle", "Magic Mirror"),
     ("Cane of Somaria", "Cane of Byrna", "Cape", "Pegasus Boots", "Power Glove", "Titans Mitts", "Flippers", "Moon Pearl", "Key Door", "Big Key Door"),
@@ -21,7 +22,7 @@ ICON_ROWS = (
     ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)"),
 )
 MOST_ENTRANCES = 4  # the most entrances any dungeon has. ways_in puts REACHABLE in this column, after the entrances
-# The text on the picker's button for each way in but CHICKEN, which has a picture. An entrance has what its picture
+# The text on the picker's button for each way in. An entrance has what its picture
 # on the icon sheet says, which is how players name it: its dungeon's initials and, on a second line in a dungeon that
 # has several, a compass letter. A drop from outside has a landing's triangle on its second line and, for Skull
 # Woods, the first letter of where the drop is
@@ -62,15 +63,14 @@ WAY_IN_TEXTS = {
 
 def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> dict[str, int]:
     """The last row of the door icon picker, below ICON_ROWS, as icon name -> column. The entrances in
-    dungeon_lobbies[world] take the columns from 0. REACHABLE is always in column MOST_ENTRANCES, and CHICKEN is in
-    the last column.
+    dungeon_lobbies[world] take the columns from 0. REACHABLE is always in column MOST_ENTRANCES.
 
     lobbies: offer the entrances. False leaves their columns empty. drops: the drops from outside to offer too, which
     take the columns after REACHABLE.
     """
     entrances = {name: column for column, name in enumerate(dungeon_lobbies[world])} if lobbies else {}
     fallen = {name: MOST_ENTRANCES + 1 + column for column, name in enumerate(drops)}
-    return {**entrances, REACHABLE: MOST_ENTRANCES, **fallen, CHICKEN: len(ICON_ROWS[0]) - 1}
+    return {**entrances, REACHABLE: MOST_ENTRANCES, **fallen}
 
 
 @dataclass(frozen=True)
