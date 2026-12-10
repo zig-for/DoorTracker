@@ -191,7 +191,6 @@ def new_model(tab="Turtle_Rock", **flags):
         **seed_settings.DEFAULTS,
         "hide_single_route_tiles": False,
         "prefer_fill_map": False,
-        "vanilla_drops": True,
         "trim_rooms": True,
         "split_rooms": True,
         # A boss room's boss is not known until it is picked

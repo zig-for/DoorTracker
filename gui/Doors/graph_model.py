@@ -579,7 +579,12 @@ class GraphModel:
         self.special_doors.update(notes)
         self.special_doors.update({door: icon for door, icon in (marks or {}).items() if doors_to_regions.get(door) in reached})
         self._sync_model()
-        # A room with no doors is only fallen or warped into, so no link brings it onto the map
+        # With drops shuffled, a hole does not bring the room it lands in onto the map, so each room reached is added
+        for region in reached:
+            for door in regions_to_doors.get(region, ()):
+                if door in DOORS:
+                    self._ensure_tile(DOORS[door].tile)
+        # Nor does a room with no doors, which is only fallen or warped into
         for region, room in rooms.DOORLESS_ROOMS.items():
             if region in reached:
                 self._ensure_tile(room.tile)
@@ -935,7 +940,11 @@ class GraphModel:
         shown uses both ways; which supertiles are added to the map does not.
         """
         adjacency = defaultdict(set)
+        # With drops shuffled, a hole leads nowhere until it is linked
+        moved = set() if self.settings.get("vanilla_drops") else HOLES
         for a, b in DEFAULT_DOORS.items():
+            if a in moved:
+                continue
             adjacency[a].add(b)
             if both_ways or a not in ONE_WAY:
                 adjacency[b].add(a)

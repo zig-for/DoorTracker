@@ -65,6 +65,7 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     Option("item_functionality", "Item Functionality", choices=ITEM_FUNCTIONALITY),
                     Option("boss_shuffle", "Boss Shuffle", "Off: each boss room has its own boss"),
                     Option("decoupled_doors", "Decoupled Doors"),
+                    Option("vanilla_drops", "Drops Are Not Shuffled"),
                     Option("trap_door_shuffle", "Trap Door Shuffle", "The seed puts trap doors on other doors than the original game's"),
                     Option("trap_door_mode", "Trap Door Removal", choices=TRAP_DOOR_MODES),
                     Option("enemy_shuffle", "Enemy Shuffle", "Each kill room shows its enemies, to pick the kind of each"),
@@ -182,11 +183,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "device": None,  # the device the user last picked
     "map_reveals": False,
     "compass_reveals": False,
-    # Always True: the randomizer never shuffles where a drop lands (link_doors_prep in its DoorShuffle.py).
-    # It has no control and is not loaded from the settings file
-    "vanilla_drops": True,
 }
-UNREAD_SETTINGS = {"vanilla_drops"}
 
 # Colours of the Tracking tab's indicator: tracking off, connection lost, waiting for a device, reading a device
 LIGHT_OFF, LIGHT_LOST, LIGHT_WAITING, LIGHT_READING = "#8c8c96", "#d04848", "#e0c040", "#40c060"
@@ -233,7 +230,7 @@ def parse_settings(text: str) -> dict[str, Any]:
         raise ValueError("not a list of settings")
     settings = {}
     for name, value in saved.items():
-        if name not in DEFAULT_SETTINGS or name in UNREAD_SETTINGS:
+        if name not in DEFAULT_SETTINGS:
             continue
         if not right_kind(name, value):
             raise ValueError(f"{name}: {value!r}")

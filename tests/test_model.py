@@ -274,6 +274,19 @@ def test_a_hole_is_linked_only_to_where_a_hole_lands_and_nothing_else_is_linked_
     assert not as_they_were.can_link(hole, landing) and as_they_were.can_link(*stairs)
 
 
+def test_a_hole_keeps_the_room_it_lands_in_on_the_map_only_when_drops_are_not_shuffled():
+    hole, landing = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance"
+    below = DOORS[landing].tile
+    for as_they_were in (True, False):
+        model = new_model("Ice_Palace", vanilla_drops=as_they_were)
+        model.add_tile(DOORS[hole].tile, has_been_lit=True)
+        assert (below in model.tiles) is as_they_were
+        # Added by the player and then removed, it comes back only where the hole is known to land in it
+        model.add_tile(below, has_been_lit=True)
+        model.remove_tile(below)
+        assert (below in model.tiles) is as_they_were
+
+
 def test_a_pit_that_is_two_holes_is_drawn_as_one_fall():
     # The Freezors pit: a hole that is a door, and one off the ledge that lands in the same room
     drop, hole = "Ice Freezors Hole", "Ice Freezors Ledge Hole"
