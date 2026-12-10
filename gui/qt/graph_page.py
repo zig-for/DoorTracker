@@ -509,7 +509,10 @@ class DoorsItem(QGraphicsItem):
                 radius, outline = DOOR_RADIUS + 2, 2.5
             painter.setPen(QPen(QColor(look.edge), outline))
             painter.setBrush(QColor(look.fill))
-            painter.drawEllipse(QPointF(dot.x, dot.y), radius, radius)
+            if look.corners:
+                painter.drawPolygon(QPolygonF([QPointF(dot.x + x * radius, dot.y + y * radius) for x, y in look.corners]))
+            else:
+                painter.drawEllipse(QPointF(dot.x, dot.y), radius, radius)
 
 
 class CountsItem(QGraphicsItem):

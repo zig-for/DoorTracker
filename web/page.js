@@ -408,8 +408,15 @@ function drawDoorsAndChecks() {
     for (const plate of room.plates) drawPlate(plate, cx + plate.x, cy + plate.y);
     for (const door of room.doors) {
       const underMouse = door.name === hover.door;
+      const radius = underMouse ? scene.doorRadius + 2 : door.radius;
       context.beginPath();
-      context.arc(cx + door.x, cy + door.y, underMouse ? scene.doorRadius + 2 : door.radius, 0, 2 * Math.PI);
+      // A hole and where one lands have corners, given for a radius of 1. Any other door is a circle
+      if (door.corners.length) {
+        for (const [x, y] of door.corners) context.lineTo(cx + door.x + x * radius, cy + door.y + y * radius);
+        context.closePath();
+      } else {
+        context.arc(cx + door.x, cy + door.y, radius, 0, 2 * Math.PI);
+      }
       context.fillStyle = door.fill;
       context.strokeStyle = door.edge;
       context.lineWidth = underMouse ? 2.5 : door.outline;

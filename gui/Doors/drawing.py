@@ -13,7 +13,7 @@ from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, LOBBY_REACH, THUMB, BossSpot, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
-from gui.Doors.rooms import DOORS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.rooms import DOORS, DROP_ENDS, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
@@ -227,20 +227,29 @@ def counts(model: GraphModel, node: Node, drops_left: Sequence[Drop]) -> list[Co
     return found
 
 
+Corners = tuple[Vector, ...]
+# The corners of the dot of a hole and of where a hole lands, relative to the dot's centre, for a dot of radius 1: a
+# triangle pointing down, and one pointing up. Each covers about what the circle of that radius does
+HOLE_CORNERS: Corners = ((-1.3, -0.75), (1.3, -0.75), (0.0, 1.5))
+LANDING_CORNERS: Corners = tuple((x, -y) for x, y in HOLE_CORNERS)
+
+
 @dataclass(frozen=True)
 class DoorLook:
     fill: str  # colour of the dot
     edge: str  # colour of the dot's outline
     radius: float
     outline: float  # width of the dot's outline
+    corners: Corners = ()  # of a dot that is not a circle, for a radius of 1: multiply by the radius drawn
 
 
 def door_look(model: GraphModel, door: str, selected: bool) -> DoorLook:
     """How to draw a door's dot. selected: the door is the first door of a link in progress."""
+    corners = HOLE_CORNERS if door in MANUAL_DROPS else LANDING_CORNERS if door in DROP_ENDS else ()
     if selected:
-        return DoorLook(style.DOOR_SELECTED, style.OUTLINE, style.DOOR_RADIUS + 1, 2)
+        return DoorLook(style.DOOR_SELECTED, style.OUTLINE, style.DOOR_RADIUS + 1, 2, corners)
     look = style.DOOR_STYLES[model.door_state(door)]
-    return DoorLook(look.fill, look.edge, style.DOOR_RADIUS * look.scale, look.outline)
+    return DoorLook(look.fill, look.edge, style.DOOR_RADIUS * look.scale, look.outline, corners)
 
 
 @dataclass(frozen=True)

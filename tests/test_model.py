@@ -348,6 +348,17 @@ def test_the_big_chest_rooms_landing_is_beside_the_chest_when_drops_are_shuffled
     assert places[False] == ((72 / 512 - 0.5) * THUMB, (384 / 512 - 0.5) * THUMB)
 
 
+def test_a_hole_is_drawn_as_a_triangle_pointing_down_and_where_one_lands_as_one_pointing_up():
+    model = new_model("Ice_Palace")
+    hole, landing, other_door = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance", "Ice Stalfos Hint SE"
+    for selected in (False, True):
+        # The corner that is alone on its side of the middle is the point. y grows downwards
+        points = [[y for _x, y in drawing.door_look(model, door, selected).corners if (y > 0) is below] for door, below in ((hole, True), (landing, False))]
+        assert [len(point) for point in points] == [1, 1]
+        # Any other door is a circle, which has no corners
+        assert drawing.door_look(model, other_door, selected).corners == ()
+
+
 def test_a_pit_that_is_two_holes_is_drawn_as_one_fall():
     # The Freezors pit: a hole that is a door, and one off the ledge that lands in the same room
     drop, hole = "Ice Freezors Hole", "Ice Freezors Ledge Hole"
