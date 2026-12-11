@@ -110,6 +110,8 @@ def _reads() -> dict[str, tuple[int, int]]:
 
 # What to read of a ROM first, by name: (address, length). See next_reads for the rest
 READS = _reads()
+# The part of READS that says which door each dungeon entrance comes in by: what entrance_doors takes
+ENTRANCE_READS = {name: READS[name] for name in ("entrance_rooms", "entrance_scrolls")}
 
 
 def _boss_sprites() -> dict[int, str]:
@@ -189,9 +191,29 @@ def _place(door) -> tuple:
     return ("door", door.roomIndex, door.direction, door.doorIndex)
 
 
+def entrance_doors(memory: Mapping[str, bytes]) -> dict[str, str]:
+    """Dungeon entrance, as the randomizer names it -> the door it comes in by.
+
+    memory: what was read of the ROM, by name in ENTRANCE_READS."""
+    doors, portals = doors_and_portals()
+    by_place = {_place(door): door for door in doors if door.type in LINKED}
+    first = min(portal.ent_offset for portal in portals)
+    entrances = {}
+    for portal in portals:
+        at = (portal.ent_offset - first) * 2
+        room, scroll = memory["entrance_rooms"][at], memory["entrance_scrolls"][at : at + 2]
+        # As Portal.scroll_x writes it: the left door, the middle one, or the right
+        index = 1 if scroll[0] == 0x80 else 0 if scroll[1] == (room & 0x0F) * 2 else 2
+        door = by_place.get(("door", room, Direction.South, index))
+        # An entrance the seed left alone is not written; if what is there is no door for an entrance, it is
+        # the entrance's own
+        entrances[portal.name] = door.name if door is not None and door.portalAble else portal.door.name
+    return entrances
+
+
 def decode(memory: Mapping[str, bytes]) -> SeedMap:
     """memory: what was read of the ROM, by name in READS."""
-    doors, portals = doors_and_portals()
+    doors, _portals = doors_and_portals()
     linked = [door for door in doors if door.type in LINKED]
     by_place = {_place(door): door for door in linked}
     table, start = memory["links"], READS["links"][0]
@@ -211,17 +233,7 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
         if place in by_place:
             leads[door.name] = by_place[place].name
 
-    first = min(portal.ent_offset for portal in portals)
-    entrances = {}
-    for portal in portals:
-        at = (portal.ent_offset - first) * 2
-        room, scroll = memory["entrance_rooms"][at], memory["entrance_scrolls"][at : at + 2]
-        # As Portal.scroll_x writes it: the left door, the middle one, or the right
-        index = 1 if scroll[0] == 0x80 else 0 if scroll[1] == (room & 0x0F) * 2 else 2
-        door = by_place.get(("door", room, Direction.South, index))
-        # An entrance the seed left alone is not written; if what is there is no door for an entrance, it is
-        # the entrance's own
-        entrances[portal.name] = door.name if door is not None and door.portalAble else portal.door.name
+    entrances = entrance_doors(memory)
 
     bosses = {}
     for room in BOSS_ROOM_NUMBERS:

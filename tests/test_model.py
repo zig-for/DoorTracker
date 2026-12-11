@@ -3,6 +3,7 @@
 import copy
 
 from data.doors_data import dark_tiles, default_one_way_connections, dungeon_lobbies
+from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, seed_map
 from gui.Doors.bosses import BOSS_ROOMS
 from gui.Doors.graph_model import THUMB
@@ -103,7 +104,7 @@ def decorated_map():
     # A boss as the seed's own map gives it, and the mark of a map that came from there
     model.reveal_bosses({(4, 10): "Mothula"})
     model.revealed = True
-    model.auto_add_lobby(next(d for d in spare[1:] if DOORS[d].facing == "So"))
+    model.auto_add_lobby(next(d for d in spare[1:] if DOORS[d].facing == "So"), dungeon_lobbies[model.tab_world][0])
 
     # Still contested: the default order would join different links
     by_default = new_model()
@@ -180,6 +181,23 @@ def test_an_icon_put_on_an_entrance_takes_its_place():
         model.annotate(door, icon, lobbies)
         assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors if lobby.door == door] == entrances
         assert model.special_doors[door] == icon
+
+
+def test_a_door_walked_in_by_is_made_the_entrance_the_seed_has_there():
+    model = new_model("Desert_Palace")
+    east, west = "Desert East Lobby S", "Desert West S"
+    lobbies = dungeon_lobbies[model.tab_world]
+    # What the player put on the map before walking in: the east entrance on the wrong door, and a mark on the right one
+    model.annotate(west, "Desert East", lobbies)
+    model.annotate(east, REACHABLE, lobbies)
+
+    assert model.auto_add_lobby(east, "Desert East")
+    assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors] == [(east, "Desert East")]
+    assert model.special_doors[east] == "Desert East" and west not in model.special_doors
+    # Walking in by it again changes nothing, and a door that no entrance comes in by is not made one
+    assert not model.auto_add_lobby(east, "Desert East")
+    assert not model.auto_add_lobby(west, None)
+    assert [lobby.door for lobby in model.lobby_doors] == [east]
 
 
 def test_a_boss_room_shows_the_boss_picked_for_it():
@@ -410,6 +428,15 @@ def test_where_a_seed_lands_its_falls_is_read_back_from_its_rom_and_shown_on_its
     model.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)
     assert {lobby.lobby: lobby.door for lobby in model.lobby_doors if lobby.lobby in DROPS_IN} == {name: name for name in model.drops_in()} | dict([drop])
     assert fall in [(link.door, link.linked_door) for link in model.door_links]
+    # A drop the seed has on its own landing is not one the player has used, and it is kept through a save
+    assert not model.used_entrances & set(model.drops_in())
+    saved = new_model("Skull_Woods", **BOTH_SHUFFLED)
+    saved.load(model.save())
+    assert set(saved.lobby_doors) == set(model.lobby_doors) and saved.used_entrances == model.used_entrances
+    # Falling down one of them is what makes it used
+    fallen_down = "Skull Drop Entrance Left"
+    assert model.dropped_in(DOORS[fallen_down].tile, DOORS[fallen_down].x * 512, DOORS[fallen_down].y * 512, fallen_down)
+    assert fallen_down in model.used_entrances and set(model.lobby_doors) == set(saved.lobby_doors)
     # A seed that does not shuffle the holes has them land where the original game's do, whatever its ROM has
     as_they_were = new_model("Skull_Woods")
     as_they_were.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)

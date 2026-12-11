@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import functools
 
 import grpc
 from PySide6.QtCore import QPointF
@@ -69,6 +70,13 @@ def reading(
     }
 
 
+@functools.cache
+def rom_with_entrance_at(door=None):
+    """What is read of a ROM whose Palace of Darkness entrance comes in by this door. With no door, every entrance
+    comes in by its own."""
+    return a_rom([], moved={"Palace of Darkness": door} if door else None)
+
+
 class Reply:
     def __init__(self, **fields):
         self.__dict__.update(fields)
@@ -88,13 +96,14 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
     collected: (table, room, mask) flags set in the game's tables of collected checks.
     drop_checks: (table, room, mask) flags set in the ROM's tables of the pots and enemies that are checks.
     equipment: {save data address: byte} for the items held.
-    rom: the ROM's data for the seed's layout, from support.a_rom.
+    rom: the ROM's data for the seed's layout, from support.a_rom. With none, every entrance comes in by its own door.
     sprite: the ROM's player sprite data, keyed as in link_sprite.READS. Missing keys read as zeros.
     during_check_read: called while the tracker awaits its read of the collected checks.
     before_reading: called while the tracker awaits each reading of the player's position.
     """
     model = tracker.maps[TAB].model
     seen = {}
+    in_seed_rom = rom_with_entrance_at() if rom is None else rom
     if outside_first:
         steps = [(None, steps[0][1] | {"indoors": "00"}), *steps]
     tables = {name: bytearray(size) for name, (_, size) in sni_tracker.check_addresses.items()}
@@ -142,11 +151,10 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
             for name, (address, size) in seed_map.DROP_CHECK_READS.items():
                 if address <= request.requests[0].requestAddress < address + size:
                     return Reply(responses=[Reply(data=bytes(in_rom[name][piece.requestAddress - address :][: piece.size])) for piece in request.requests])
-            if rom is not None:
-                for name, (address, size) in rom_reads(rom).items():
-                    if address <= request.requests[0].requestAddress < address + size:
-                        pieces = [(piece.requestAddress - address, piece.size) for piece in request.requests]
-                        return Reply(responses=[Reply(data=rom[name][at : at + length]) for at, length in pieces])
+            for name, (address, size) in rom_reads(in_seed_rom).items():
+                if address <= request.requests[0].requestAddress < address + size:
+                    pieces = [(piece.requestAddress - address, piece.size) for piece in request.requests]
+                    return Reply(responses=[Reply(data=in_seed_rom[name][at : at + length]) for at, length in pieces])
             if before_reading is not None:
                 before_reading()
             if self.served == len(steps):
@@ -241,12 +249,13 @@ def test_the_stairs_inside_a_room_are_not_a_door_passed(tracker, monkeypatch):
 def test_no_entrance_is_added_when_tracking_starts_with_the_player_in_a_dungeon(tracker, monkeypatch):
     tile, doors = supertile_with_doors_facing("So")
     here = reading(tile, doors["So"]["x"], doors["So"]["y"])
+    rom = rom_with_entrance_at(doors["So"]["name"])
     # Read outside first, then at the door: the door is added as an entrance
-    seen = play(tracker, monkeypatch, [("one", here), ("two", here)])
+    seen = play(tracker, monkeypatch, [("one", here), ("two", here)], rom=rom)
     assert seen["end"]["entrances"] == [doors["So"]["name"]]
     tracker._clear_map()
     # The session's first reading is at the door: the door the player came in by is unknown
-    seen = play(tracker, monkeypatch, [("one", here), ("two", here)], outside_first=False)
+    seen = play(tracker, monkeypatch, [("one", here), ("two", here)], rom=rom, outside_first=False)
     assert seen["end"]["entrances"] == [] and seen["end"]["player"] == tile
 
 
@@ -539,6 +548,7 @@ def test_leaving_a_dungeon_before_a_position_is_read_adds_no_entrance(tracker, m
         tracker,
         monkeypatch,
         [("in", inside), ("in still", inside), ("out", outside), ("back in", in_the_doorway), ("out again", outside), ("outside", outside)],
+        rom=rom_with_entrance_at(doors["So"]["name"]),
     )
     assert seen["end"]["entrances"] == seen["back in"]["entrances"] == [doors["So"]["name"]]
 
@@ -551,7 +561,10 @@ def test_loading_another_seed_mid_dungeon_adds_nothing_from_the_old_game(tracker
     old_game = reading(first, north_door["x"], north_door["y"], seed="aaaaaaaaaa")
     new_game = reading(second, south_door["x"], south_door["y"], seed="bbbbbbbbbb")
 
-    seen = play(tracker, monkeypatch, [(f"old {k}", old_game) for k in range(3)] + [(f"new {k}", new_game) for k in range(3)])
+    # The new game's door is one an entrance comes in by, so it would be made one if the player were taken to have
+    # just walked in
+    rom = rom_with_entrance_at(south_door["name"])
+    seen = play(tracker, monkeypatch, [(f"old {k}", old_game) for k in range(3)] + [(f"new {k}", new_game) for k in range(3)], rom=rom)
     assert tracker.seed_hash == "bbbbbbbbbb"
     assert (seen["end"]["links"], seen["end"]["entrances"]) == ([], [])
 
@@ -605,10 +618,33 @@ def test_leaving_a_dungeon_makes_the_door_left_by_an_entrance(tracker, monkeypat
             ("outside", reading(*at_south, indoors=False)),
             ("still outside", reading(*at_south, indoors=False)),
         ],
+        rom=rom_with_entrance_at(doors["So"]["name"]),
     )
 
     assert doors["So"]["name"] not in seen["outside"]["entrances"]
     assert doors["So"]["name"] in seen["end"]["entrances"]
+
+
+def test_a_door_walked_in_by_is_named_as_the_entrance_the_rom_has_there(tracker, monkeypatch):
+    desert = next(number for number, tab in sni_tracker.dungeon_ids.items() if tab == "Desert_Palace")
+    east_door, west_door = "Desert East Lobby S", "Desert West S"
+    (entry,) = [entry for entry in door_coordinates[DOORS[east_door].tile] if entry["name"] == east_door]
+    at_door = reading(DOORS[east_door].tile, entry["x"], entry["y"], layer=doors_data[east_door][2], dungeon=desert)
+    model = tracker.maps["Desert_Palace"].model
+
+    # In the original game the east entrance comes in by this door
+    play(tracker, monkeypatch, [("one", at_door), ("two", at_door)])
+    assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors] == [(east_door, "Desert East")]
+    # A seed that has the west entrance come in by it
+    tracker._clear_map()
+    play(tracker, monkeypatch, [("one", at_door), ("two", at_door)], rom=a_rom([], moved={"Desert West": east_door, "Desert East": west_door}))
+    assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors] == [(east_door, "Desert West")]
+
+    # A door that no entrance comes in by is not made one
+    tile, doors = supertile_with_doors_facing("So")
+    here = reading(tile, doors["So"]["x"], doors["So"]["y"])
+    seen = play(tracker, monkeypatch, [("one", here), ("two", here)])
+    assert seen["end"]["entrances"] == []
 
 
 def test_winning_a_boss_fight_adds_no_entrance(tracker, monkeypatch):
@@ -620,11 +656,12 @@ def test_winning_a_boss_fight_adds_no_entrance(tracker, monkeypatch):
     fight_won = [(None, at_door | {"gamemode": "13"})] * 2
     outside = [(None, at_door | {"gamemode": "09", "indoors": "00"})] * 2
 
+    rom = rom_with_entrance_at(doors["So"]["name"])
     # Tracking starts with the player in the room, so the door is not already known as the way in
-    seen = play(tracker, monkeypatch, in_room + fight_won + outside, outside_first=False)
+    seen = play(tracker, monkeypatch, in_room + fight_won + outside, rom=rom, outside_first=False)
     assert seen["end"]["entrances"] == []
     # The same readings without the fight won are the player walking out by the door
-    seen = play(tracker, monkeypatch, in_room + outside, outside_first=False)
+    seen = play(tracker, monkeypatch, in_room + outside, rom=rom, outside_first=False)
     assert seen["end"]["entrances"] == [doors["So"]["name"]]
 
 

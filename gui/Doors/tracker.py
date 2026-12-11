@@ -457,8 +457,10 @@ class DungeonMap:
         added = self.model.auto_add_door_link(door, linked_door)
         self.arrived(linked_door, added)
 
-    def auto_add_lobby(self, door: str | None) -> None:
-        added = self.model.auto_add_lobby(door)
+    def auto_add_lobby(self, door: str | None, entrance: str | None) -> None:
+        """The player walked into or out of the dungeon by a door. entrance: the name of the entrance the seed has
+        there, or None if it has none there."""
+        added = self.model.auto_add_lobby(door, entrance)
         self.arrived(door, added)
 
     def arrived(self, door: str | None, map_changed: bool = False) -> None:

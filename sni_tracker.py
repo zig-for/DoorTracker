@@ -158,7 +158,7 @@ class TrackerMap(Protocol):
 
     def clear_player(self) -> None: ...
 
-    def auto_add_lobby(self, door: str | None) -> None: ...
+    def auto_add_lobby(self, door: str | None, entrance: str | None) -> None: ...
 
     def auto_dropped_in(self, tile: tuple[int, int], x: float, y: float, drop: str | None = None) -> None: ...
 
@@ -242,6 +242,8 @@ class Game:
     seed: seed_map.SeedMap | None = None  # the seed's own map, read from the ROM the first time the window asks
     heads: list[bytes] | None = None  # the player's head as the game's sprite has it, read from the ROM once
     drop_checks: dict[str, bytes] | None = None  # which pots and enemies the seed made checks of, read from the ROM once
+    # Door -> the dungeon entrance the seed has come in by it, as the randomizer names it. Read from the ROM once
+    entrance_at: dict[str, str] | None = None
     # These outlast leaving a dungeon
     was_transitioning: bool = False
     was_falling: bool = False
@@ -346,6 +348,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     heads = game.heads = link_sprite.decode(await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, link_sprite.READS))
                 if game.drop_checks is None:
                     drop_checks = game.drop_checks = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.DROP_CHECK_READS)
+                if game.entrance_at is None:
+                    entrances = seed_map.entrance_doors(await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.ENTRANCE_READS))
+                    game.entrance_at = {door: name for name, door in entrances.items()}
                 if readings_to_check_read == 0:
                     readings_to_check_read = READINGS_PER_CHECK_READ
                     reply = await mem_stub.MultiRead(sni_pb2.MultiReadMemoryRequest(uri=dev_uri, requests=list(check_request.values())))
@@ -368,6 +373,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 ui.race_rom_warning()
                 ui.set_status("Auto-tracking Disabled")
                 break
+            entrance_at = game.entrance_at or {}
 
             if heads is not None:
                 ui.player_sprite_read(heads)
@@ -414,7 +420,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     # position was read, as in a doorway: there is then no door to find
                     if stay.eg_tile is not None and stay.current_x is not None:
                         new_door = find_closest_door(stay.current_x, stay.current_y, stay.eg_tile, stay.previous_layer)
-                        ui.maps[dungeon_ids[stay.previous_dungeon]].auto_add_lobby(new_door)
+                        ui.maps[dungeon_ids[stay.previous_dungeon]].auto_add_lobby(new_door, entrance_at.get(new_door))
                 game.stay = Stay()
                 await asyncio.sleep(0.1)
                 continue
@@ -514,7 +520,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     data["layer"],
                     closest_distance=32 if stay.was_mirroring else 128,
                 )
-                dp_content.auto_add_lobby(new_door)
+                dp_content.auto_add_lobby(new_door, entrance_at.get(new_door))
                 stay.was_mirroring = False
 
             elif (stay.previous_tile != eg_tile and stay.previous_tile != None) or game.was_transitioning:

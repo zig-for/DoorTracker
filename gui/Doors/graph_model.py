@@ -316,6 +316,9 @@ class GraphModel:
         self.player: Player | None = None
         self.visited: set[Node] = set()  # where the player has been; saved as reached_parts
         self.used_entrances: set[str] = set()  # see assumed()
+        # The landings a drop from outside was put on: by the player, by auto-tracking or by a seed read. A drop that
+        # is on its own landing only because the original game's lands there is not in it: see _sync_model
+        self.placed_drops: set[str] = set()
         self._whole: set[Tile] = set()  # split supertiles shown whole; see nodes()
         self.provisional: dict[Tile, Node] = {}  # guessed from position when the supertile was added
         self.located: Node | None = None  # where the player is, once known
@@ -362,12 +365,15 @@ class GraphModel:
         after it.
 
         Now shuffled: the rooms that drops from outside land in are no longer fixed. Each is taken off the map if
-        nothing has been tracked in it. _sync_model takes off the drops that the player has not used.
+        nothing has been tracked in it. A drop the player has used stays on its landing. _sync_model takes off the
+        others, which are there only because the original game's land there.
         No longer shuffled: those rooms are put back, and a drop that was tracked as landing anywhere but where the
         original game's does is taken off.
         """
         if self.shuffles_drops_in():
-            unused = {lobby.door for lobby in self.lobby_doors if lobby.door in DROPS_IN and lobby.lobby == lobby.door} - self.used_entrances
+            on_own_landing = {lobby.door for lobby in self.lobby_doors if lobby.door in DROPS_IN and lobby.lobby == lobby.door}
+            self.placed_drops |= on_own_landing & self.used_entrances
+            unused = on_own_landing - self.placed_drops
             tracked_in = self._tiles_tracked_in(unused)
             for tile in ({DOORS[door].tile for door in DROPS_IN} & set(mandatory_tiles[self.tab_world]) & set(self.tiles)) - tracked_in:
                 self.remove_tile(tile)
@@ -377,6 +383,7 @@ class GraphModel:
             for door in moved:
                 self.special_doors.pop(door, None)
                 self.used_entrances.discard(door)
+                self.placed_drops.discard(door)
             for tile in self.fixed_tiles():
                 self._ensure_tile(tile)
         self.edited = True
@@ -585,7 +592,7 @@ class GraphModel:
         drop: the drop they fell down, by its name in DROPS_IN, if the game says which.
         With drops from outside landing where the original game's do, the nearest drop into the supertile is marked
         as used. With them shuffled, the drop is made an entrance at the landing nearest to where the player is,
-        unless it is on the map already. Returns True if the map changed.
+        unless it is on the map already, and is marked as used. Returns True if the map changed.
         """
         if not self.shuffles_drops_in():
             drops = [d.door for d in self.lobby_doors if d.door in DROPS_IN and self.assumed(d.door) and DOORS[d.door].tile == tile]
@@ -594,9 +601,16 @@ class GraphModel:
             self._use_entrance(min(drops, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y))))
             return True
         landing = rooms.find_landing(tile, x, y, self.landings())
-        if drop not in self.drops_in() or landing is None or any(lobby.lobby == drop for lobby in self.lobby_doors):
+        if drop not in self.drops_in() or landing is None:
             return False
-        self._put_entrance(landing, drop)
+        # Where the drop is on the map already: put there by the player or by a seed read
+        landed_at = next((lobby.door for lobby in self.lobby_doors if lobby.lobby == drop), None)
+        if landed_at is None:
+            self._put_entrance(landing, drop)
+            landed_at = landing
+        elif landed_at in self.used_entrances:
+            return False
+        self.used_entrances.add(landed_at)
         self.edited = True
         self.update()
         return True
@@ -616,10 +630,9 @@ class GraphModel:
         self.add_lobby_door(door, lobby)
         if "Drop" in door:
             self.special_doors[door] = "Drop"
+        self.placed_drops.discard(door)
         if lobby in DROPS_IN:
-            # Put here because the player found it here, which sets it apart from one that is on its own landing
-            # only because that is where the original game's lands: see _sync_model
-            self.used_entrances.add(door)
+            self.placed_drops.add(door)
 
     def fell(self, from_tile: Tile, from_x: float, from_y: float, tile: Tile, x: float, y: float) -> str | None:
         """The player fell down a hole at (from_x, from_y) of one supertile and landed at (x, y) of another, each in
@@ -744,6 +757,7 @@ class GraphModel:
         not_trap_doors = {door for door in kept_trap_doors(self.settings) if DOORS[door].tile in self.tiles and door not in self.special_doors}
         self.reset()
         self.used_entrances, self.revealed = used, True
+        self.placed_drops = set()
         for name, door in entrances.items():
             self.add_lobby_door(door, name)
         for door, drop in landed_drops:
@@ -824,6 +838,7 @@ class GraphModel:
         self.lobby_doors = [x for x in self.lobby_doors if x.door not in doors]
         for door in doors:
             self.special_doors.pop(door, None)
+        self.placed_drops -= doors
         self.bosses.pop(tile, None)
         self.bosses_revealed.discard(tile)
         self.enemies = {(room, number): kind for (room, number), kind in self.enemies.items() if KILL_ROOMS[room].tile != tile}
@@ -848,7 +863,11 @@ class GraphModel:
         self.lobby_doors = [x for x in self.lobby_doors if x.door != door]
         if icon in lobbies or icon in ("Drop", REACHABLE) or icon in DROPS_IN:
             self._put_entrance(door, icon)
+            if icon in DROPS_IN:
+                # The player says where the drop lands, which they know from having fallen down it
+                self.used_entrances.add(door)
         else:
+            self.placed_drops.discard(door)
             self.special_doors[door] = icon
         self.edited = True
         self.update()
@@ -859,6 +878,7 @@ class GraphModel:
         self.lobby_doors = [x for x in self.lobby_doors if x.door != door]
         self.special_doors.pop(door, None)
         self.used_entrances.discard(door)
+        self.placed_drops.discard(door)
         self.edited = True
         self.update()
 
@@ -894,23 +914,19 @@ class GraphModel:
         self.add_link(door, linked_door)
         return True
 
-    def auto_add_lobby(self, door: str | None) -> bool:
-        current_lobbies = [x.lobby for x in self.lobby_doors]
-        if (
-            door is None
-            or door in self.lobby_door_names()
-            or door in INTERIOR_DOORS
-            or door_direction(door) in ["No", "We", "Ea", "Up", "Dn"]
-        ):
+    def auto_add_lobby(self, door: str | None, entrance: str | None) -> bool:
+        """The player walked into or out of the dungeon by a door: make the door the entrance the seed has there.
+
+        entrance: that entrance's name, which the ROM says. None for a door that no entrance comes in by: nothing
+        is added for one.
+        The entrance takes the place of what the door had, and is taken off any other door it was on. Returns True
+        if the map changed.
+        """
+        if door is None or entrance is None or LobbyDoor(door, entrance) in self.lobby_doors:
             return False
-        lobby = None
-        for possible_lobby in dungeon_lobbies[self.tab_world]:
-            if possible_lobby not in current_lobbies:
-                lobby = possible_lobby
-                break
-        if lobby is None:
-            return False
-        self.add_lobby_door(door, lobby)
+        for elsewhere in [lobby.door for lobby in self.lobby_doors if lobby.lobby == entrance]:
+            self.remove_annotation(elsewhere)
+        self._put_entrance(door, entrance)
         self.edited = True
         self.update()
         return True
@@ -937,6 +953,8 @@ class GraphModel:
         self.bosses_revealed = {(int(column), int(row)) for column, row in (key.split("__") for key in data.get("bosses_revealed") or [])}
         self.enemies = {(room, int(number)): kind for room, picked in (data.get("enemies") or {}).items() for number, kind in picked.items()}
         self.used_entrances = set(data.get("used_entrances") or [])
+        # A file from before placed_drops was saved has the drops that were placed among its used entrances
+        self.placed_drops = set(data.get("placed_drops", self.used_entrances))
         self.tiles = {}
         self.pos = {}
         self.fixed = set()
@@ -1026,6 +1044,7 @@ class GraphModel:
             "enemies": enemies,
             "revealed": self.revealed,
             "used_entrances": sorted(self.used_entrances),
+            "placed_drops": sorted(self.placed_drops),
             "expanded": sorted(f"{n.x}__{n.y}__{n.part}" for n in self.kept_expanded),
             "graph_layout": {
                 (f"{n.x}__{n.y}" if n.part == 0 else f"{n.x}__{n.y}__{n.part}"): [
@@ -1099,9 +1118,9 @@ class GraphModel:
                 self._ensure_tile(DOORS[door].tile)
 
         if self.shuffles_drops_in():
-            # A drop from outside is an entrance only where the player found it to land. One that is on its own
-            # landing without having been used was put there for a seed that lands it there
-            unfound = {lobby.door for lobby in self.lobby_doors if lobby.door in DROPS_IN and lobby.lobby == lobby.door} - self.used_entrances
+            # A drop from outside is an entrance only where it was put: see placed_drops. Any other that is on its own
+            # landing is there for a seed that lands it there
+            unfound = {lobby.door for lobby in self.lobby_doors if lobby.door in DROPS_IN and lobby.lobby == lobby.door} - self.placed_drops
             self.lobby_doors = [lobby for lobby in self.lobby_doors if lobby.door not in unfound]
             for door in unfound:
                 self.special_doors.pop(door, None)
