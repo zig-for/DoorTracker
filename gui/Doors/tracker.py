@@ -12,11 +12,12 @@ from typing import Any, Protocol
 import yaml
 
 import sni_tracker
-from data.doors_data import dungeon_lobbies, eg_tile_multiuse, mandatory_tiles
+from data.doors_data import dungeon_lobbies, eg_tile_multiuse
 from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
 from gui.Doors import drawing, seed_settings, spoiler, view
 from gui.Doors.checks import DROPS, Drop, checks
+from gui.Doors.choices import ways_in
 from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
@@ -47,7 +48,7 @@ from gui.Doors.options import (
     parse_settings,
     right_kind,
 )
-from gui.Doors.rooms import DOORS, INTERIOR_DOORS, WHOLE, Node, Tile, door_vector
+from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, WHOLE, Node, Tile, door_vector
 from gui.Doors.seed_map import SeedMap
 from gui.Doors.view import Camera
 
@@ -87,7 +88,8 @@ class UI(Protocol):
 
     # The four pick_* methods open a picker dialog and return the user's choice, or None if the dialog was closed
 
-    async def pick_icon(self, dungeon: "DungeonMap") -> str | None: ...  # the icon to put on a door of this map
+    # The icon to put on a door of this map. dungeon.ways_in(door) is the picker's last row
+    async def pick_icon(self, dungeon: "DungeonMap", door: str) -> str | None: ...
 
     async def pick_boss(self) -> str | None: ...
 
@@ -197,6 +199,13 @@ class DungeonMap:
         elif name in BLOCK_OPTIONS:
             self.relayout()
         elif name in MAP_OPTIONS:
+            if name in ("drop_shuffle", "lobby_shuffle"):
+                self.model.drops_in_shuffle_changed()
+                if name == "drop_shuffle":
+                    self.model.drop_shuffle_changed()
+                selected = DOORS.get(self.selected_door) if self.selected_door else None
+                if selected is not None and selected.tile not in self.model.tiles:
+                    self._select_door(None)
             self.model.update()
             self.changed()
 
@@ -228,9 +237,16 @@ class DungeonMap:
         self.camera = None
         self._replaced()
 
-    def show_seed(self, links: list[tuple[str, str]], entrances: dict[str, str], marks: Mapping[str, str] | None = None) -> None:
+    def show_seed(
+        self,
+        links: list[tuple[str, str]],
+        entrances: dict[str, str],
+        marks: Mapping[str, str] | None = None,
+        falls: Mapping[str, str] | None = None,
+        drops: Mapping[str, str] | None = None,
+    ) -> None:
         """Load the dungeon's real layout from the seed; see GraphModel.show_seed."""
-        self.model.show_seed(links, entrances, marks)
+        self.model.show_seed(links, entrances, marks, falls, drops)
         self.camera = None
         self._replaced()
 
@@ -328,7 +344,13 @@ class DungeonMap:
 
     def entrances_taken(self) -> set[str]:
         """The dungeon entrances already assigned to a door."""
-        return {lobby.lobby for lobby in self.model.lobby_doors if lobby.lobby in all_dungeon_lobbies}
+        return {lobby.lobby for lobby in self.model.lobby_doors if lobby.lobby in all_dungeon_lobbies or lobby.lobby in DROPS_IN}
+
+    def ways_in(self, door: str) -> dict[str, int]:
+        """The last row of the icon picker for a door of this map, as choices.ways_in gives it. It offers what the
+        door can be: this dungeon's entrances on a door a seed can make one, and its drops from outside on a door
+        one can land at."""
+        return ways_in(self.model.tab_world, door in LOBBY_DOORS, self.model.drops_in() if self.model.takes_drop(door) else ())
 
     def annotate(self, door: str, icon: str) -> None:
         self.model.annotate(door, icon, all_dungeon_lobbies)
@@ -374,8 +396,9 @@ class DungeonMap:
             self.changed()
 
     def can_remove(self, tile: Tile) -> bool:
-        """Whether a supertile can be removed. The dungeon's mandatory tiles cannot."""
-        return tile not in mandatory_tiles[self.model.tab_world]
+        """Whether a supertile can be removed. The dungeon's fixed tiles cannot, nor can the node of a drop from
+        outside, which is not a supertile of the map."""
+        return tile in self.model.tiles and tile not in self.model.fixed_tiles()
 
     async def ask_to_remove(self, tile: Tile) -> None:
         question = f"Remove {WHOLE.title(Node(*tile))} and every link, lobby and annotation on it?"
@@ -449,12 +472,18 @@ class DungeonMap:
             self.changed()
         self._player_moved(self.model.located)
 
-    def auto_dropped_in(self, tile: Tile, x: float, y: float) -> None:
-        """The player fell into the dungeon from outside and landed at (x, y) of a supertile."""
-        used = len(self.model.used_entrances)
-        self.model.dropped_in(tile, x, y)
-        if len(self.model.used_entrances) != used:
+    def auto_dropped_in(self, tile: Tile, x: float, y: float, drop: str | None = None) -> None:
+        """The player fell into the dungeon from outside and landed at (x, y) of a supertile. drop: the drop they
+        fell down, by its name in rooms.DROPS_IN, if the game says which."""
+        if self.model.dropped_in(tile, x, y, drop):
             self.changed()
+
+    def auto_fell(self, from_tile: Tile, from_x: float, from_y: float, tile: Tile, x: float, y: float) -> None:
+        """The player fell down a hole at (from_x, from_y) of one supertile of the dungeon and landed at (x, y) of
+        another."""
+        landing = self.model.fell(from_tile, from_x, from_y, tile, x, y)
+        if landing is not None:
+            self.arrived(landing, map_changed=True)
 
 
 class Tracker:
@@ -1199,4 +1228,4 @@ class Tracker:
         links = seed.links(self.settings["decoupled_doors"])
         for dungeon in maps:
             entrances = {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[dungeon.model.tab_world]}
-            dungeon.show_seed(links, entrances, marks)
+            dungeon.show_seed(links, entrances, marks, seed.falls, seed.drops)

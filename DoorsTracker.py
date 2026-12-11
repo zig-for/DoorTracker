@@ -265,8 +265,8 @@ class MainWindow(QMainWindow):
 
     # Like ask, the pickers and the menu block until they are closed
 
-    async def pick_icon(self, dungeon: DungeonMap) -> str | None:
-        dialog = IconPicker(self, self.assets, dungeon.model.tab_world, dungeon.entrances_taken())
+    async def pick_icon(self, dungeon: DungeonMap, door: str) -> str | None:
+        dialog = IconPicker(self, self.assets, dungeon.ways_in(door), dungeon.entrances_taken())
         return dialog.choice if dialog.exec() else None
 
     async def pick_boss(self) -> str | None:

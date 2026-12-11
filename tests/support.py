@@ -21,6 +21,7 @@ from gui.Doors.tracker import Tracker
 # After gui.Doors, which makes the randomizer importable
 from ALttPDoorRandomizer.source.enemizer import Bossmizer  # noqa: E402
 from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa: E402
+from ALttPDoorRandomizer.Utils import snes_to_pc  # noqa: E402
 
 OPPOSITE = {"No": "So", "So": "No", "Ea": "We", "We": "Ea"}
 # The pairs of doors joined both ways in the original game
@@ -54,7 +55,7 @@ class FakeUI:
         self.offered.append(offered)
         return self.picks.pop(0)
 
-    async def pick_icon(self, dungeon):
+    async def pick_icon(self, dungeon, door):
         return self._pick("icon")
 
     async def pick_boss(self):
@@ -140,10 +141,12 @@ class Image:
         self.data[at : at + len(values)] = bytes(values)
 
 
-def a_rom(pairs, one_way=(), moved=None, bosses=None):
+def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None):
     """What the tracker reads of a ROM whose doors are joined in these pairs: written as the randomizer's Rom.py
     writes it. Every dungeon entrance is at its own door, but for those in moved: entrance -> the door it is at.
-    Every boss room has its own boss, but for those in bosses: room -> the boss the seed put there."""
+    Every boss room has its own boss, but for those in bosses: room -> the boss the seed put there.
+    Every fall has its landing written, as in a seed that shuffles them. It is the fall's own, but for those in
+    falls and drops: hole that is a door, or drop from outside -> the door it lands at."""
     doors, portals = doors_and_portals()
     named = {door.name: door for door in doors}
     rom = Image()
@@ -169,6 +172,15 @@ def a_rom(pairs, one_way=(), moved=None, bosses=None):
         image[seed_map.ENTRANCE_ROOMS + portal.ent_offset * 2] = portal.current_room()
         at = seed_map.ENTRANCE_SCROLLS + portal.ent_offset * 2
         image[at : at + 2] = bytes(portal.scroll_x())
+
+    landing_at = {door: landing for landing, door in seed_map.LANDING_DOORS.items()}
+    for hole, (row, own_landing) in seed_map.HOLE_LANDINGS.items():
+        landing = landing_at[falls[hole]] if falls and hole in falls else own_landing
+        rom.write_bytes(snes_to_pc(seed_map.LANDING_ROWS_AT) + row * seed_map.LANDING_ROW_SIZE, b"".join(word.to_bytes(2, "little") for word in landing))
+    for drop, (number, own_landing) in seed_map.DROP_LANDINGS.items():
+        landing = landing_at[drops[drop]] if drops and drop in drops else own_landing
+        for table, word in zip(seed_map.DROP_READS.values(), landing):
+            rom.write_bytes(table + number * 2, word.to_bytes(2, "little"))
     # Read as the tracker reads it: what is read first says where some of the rest is
     memory, reads = {}, seed_map.READS
     while reads:
@@ -191,7 +203,6 @@ def new_model(tab="Turtle_Rock", **flags):
         **seed_settings.DEFAULTS,
         "hide_single_route_tiles": False,
         "prefer_fill_map": False,
-        "vanilla_drops": True,
         "trim_rooms": True,
         "split_rooms": True,
         # A boss room's boss is not known until it is picked

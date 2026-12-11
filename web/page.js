@@ -42,7 +42,8 @@ globalThis.page = {
   // The pickers and the menu return a promise of the value picked, or of null if nothing was picked
   pickBoss() { return pickPicture("Boss", [{ groups: [inRows(contents.bosses, 5)] }], 72); },
   pickEnemy() { return pickPicture("Enemy", [{ groups: [inRows(contents.enemies, 10)] }], 48); },
-  pickIcon(waysIn) { return pickPicture("Annotate door", [{ groups: [contents.icons, JSON.parse(waysIn)] }], 40); },
+  // The ways in take at most half of the last row, which leaves the rest of it for Cancel
+  pickIcon(waysIn) { return pickPicture("Annotate door", [{ groups: [contents.icons, JSON.parse(waysIn)] }], 40, { cancelInLastRow: true }); },
   async pickTile(name, unavailableTiles) {
     const unavailable = new Set(JSON.parse(unavailableTiles).map(String));
     const pages = contents.tilePages.map(({ title, groups }) => ({
@@ -297,13 +298,14 @@ function drawRooms(readable) {
   const half = scene.thumb / 2, scale = scene.supertile / scene.thumb;
   scene.rooms.forEach((room, number) => {
     const [cx, cy] = positions.rooms[number];
-    const image = room.compact || room.hidden ? null : picture(room.picture);
+    // A plain room is the node of an entrance: a box in the pale colour, with no picture and no title
+    const image = room.compact || room.hidden || room.plain ? null : picture(room.picture);
     const outline = new Path2D();
     for (const [left, top, right, bottom] of room.pieces) {
       const wide = right - left, tall = bottom - top;
       if (image) context.drawImage(image, (left + half) * scale, (top + half) * scale, wide * scale, tall * scale, cx + left, cy + top, wide, tall);
       else {
-        context.fillStyle = room.compact ? room.pale : room.hidden ? "#000" : "#444";
+        context.fillStyle = room.compact || room.plain ? room.pale : room.hidden ? "#000" : "#444";
         context.fillRect(cx + left, cy + top, wide, tall);
       }
       outline.rect(cx + left, cy + top, wide, tall);
@@ -324,6 +326,7 @@ function drawRooms(readable) {
   scene.rooms.forEach((room, number) => {
     const [cx, cy] = positions.rooms[number], [left, top, right] = room.pieces[0];
     context.font = "bold 11px system-ui, sans-serif";
+    if (room.plain) return;
     if (room.compact) return drawText(shorten(room.title, right - left - 6), cx, cy, 11, "#111", "center");
     context.globalAlpha = 0.6;
     context.fillStyle = room.colour;
@@ -377,6 +380,24 @@ function drawSquare(x, y, size, fill, edge, width) {
   context.strokeRect(x - size / 2, y - size / 2, size, size);
 }
 
+// Fills the polygon whose corners are given relative to (x, y), at a share of its size. Leaves its path current
+function fillPolygon(corners, x, y, share, fill) {
+  context.beginPath();
+  for (const [cornerX, cornerY] of corners) context.lineTo(x + cornerX * share, y + cornerY * share);
+  context.closePath();
+  context.fillStyle = fill;
+  context.fill();
+}
+
+// Whether the point (x, y) is in a polygon that has no dents, with both given relative to the same point
+function inPolygon(corners, x, y) {
+  const sides = corners.map(([ax, ay], number) => {
+    const [bx, by] = corners[(number + 1) % corners.length];
+    return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+  });
+  return sides.every((side) => side >= 0) || sides.every((side) => side <= 0);
+}
+
 // Draws the plate of a boss or of a kill room enemy, centred on (x, y)
 function drawPlate(plate, x, y) {
   drawSquare(x, y, plate.size, plate.fill, plate.edge, 1);
@@ -408,8 +429,15 @@ function drawDoorsAndChecks() {
     for (const plate of room.plates) drawPlate(plate, cx + plate.x, cy + plate.y);
     for (const door of room.doors) {
       const underMouse = door.name === hover.door;
+      const radius = underMouse ? scene.doorRadius + 2 : door.radius;
       context.beginPath();
-      context.arc(cx + door.x, cy + door.y, underMouse ? scene.doorRadius + 2 : door.radius, 0, 2 * Math.PI);
+      // A hole and where one lands have corners, given for a radius of 1. Any other door is a circle
+      if (door.corners.length) {
+        for (const [x, y] of door.corners) context.lineTo(cx + door.x + x * radius, cy + door.y + y * radius);
+        context.closePath();
+      } else {
+        context.arc(cx + door.x, cy + door.y, radius, 0, 2 * Math.PI);
+      }
       context.fillStyle = door.fill;
       context.strokeStyle = door.edge;
       context.lineWidth = underMouse ? 2.5 : door.outline;
@@ -422,21 +450,35 @@ function drawDoorsAndChecks() {
 function drawIcons(readable) {
   for (const icon of scene.icons) {
     const [cx, cy] = positions.rooms[icon.room], x = cx + icon.x, y = cy + icon.y;
-    if (icon.lobby) {
-      context.setLineDash([6, 4]);
-      context.lineWidth = 2.5;
+    if (icon.corners.length && icon.lobby) {
+      // A drop from outside: a triangle, with a smaller black one in it in place of a picture
+      fillPolygon(icon.corners, x, y, 1, icon.assumed ? "black" : "white");
       context.strokeStyle = "#111";
-      context.beginPath();
-      context.moveTo(cx + icon.from[0], cy + icon.from[1]);
-      context.lineTo(x, y);
+      context.lineWidth = 2;
       context.stroke();
-      context.setLineDash([]);
+      if (icon.assumed) drawText("?", x, y - 1, 10, "white", "center");
+      else fillPolygon(icon.corners, x, y, 0.65, "black");
+    } else if (icon.corners.length) {
+      // An annotation on a hole or on where one lands: the part of its picture that is in the door's triangle
+      fillPolygon(icon.corners, x, y, 1, "white");
+      context.strokeStyle = "white";
+      context.lineWidth = 1;
+      context.stroke();
+      const image = icon.picture ? picture(icon.picture) : null;
+      // The picture is centred between the triangle's flat side and its point
+      const heights = icon.corners.map(([, cornerY]) => cornerY), middle = (Math.min(...heights) + Math.max(...heights)) / 2;
+      context.save();
+      context.clip();
+      if (image) context.drawImage(image, x - 8, y + middle - 8, 16, 16);
+      else drawText("?", x, y + middle, 15, "#111", "center");
+      context.restore();
+    } else {
+      drawSquare(x, y, icon.lobby ? 20 : 18, icon.assumed ? "black" : "white", icon.lobby ? "#111" : "white", icon.lobby ? 2 : 1);
+      const image = icon.assumed || !icon.picture ? null : picture(icon.picture);
+      if (image) context.drawImage(image, x - 8, y - 8, 16, 16);
+      else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
     }
-    drawSquare(x, y, icon.lobby ? 20 : 18, icon.assumed ? "black" : "white", icon.lobby ? "#111" : "white", icon.lobby ? 2 : 1);
-    const image = icon.assumed || !icon.picture ? null : picture(icon.picture);
-    if (image) context.drawImage(image, x - 8, y - 8, 16, 16);
-    else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
-    if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + (icon.below ? 19 : -19), 10, "white", "center", 3);
+    if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + 23, 10, "white", "center", 3);
   }
   const size = scene.countSize;
   scene.rooms.forEach((room, number) => {
@@ -518,7 +560,9 @@ function hitAt(point) {
   const [x, y] = worldPoint(point), { zoom } = cameras[shown];
   const icon = scene.icons.findLast((icon) => {
     const [cx, cy] = positions.rooms[icon.room];
-    return Math.abs(cx + icon.x - x) < 11 && Math.abs(cy + icon.y - y) < 11;
+    const fromIconX = x - cx - icon.x, fromIconY = y - cy - icon.y;
+    if (icon.corners.length) return inPolygon(icon.corners, fromIconX, fromIconY);
+    return Math.abs(fromIconX) < 11 && Math.abs(fromIconY) < 11;
   });
   if (icon) return { icon, room: icon.room, text: icon.text };
 

@@ -4,7 +4,7 @@ Pickers and menus are opened through Tracker.ui."""
 from dataclasses import dataclass
 
 from gui.Doors.graph_model import Edge
-from gui.Doors.rooms import Node, Tile, entrance_only
+from gui.Doors.rooms import Node, Tile
 from gui.Doors.tracker import DungeonMap
 
 # Context menu entries
@@ -44,9 +44,10 @@ def node_to_move(dungeon: DungeonMap, hit: Hit, room_under: Node | None) -> Node
     model = dungeon.model
     if hit.node is not None:
         return hit.node
-    door = hit.door or hit.icon
-    if door is not None:
-        return model.rooms.node(door)
+    if hit.icon is not None:
+        return model.marker_node(hit.icon)
+    if hit.door is not None:
+        return model.rooms.node(hit.door)
     if hit.edge is not None:
         if room_under is not None:
             return room_under  # the link is drawn over a room, so the drag moves that room
@@ -85,7 +86,7 @@ class Press:
 
 async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
     door = door_of(dungeon, hit)
-    if hit.icon is not None and entrance_only(hit.icon):
+    if hit.icon is not None and dungeon.model.entrance_only(hit.icon):
         # A drop or mirror entrance: mark it as used. A right click unmarks it
         dungeon.set_entrance_used(hit.icon, True)
     elif door is not None:
@@ -133,12 +134,12 @@ async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str 
     elif hit.enemy is not None:
         if model.enemy_shuffle:
             dungeon.set_enemy(*hit.enemy, None)
-    elif hit.icon is not None and entrance_only(hit.icon):
+    elif hit.icon is not None and model.entrance_only(hit.icon):
         dungeon.set_entrance_used(hit.icon, False)
     elif hit.icon is not None:
         dungeon.remove_annotation(hit.icon)
     elif hit.door is not None:
-        icon = await ui.pick_icon(dungeon)
+        icon = await ui.pick_icon(dungeon, hit.door)
         if icon:
             dungeon.annotate(hit.door, icon)
     elif hit.edge is not None:

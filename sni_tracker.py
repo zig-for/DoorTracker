@@ -35,6 +35,7 @@ mem_addresses = {
     "transitioning": (0xF500B0, 0x1),
     "layer": (0xF500EE, 0x1),
     "dead": (0xF5010A, 0x1),
+    "entrance": (0xF5010E, 0x1),  # the number of the entrance last come in by, which a hole fallen down sets too
     "dungeon": (0xF5040C, 0x1),
     "lampcone": (0xF50458, 0x1),
     "torches": (0xF5045A, 0x1),
@@ -53,6 +54,11 @@ check_addresses = {
     "dungeon": mem_addresses["dungeon"],  # which dungeon's keys the game is counting apart
 }
 READINGS_PER_CHECK_READ = 10
+
+# The "entrance" byte, as it is read, -> the drop into a dungeon from outside that it is the entrance of, by its name
+# in rooms.DROPS_IN. A hole on the overworld gives the entrance it leads to, wherever a seed has put that hole and
+# wherever in the dungeon the seed lands it (drop_portals in the randomizer's source/dungeon/DropPortals.py)
+DROP_ENTRANCES = {f"{number:02x}": drop for drop, (number, _landing) in seed_map.DROP_LANDINGS.items()}
 
 # The game's modes, as its main routine numbers them, that have a file loaded. In the others the save data is not
 # this game's: the title, the file select and its screens and a file being loaded (0x00 to 0x05), and the game
@@ -104,6 +110,15 @@ def des_data(mem_request_names, mem_data):
     return data
 
 
+def position_of(data: Mapping[str, str]) -> tuple[tuple[int, int], int, int]:
+    """Where the player is, from the link_x and link_y of a reading: (supertile, x, y), with x and y in game pixels
+    within the supertile."""
+    column, row = int(data["link_x"][2:], 16), int(data["link_y"][2:], 16)
+    x = (column % 2 * 255) + int(data["link_x"][:2], 16)
+    y = (row % 2 * 255) + int(data["link_y"][:2], 16)
+    return (column // 2, row // 2), x, y
+
+
 def find_closest_door(x, y, tile, layer, closest_distance=128):
     #  X and Y are none when dropping in a hole
     everything = door_coordinates.get(tile)
@@ -145,7 +160,9 @@ class TrackerMap(Protocol):
 
     def auto_add_lobby(self, door: str | None) -> None: ...
 
-    def auto_dropped_in(self, tile: tuple[int, int], x: float, y: float) -> None: ...
+    def auto_dropped_in(self, tile: tuple[int, int], x: float, y: float, drop: str | None = None) -> None: ...
+
+    def auto_fell(self, from_tile: tuple[int, int], from_x: float, from_y: float, tile: tuple[int, int], x: float, y: float) -> None: ...
 
     def auto_add_door_link(self, door: str | None, linked_door: str | None) -> None: ...
 
@@ -209,6 +226,9 @@ class Stay:
     # unknown, so the first room read adds no entrance
     resumed: bool = False
     fell_in: bool = False  # the player came into the dungeon falling, down a drop
+    # (supertile, x, y) of the last position read before the player fell down a hole inside the dungeon. None once
+    # they have landed
+    fell_from: tuple[tuple[int, int], int, int] | None = None
 
 
 @dataclass
@@ -415,6 +435,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             # Both dying and falling can change supertile with no real doors
             if data["dead"] == "01":
                 stay.previous_tile = stay.current_tile = None
+                stay.fell_from = None
                 game.was_dead = True
                 continue
 
@@ -423,6 +444,14 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     # Falling before any room of this dungeon was read: from outside, not down a pit inside it.
                     # A stay the tracker joined part way through says nothing either way
                     stay.fell_in = True
+                elif stay.eg_tile is not None and stay.current_x is not None and stay.current_y is not None:
+                    if stay.fell_from is None:
+                        stay.fell_from = (stay.eg_tile, stay.current_x, stay.current_y)
+                    # Where the player is as they fall is what says which hole it is, so that is taken for as long
+                    # as they are still in the room they fell from
+                    falling_in, falling_x, falling_y = position_of(data)
+                    if falling_in == stay.eg_tile == tile_of(int(data["dungeon_room"], 16)):
+                        stay.fell_from = (falling_in, falling_x, falling_y)
                 stay.previous_tile = stay.current_tile = None
                 game.was_falling = True
                 continue
@@ -436,19 +465,15 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             # TODO: Check doors to see if they're entrances and add lobbies?
 
             eg_tile = stay.eg_tile = tile_of(int(data["dungeon_room"], 16))
-            current_x_supertile = int(data["link_x"][2:], 16) // 2
-            current_y_supertile = int(data["link_y"][2:], 16) // 2
+            standing_in, current_x, current_y = position_of(data)
 
-            if eg_tile != (current_x_supertile, current_y_supertile):
-                print(f"Supertile mismatch: {eg_tile} != {current_x_supertile}, {current_y_supertile}")
+            if eg_tile != standing_in:
+                print(f"Supertile mismatch: {eg_tile} != {standing_in[0]}, {standing_in[1]}")
                 continue
 
             dp_content = ui.maps[dungeon_ids[data["dungeon"]]]
 
-            current_x_subtile = int(data["link_x"][2:], 16) % 2
-            current_y_subtile = int(data["link_y"][2:], 16) % 2
-            current_x = stay.current_x = (current_x_subtile * 255) + int(data["link_x"][:2], 16)
-            current_y = stay.current_y = (current_y_subtile * 255) + int(data["link_y"][:2], 16)
+            stay.current_x, stay.current_y = current_x, current_y
 
             if eg_tile not in dp_content.tiles:
                 dp_content.auto_add_tile(eg_tile, was_lit=not is_dark, player=(current_x, current_y))
@@ -467,7 +492,13 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 stay.current_tile = eg_tile
                 if stay.fell_in:
                     stay.fell_in = False
-                    dp_content.auto_dropped_in(eg_tile, current_x, current_y)
+                    dp_content.auto_dropped_in(eg_tile, current_x, current_y, DROP_ENTRANCES.get(data["entrance"]))
+                if stay.fell_from is not None:
+                    from_tile, from_x, from_y = stay.fell_from
+                    stay.fell_from = None
+                    # A pit that only hurts puts the player back in the same supertile. Nothing is linked for it: the
+                    # supertiles with those pits have no holes. A seed can land a hole in the supertile it is in
+                    dp_content.auto_fell(from_tile, from_x, from_y, eg_tile, current_x, current_y)
                 if game.was_falling or game.was_dead or stay.resumed:
                     game.was_falling = False
                     game.was_dead = False

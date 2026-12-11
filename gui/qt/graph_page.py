@@ -223,6 +223,7 @@ class RoomItem(QGraphicsItem):
         self.colour, self.pale = QColor(look.colour), QColor(look.pale)
         self.hidden = look.hidden
         self.compact = node in model.compact
+        self.plain = look.plain
         self.title = look.title
         self.pinned = node in model.fixed
         self.keep_expanded = node in model.kept_expanded
@@ -248,7 +249,7 @@ class RoomItem(QGraphicsItem):
     def paint(self, painter, option, widget=None):
         lod = option.levelOfDetailFromTransform(painter.worldTransform())
         first = self.pieces[0]
-        if self.compact:
+        if self.compact or self.plain:
             painter.fillRect(first, self.pale)
         elif self.hidden:
             painter.fillRect(first, QColor("#000"))
@@ -509,7 +510,10 @@ class DoorsItem(QGraphicsItem):
                 radius, outline = DOOR_RADIUS + 2, 2.5
             painter.setPen(QPen(QColor(look.edge), outline))
             painter.setBrush(QColor(look.fill))
-            painter.drawEllipse(QPointF(dot.x, dot.y), radius, radius)
+            if look.corners:
+                painter.drawPolygon(QPolygonF([QPointF(dot.x + x * radius, dot.y + y * radius) for x, y in look.corners]))
+            else:
+                painter.drawEllipse(QPointF(dot.x, dot.y), radius, radius)
 
 
 class CountsItem(QGraphicsItem):
@@ -587,36 +591,58 @@ class IconItem(QGraphicsItem):
         self.hit = Hit(icon=icon.door)
         self.icon = page.assets.icon(icon.picture)
         self.lobby = icon.lobby
-        self.name_below = icon.name_below
-        self.origin = QPointF(icon.door_x, icon.door_y)
         self.spot = QPointF(icon.x, icon.y)
+        self.corners = icon.corners
 
     def boundingRect(self):
-        rect = QRectF(self.spot.x() - 60, self.spot.y() - 30, 120, 60)
-        return rect.united(QRectF(self.origin.x() - 2, self.origin.y() - 2, 4, 4))
+        return QRectF(self.spot.x() - 60, self.spot.y() - 30, 120, 60)
+
+    def triangle(self, share: float) -> QPolygonF:
+        """The icon's triangle, at a share of its size."""
+        return QPolygonF([QPointF(self.spot.x() + x * share, self.spot.y() + y * share) for x, y in self.corners])
 
     def shape(self):
         path = QPainterPath()
-        path.addRect(QRectF(self.spot.x() - 11, self.spot.y() - 11, 22, 22))
+        if self.corners:
+            path.addPolygon(self.triangle(1))
+            path.closeSubpath()
+        else:
+            path.addRect(QRectF(self.spot.x() - 11, self.spot.y() - 11, 22, 22))
         return path
 
     def paint(self, painter, option, widget=None):
-        if self.lobby and self.spot != self.origin:
-            painter.setPen(QPen(QColor("#111"), 2.5, Qt.PenStyle.DashLine))
-            painter.drawLine(self.origin, self.spot)
         box = QRectF(self.spot.x() - 9, self.spot.y() - 9, 18, 18)
         # An entrance the player has not used: a white question mark on black until they do, or click it
         assumed = bool(self.lobby) and self.page.model.assumed(self.door)
         painter.setPen(QPen(QColor("#111") if self.lobby else QColor("white"), 2 if self.lobby else 1))
         painter.setBrush(QColor("black" if assumed else "white"))
-        painter.drawRect(box.adjusted(-1, -1, 1, 1) if self.lobby else box)
+        if self.corners:
+            painter.drawPolygon(self.triangle(1))
+            box.translate(0, -1)
+        else:
+            painter.drawRect(box.adjusted(-1, -1, 1, 1) if self.lobby else box)
         if assumed:
             font = QFont()
-            font.setPixelSize(15)
+            # Smaller in a triangle, which is narrower than a square where the question mark is
+            font.setPixelSize(10 if self.corners else 15)
             font.setBold(True)
             painter.setFont(font)
             painter.setPen(QColor("white"))
             painter.drawText(box, Qt.AlignmentFlag.AlignCenter, "?")
+        elif self.corners and self.lobby:
+            # A drop from outside: a smaller black triangle in place of a picture
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("black"))
+            painter.drawPolygon(self.triangle(0.65))
+        elif self.corners and self.icon is not None:
+            # An annotation on a hole or on where one lands: the part of its picture that is in the door's triangle.
+            # The picture is centred between the triangle's flat side and its point
+            heights = [y for _x, y in self.corners]
+            middle = (min(heights) + max(heights)) / 2
+            painter.save()
+            painter.setClipPath(self.shape(), Qt.ClipOperation.IntersectClip)
+            draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() + middle - 8, 16, 16), self.icon)
+            painter.restore()
         elif self.icon is not None:
             draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), self.icon)
         if self.lobby:
@@ -628,7 +654,7 @@ class IconItem(QGraphicsItem):
                 painter.setFont(font)
                 # Text colour chosen for contrast with the tab background
                 painter.setPen(self.page.text_colour)
-                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + (12 if self.name_below else -26), 120, 14)
+                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 16, 120, 14)
                 painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.lobby.replace("_", " "))
 
 
@@ -643,7 +669,7 @@ class LinkItem(QGraphicsPathItem):
         self.edge = line.edge
         self.hit = Hit(edge=line.edge)
         self.interior = line.edge.kind is EdgeKind.INTERIOR
-        self.dashed = line.edge.kind is EdgeKind.WARP
+        self.dashed = line.edge.kind in (EdgeKind.WARP, EdgeKind.ENTRANCE)
         self.colour = QColor(line.colour)
         self.arrow = None
         self.setZValue(Z_LINK)
@@ -966,7 +992,7 @@ class GraphPage(QWidget):
             self.scene.addItem(doors)
             self._rooms[node] = room
             self._doors[node] = doors
-            if not room.compact:
+            if not room.compact and not room.plain:
                 label = LabelItem(room)
                 label.setVisible(self.settings["labels"])
                 self.scene.addItem(label)
@@ -1259,7 +1285,7 @@ class GraphPage(QWidget):
             focus = node
         elif hit.icon is not None:
             text = hover.icon_text(model, hit.icon)
-            focus = model.rooms.node(hit.icon)
+            focus = model.marker_node(hit.icon)
         else:
             text, focus = "", None
         if tip != self._tip:

@@ -34,6 +34,7 @@ PLAYER = "#e60000"
 EDGE_FADED = "#c9cdd4"
 WARP_COLOUR = "#7b4fc4"
 DROP_COLOUR = "#4a4f57"
+ENTRANCE_COLOUR = "#111"  # line colour from an entrance's node to its door
 JOINED_COLOUR = "white"  # line colour of a joined link
 INTERIOR_COLOUR = "#222"  # line colour of a connection inside a supertile
 OUTLINE = "#111"  # outline colour of door dots, checks and plates

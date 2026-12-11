@@ -578,11 +578,38 @@ def test_a_fall_is_not_a_way_back_up():
         assert model.check_state(name) is CheckState.UNROUTED, fall
 
 
+def test_a_shuffled_fall_into_the_big_chests_room_lands_beside_the_chest():
+    # The landing's door is on the ledge that looks onto the chest, where the original game's fall lands: there is
+    # no way down from it to the chest
+    name = "Ice Palace - Big Chest"
+    model = new_model("Ice_Palace", drop_shuffle=True)
+    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_lobby_door("Ice Freezors Up Ladder", "Ice_Palace")
+    hold(model, frozenset(READABLE))
+    assert model.check_state(name) is CheckState.UNROUTED
+    model.add_link("Ice Freezors Hole", "Ice Big Chest View Drop Entrance")
+    assert model.check_state(name) is CheckState.OPEN
+
+
+def test_a_hole_that_is_not_a_door_lands_where_the_door_of_its_group_is_linked_to():
+    # The holes of Hera's fourth floor are not a door. A seed that shuffles drops lands them where it lands the holes
+    # beside the big chest, which are one
+    name = "Tower of Hera - Big Chest"
+    model = new_model("Tower_of_Hera", drop_shuffle=True)
+    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_lobby_door("Hera 4F Down Stairs", "Tower_of_Hera")
+    # The only other way to the chest from this floor takes the hookshot
+    hold(model, frozenset(READABLE - {"Hookshot"}))
+    assert model.check_state(name) is CheckState.BLOCKED
+    model.add_link("Hera Big Chest Landing Holes", "Hera Big Chest Landing Drop Entrance")
+    assert model.check_state(name) is CheckState.OPEN
+
+
 def test_a_hole_leads_where_it_did_only_when_drops_are_not_shuffled():
     # The chest is where the pit room's freefall lands in the original game
     name = "Palace of Darkness - Stalfos Basement"
     for as_they_were, state in ((True, CheckState.OPEN), (False, CheckState.UNROUTED)):
-        model = new_model("Palace_of_Darkness", vanilla_drops=as_they_were)
+        model = new_model("Palace_of_Darkness", drop_shuffle=not as_they_were)
         model.add_tile(checks[name]["tile"], has_been_lit=True)
         model.add_lobby_door("PoD Pit Room NE", "Palace_of_Darkness")
         model.update()
@@ -665,7 +692,8 @@ def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):
     page.fit_view()
     app.processEvents()
     model = page.model
-    x, y = model.port("Sewer Drop")
+    # The marker is on the drop's own node
+    x, y = model.pos[model.marker_node("Sewer Drop")]
     marker = page.view.mapFromScene(QPointF(x, y))
     assert page.hit_at(At(marker)).icon == "Sewer Drop"
 

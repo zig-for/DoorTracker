@@ -10,16 +10,27 @@ from dataclasses import dataclass
 from data.doors_sprite_data import POT, REACHABLE
 from gui.Doors import style
 from gui.Doors.checks import Drop
-from gui.Doors.graph_model import CHECK_SIZE, LOBBY_REACH, THUMB, BossSpot, Edge, EnemySpot, GraphModel
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
-from gui.Doors.rooms import DOORS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
 COLLECTED_OPACITY = 0.35  # opacity of a collected check's picture
 
 Vector = tuple[float, float]
+Corners = tuple[Vector, ...]
+# The corners of the dot of a hole and of where a hole lands, relative to the dot's centre, for a dot of radius 1: a
+# triangle pointing down, and one pointing up. Each covers about what the circle of that radius does
+HOLE_CORNERS: Corners = ((-1.3, -0.75), (1.3, -0.75), (0.0, 1.5))
+LANDING_CORNERS: Corners = tuple((x, -y) for x, y in HOLE_CORNERS)
+# The marker of a drop into a dungeon from outside is a hole's triangle of this radius, in world units. It is as
+# wide as the square of any other entrance's marker: 20
+DROP_MARKER_RADIUS = 20 / (HOLE_CORNERS[1][0] - HOLE_CORNERS[0][0])
+# An annotation on a hole, or on where one lands, is the door's triangle of this radius. It is as wide as the square
+# of an annotation on any other door: 18
+ANNOTATION_RADIUS = 18 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
 
 
 @dataclass(frozen=True)
@@ -62,16 +73,18 @@ class DoorIcon:
     entrance."""
 
     door: str
-    node: Node
-    door_x: float  # (door_x, door_y): the door's position relative to the node's centre, in world units
-    door_y: float
-    # (x, y): the icon's centre, relative to the node's centre. An annotation is at the door. An entrance is LOBBY_REACH
-    # away from the door, in the direction model.lobby_direction(door)
+    node: Node  # the node the icon is drawn on: model.marker_node(door)
+    # (x, y): the icon's centre, relative to the node's centre, in world units. An annotation is at its door. An
+    # entrance's marker is in the middle of the entrance's node, and its name is drawn under the node
     x: float
     y: float
-    name_below: bool  # True: draw the entrance's name below the icon. False: above it
     picture: str  # icon name, as pictures.icon takes it
     lobby: str | None  # the entrance's name. None for an annotation
+    # The corners of an icon that is a triangle, relative to (x, y). Empty for any other icon, which is a square.
+    # The marker of a drop into the dungeon from outside is one, with a smaller black triangle in it in place of its
+    # picture. So is an annotation on a hole or on where one lands, which shows the part of its picture that is in
+    # the triangle
+    corners: Corners = ()
 
 
 @dataclass(frozen=True)
@@ -91,7 +104,7 @@ def one_way(model: GraphModel, edge: Edge) -> tuple[str, str] | None:
     if edge.kind in (EdgeKind.WARP, EdgeKind.HOLE, EdgeKind.DROP):
         if edge.both_ways:
             return None
-    elif edge.kind is EdgeKind.INTERIOR:
+    elif edge.kind in (EdgeKind.INTERIOR, EdgeKind.ENTRANCE):
         return None
     elif not model.decoupled() and (door_vector(a) is not None or "Stairs" in a or "Ladder" in a):
         return None
@@ -117,6 +130,8 @@ def lines(model: GraphModel) -> list[Line]:
             colour = style.WARP_COLOUR
         elif edge.kind in (EdgeKind.DROP, EdgeKind.HOLE):
             colour = style.DROP_COLOUR
+        elif edge.kind is EdgeKind.ENTRANCE:
+            colour = style.ENTRANCE_COLOUR
         elif joined:
             colour = style.JOINED_COLOUR
         elif edge.link is not None:
@@ -190,20 +205,33 @@ def curve(line: Line, pos: Mapping[Node, Sequence[float]]) -> Curve:
     return Curve((ax, ay), controls, (bx, by), arrow)
 
 
+def dot_corners(model: GraphModel, door: str) -> Corners:
+    """The corners of a door's dot, for a radius of 1: those of a hole or of where a hole lands. Empty for any other
+    door, whose dot is a circle."""
+    return HOLE_CORNERS if door in MANUAL_DROPS else LANDING_CORNERS if door in model.landings() else ()
+
+
+def scaled(corners: Corners, radius: float) -> Corners:
+    return tuple((x * radius, y * radius) for x, y in corners)
+
+
 def door_icons(model: GraphModel) -> list[DoorIcon]:
-    lobbies = {lobby.door: lobby.lobby for lobby in model.lobby_doors}
+    lobbies = {lobby.door: lobby for lobby in model.lobby_doors}
     drawn = set(drawn_nodes(model))
     found = []
     for door, icon in model.special_doors.items():
         # Skip a door that is not in DOORS: a tracker file from another version can contain one
-        if door not in DOORS or model.rooms.node(door) not in drawn:
+        if door not in DOORS:
             continue
-        x, y = model.port_offset(door)
+        node = model.marker_node(door)
+        if node not in drawn:
+            continue
         lobby = lobbies.get(door)
-        dx, dy = (0, 0) if lobby is None else model.lobby_direction(door)
-        if lobby is not None:
-            icon = "Drop" if "Drop" in lobby or "Drop" in door else lobby
-        found.append(DoorIcon(door, model.rooms.node(door), x, y, x + dx * LOBBY_REACH, y + dy * LOBBY_REACH, dy >= 0, icon, lobby))
+        if lobby is None:
+            found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
+        else:
+            corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
+            found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
     return found
 
 
@@ -233,14 +261,16 @@ class DoorLook:
     edge: str  # colour of the dot's outline
     radius: float
     outline: float  # width of the dot's outline
+    corners: Corners = ()  # of a dot that is not a circle, for a radius of 1: multiply by the radius drawn
 
 
 def door_look(model: GraphModel, door: str, selected: bool) -> DoorLook:
     """How to draw a door's dot. selected: the door is the first door of a link in progress."""
+    corners = dot_corners(model, door)
     if selected:
-        return DoorLook(style.DOOR_SELECTED, style.OUTLINE, style.DOOR_RADIUS + 1, 2)
+        return DoorLook(style.DOOR_SELECTED, style.OUTLINE, style.DOOR_RADIUS + 1, 2, corners)
     look = style.DOOR_STYLES[model.door_state(door)]
-    return DoorLook(look.fill, look.edge, style.DOOR_RADIUS * look.scale, look.outline)
+    return DoorLook(look.fill, look.edge, style.DOOR_RADIUS * look.scale, look.outline, corners)
 
 
 @dataclass(frozen=True)
@@ -250,9 +280,15 @@ class RoomLook:
     colour: str  # the dungeon's colour, used for the room's border
     pale: str  # colour lightened, used for the background around the picture
     trimmed: bool  # True: draw the picture that has the supertile's dead rooms painted over (the Trim Rooms setting)
+    # True for the node of an entrance. It is drawn as a box in the pale colour, with no picture and no title: the
+    # entrance's marker and name are drawn on it as a DoorIcon
+    plain: bool = False
 
 
 def room_look(model: GraphModel, node: Node) -> RoomLook:
+    if node in ENTRANCES_BY_NODE:
+        colour = style.dungeon_colour(model.dungeon_name)
+        return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True)
     hidden = model.is_hidden_dark(node.tile)
     colour = style.dungeon_colour(supertile(node.tile).dungeon)
     trimmed = bool(model.settings.get("trim_rooms")) and has_dead_rooms(node.tile)

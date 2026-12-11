@@ -39,6 +39,14 @@ DEFAULTS: dict[str, Any] = {
     "boss_shuffle": False,
     "enemy_shuffle": False,
     "decoupled_doors": False,
+    # A pit can land at any pit's landing in its dungeon: a seed with intensity 4, or pit_warps of "pits" or "both".
+    # Otherwise each pit lands where the original game's does
+    "drop_shuffle": False,
+    # The seed puts each dungeon's entrances on other doors than the original game's: one with intensity 3 or more.
+    # With drop_shuffle too, the drops into a dungeon from outside are shuffled with its pits: a drop can land at any
+    # landing in its dungeon, a pit can land where the original game lands a drop, and the rooms those drops land in
+    # can be in any dungeon (drop_lobbies_locked in the randomizer's source/dungeon/DungeonGenLocalSearch.py)
+    "lobby_shuffle": False,
     "trap_door_shuffle": False,  # door_type_mode is "all" or "chaos"
     "trap_door_mode": "optional",  # one of TRAP_DOOR_MODES
     "pottery_mode": "none",  # one of POTTERY

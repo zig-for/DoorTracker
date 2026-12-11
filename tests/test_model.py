@@ -5,10 +5,13 @@ import copy
 from data.doors_data import dark_tiles, default_one_way_connections, dungeon_lobbies
 from gui.Doors import drawing, seed_map
 from gui.Doors.bosses import BOSS_ROOMS
+from gui.Doors.graph_model import THUMB
 from gui.Doors.randomizer import doors_and_portals
-from gui.Doors.rooms import DOORS, INTERIOR_DOORS, SPLIT, SUPERTILES, Node, supertile
+from gui.Doors.rooms import DOORS, DROP_ENDS, DROPS_IN, INTERIOR_DOORS, MANUAL_DROPS, SPLIT, SUPERTILES, EdgeKind, Node, supertile
 from support import VANILLA, a_rom, grow, joined_doors, new_model, next_link, open_doors, point_in, positions
 
+# The settings of a seed that shuffles the drops into dungeons from outside
+BOTH_SHUFFLED = {"drop_shuffle": True, "lobby_shuffle": True}
 
 def stairs_pair(model):
     """An up stair and a down stair, in two lit, unsplit supertiles that are not on the map."""
@@ -264,7 +267,7 @@ def test_adding_a_room_does_not_move_the_rooms_already_there():
 def test_a_hole_is_linked_only_to_where_a_hole_lands_and_nothing_else_is_linked_to_there():
     hole, landing = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance"
     stairs = ("Hera Lobby Key Stairs", "Hera Tile Room Up Stairs")
-    shuffled = new_model("Ice_Palace", vanilla_drops=False)
+    shuffled = new_model("Ice_Palace", drop_shuffle=True)
     assert shuffled.can_link(hole, landing) and shuffled.can_link(*stairs)
     assert not shuffled.can_link(stairs[0], landing) and not shuffled.can_link(hole, stairs[1])
     # Auto-tracking makes no such link either
@@ -272,6 +275,282 @@ def test_a_hole_is_linked_only_to_where_a_hole_lands_and_nothing_else_is_linked_
     # With holes landing where the original game's do, a hole and its landing are not linked at all
     as_they_were = new_model("Ice_Palace")
     assert not as_they_were.can_link(hole, landing) and as_they_were.can_link(*stairs)
+
+
+def test_where_a_drop_from_outside_lands_is_a_landing_like_any_other_when_drops_and_lobbies_are_shuffled():
+    hole, landing = "Skull Final Drop Hole", "Skull Drop Entrance Left"
+    # Last: the only seed that shuffles the drops from outside
+    for seed in ({}, {"lobby_shuffle": True}, {"drop_shuffle": True}, BOTH_SHUFFLED):
+        as_they_were = seed != BOTH_SHUFFLED
+        model = new_model("Skull_Woods", **seed)
+        model.add_tile(DOORS[landing].tile, has_been_lit=True)
+        dots = {dot.door for dot in model.door_dots(model.rooms.node(landing))}
+        # In the original game it is an entrance from the start, with a marker and no dot
+        assert (landing in model.lobby_door_names()) is as_they_were
+        assert (landing in dots) is not as_they_were
+        assert model.can_link(hole, landing) is not as_they_were
+    assert drawing.door_look(model, landing, selected=False).corners == drawing.LANDING_CORNERS
+    # A hole of the dungeon that lands there leads on into its room
+    model.annotate("Skull Final Drop WS", "Skull 3", dungeon_lobbies[model.tab_world])
+    model.add_link(hole, landing)
+    assert "Skull Left Drop" in model._routed
+
+
+def test_the_rooms_drops_from_outside_land_in_stay_on_the_map_unless_those_drops_are_shuffled():
+    drop_rooms = {DOORS[door].tile for door in DROPS_IN}
+    for tab in ("Skull_Woods", "Hyrule_Castle"):
+        as_they_were, shuffled = new_model(tab, drop_shuffle=True), new_model(tab, **BOTH_SHUFFLED)
+        mine = drop_rooms & set(as_they_were.tiles)
+        assert mine and not as_they_were.remove_tile(min(mine))
+        assert not drop_rooms & set(shuffled.tiles)
+        # Added by the player, one comes off again
+        shuffled.add_tile(min(mine), has_been_lit=True)
+        assert shuffled.remove_tile(min(mine))
+
+
+def test_a_drop_from_outside_is_put_on_any_landing_when_drops_and_lobbies_are_shuffled():
+    drop, landing = "Skull Drop Entrance Right", "Skull Boss Drop Entrance"
+    model = new_model("Skull_Woods", **BOTH_SHUFFLED)
+    assert model.takes_drop(landing) and not model.takes_drop("Skull 3 Lobby SW")
+    assert not new_model("Skull_Woods", drop_shuffle=True).takes_drop(landing)
+    model.annotate(landing, drop, dungeon_lobbies[model.tab_world])
+    assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors] == [(landing, drop)]
+    # Its marker is a triangle, and the landing keeps its dot
+    marker = next(icon for icon in drawing.door_icons(model) if icon.door == landing)
+    assert len(marker.corners) == 3
+    assert landing in {dot.door for dot in model.door_dots(model.rooms.node(landing))}
+    # It is a way in
+    assert "Skull Boss" in model._routed
+
+
+def test_an_entrance_is_a_node_that_is_moved_and_saved_as_a_room_is():
+    walked_in = "Skull 3 Lobby SW"
+    model = new_model("Skull_Woods")
+    model.annotate(walked_in, next(lobby for lobby in dungeon_lobbies[model.tab_world] if lobby not in DROPS_IN), dungeon_lobbies[model.tab_world])
+    entrances = model.entrance_nodes()
+    # The four drops from outside, which are on the map from the start, and the entrance that is walked in by. Each is
+    # off the room of its door, has the entrance's marker on it, and has a line to the door
+    assert len(entrances) == 5 and set(entrances) <= set(model.nodes()) and set(entrances) <= set(model.pos)
+    markers = {icon.door: icon.node for icon in drawing.door_icons(model)}
+    lines = {(model.rooms.node(edge.a), edge.b): edge.kind for edge in model.edges()}
+    for node, entrance in entrances.items():
+        room = model.rooms.node(entrance.door)
+        x, y = model.pos[node][0] - model.pos[room][0], model.pos[node][1] - model.pos[room][1]
+        assert not any(left <= x <= right and top <= y <= bottom for left, top, right, bottom in model.pieces(room))
+        assert markers[entrance.door] == node
+        assert lines[node, entrance.door] is (EdgeKind.ENTRANCE if entrance.door == walked_in else EdgeKind.DROP)
+
+    def moved(other, nodes):
+        """The nodes that are not where the first model has them, to within what a file rounds a position to."""
+        return [n for n in nodes if max(abs(a - b) for a, b in zip(model.pos[n], other.pos[n])) > 0.1]
+
+    model.drag(min(entrances), 300.0, 40.0)
+    model.drop()
+    saved = model.save()
+    loaded = new_model("Skull_Woods")
+    loaded.load(copy.deepcopy(saved))
+    assert set(loaded.pos) == set(model.pos) and not moved(loaded, model.pos)
+    # A file from before these nodes has no place for them: the rooms stay where the file has them
+    older = new_model("Skull_Woods")
+    older.load({key: value for key, value in copy.deepcopy(saved).items() if key != "entrance_layout"})
+    assert set(entrances) <= set(older.pos) and not moved(older, set(model.pos) - set(entrances))
+
+
+def test_shuffling_the_drops_from_outside_takes_off_the_ones_nothing_was_tracked_at_and_not_puts_them_back():
+    used, linked, untouched = "Skull Drop Entrance Left", "Skull Drop Entrance Right", "Skull Drop Entrance Back"
+    model = new_model("Skull_Woods", lobby_shuffle=True)
+    model.set_entrance_used(used, True)
+    # Between the rooms of the first two
+    model.add_link("Skull Pinball WS", "Skull Compass Room ES")
+    start = set(model.tiles)
+
+    model.settings["drop_shuffle"] = True
+    model.drops_in_shuffle_changed()
+    model.update()
+    assert DOORS[untouched].tile not in model.tiles and {DOORS[used].tile, DOORS[linked].tile} <= set(model.tiles)
+    # The drop the player came in by stays an entrance. The one in the room that only has a link does not
+    assert [lobby.door for lobby in model.lobby_doors if lobby.door in DROPS_IN] == [used]
+    # Moved to another landing by the player
+    model.remove_annotation(used)
+    model.annotate("Skull Boss Drop Entrance", used, dungeon_lobbies[model.tab_world])
+
+    model.settings["lobby_shuffle"] = False
+    model.drops_in_shuffle_changed()
+    model.update()
+    assert set(model.tiles) == start
+    drops = {lobby.door: lobby.lobby for lobby in model.lobby_doors if lobby.lobby in DROPS_IN}
+    assert drops == {door: door for door in model.drops_in()}
+
+
+def test_a_drop_the_player_put_on_a_landing_is_still_there_when_the_seeds_map_is_shown():
+    drop, landing = "Skull Drop Entrance Right", "Skull Boss Drop Entrance"
+    seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
+    model = new_model("Skull_Woods", **BOTH_SHUFFLED)
+    model.annotate(landing, drop, dungeon_lobbies[model.tab_world])
+    model.show_seed(seed.links(decoupled=False), {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]})
+    assert (landing, drop) in [(lobby.door, lobby.lobby) for lobby in model.lobby_doors]
+    assert DOORS[landing].tile in model.tiles and "Skull Boss" in model._routed
+    # It can still be taken off
+    model.remove_annotation(landing)
+    assert landing not in model.lobby_door_names()
+
+
+def test_where_a_seed_lands_its_falls_is_read_back_from_its_rom_and_shown_on_its_map():
+    in_place = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
+    assert in_place.falls == MANUAL_DROPS and in_place.drops == {drop: drop for drop in DROPS_IN}
+    # A hole and a drop from outside, each landing where the other does in the original game
+    fall, drop = ("Skull Final Drop Hole", "Skull Drop Entrance Right"), ("Skull Drop Entrance Right", "Skull Boss Drop Entrance")
+    seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections, falls=dict([fall]), drops=dict([drop])))
+    assert seed.falls == MANUAL_DROPS | dict([fall]) and seed.drops == in_place.drops | dict([drop])
+
+    model = new_model("Skull_Woods", **BOTH_SHUFFLED)
+    entrances = {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]}
+    # A drop the player put on a landing goes where the seed has it
+    model.annotate("Skull Boss Drop Entrance", "Skull Drop Entrance Left", dungeon_lobbies[model.tab_world])
+    model.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)
+    assert {lobby.lobby: lobby.door for lobby in model.lobby_doors if lobby.lobby in DROPS_IN} == {name: name for name in model.drops_in()} | dict([drop])
+    assert fall in [(link.door, link.linked_door) for link in model.door_links]
+    # A seed that does not shuffle the holes has them land where the original game's do, whatever its ROM has
+    as_they_were = new_model("Skull_Woods")
+    as_they_were.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)
+    assert not [link for link in as_they_were.door_links if link.door in MANUAL_DROPS]
+    assert {lobby.lobby: lobby.door for lobby in as_they_were.lobby_doors if lobby.lobby in DROPS_IN} == {name: name for name in as_they_were.drops_in()}
+
+
+def test_a_hole_keeps_the_room_it_lands_in_on_the_map_only_when_drops_are_not_shuffled():
+    hole, landing = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance"
+    below = DOORS[landing].tile
+    for as_they_were in (True, False):
+        model = new_model("Ice_Palace", drop_shuffle=not as_they_were)
+        model.add_tile(DOORS[hole].tile, has_been_lit=True)
+        assert (below in model.tiles) is as_they_were
+        # Added by the player and then removed, it comes back only where the hole is known to land in it
+        model.add_tile(below, has_been_lit=True)
+        model.remove_tile(below)
+        assert (below in model.tiles) is as_they_were
+
+
+def test_shuffling_the_holes_takes_off_the_rooms_only_holes_led_to_and_not_puts_them_back():
+    model = new_model("Tower_of_Hera")
+    fifth, fourth, third = (DOORS[door].tile for door in ("Hera 5F Drop Entrance", "Hera 4F Drop Entrance", "Hera Startile Wide Drop Entrance"))
+    start = set(model.tiles)
+    assert {fifth, fourth, third} <= start
+    model.annotate("Hera 4F Down Stairs", "Bow", dungeon_lobbies[model.tab_world])
+
+    model.settings["drop_shuffle"] = True
+    model.drop_shuffle_changed()
+    model.update()
+    # The room with a mark in it stays
+    assert fourth in model.tiles and not {fifth, third} & set(model.tiles)
+
+    model.settings["drop_shuffle"] = False
+    model.drop_shuffle_changed()
+    model.update()
+    assert set(model.tiles) == start
+
+
+def test_a_fall_links_the_hole_to_where_it_landed_when_drops_are_shuffled():
+    attic, below = DOORS["Swamp Attic Left Pit"].tile, DOORS["Swamp West Ledge Drop Entrance"].tile
+    # Down the attic's left pit, landing where its right pit does in the original game
+    fall = (attic, 140, 140, below, 340, 140)
+    link = ("Swamp Attic Left Pit", "Swamp Barrier Ledge Drop Entrance")
+    shuffled = new_model("Swamp_Palace", drop_shuffle=True)
+    assert shuffled.fell(*fall) == link[1]
+    assert [(made.door, made.linked_door) for made in shuffled.door_links] == [link]
+    # The same fall again links nothing more
+    assert shuffled.fell(*fall) is None
+    # The other pit landing in the same place takes the landing from the first
+    assert shuffled.fell(attic, 350, 140, below, 340, 140) == link[1]
+    assert [(made.door, made.linked_door) for made in shuffled.door_links] == [("Swamp Attic Right Pit", link[1])]
+    # That pit landing somewhere else next is linked to there instead
+    assert shuffled.fell(attic, 350, 140, below, 140, 140) == "Swamp West Ledge Drop Entrance"
+    assert [(made.door, made.linked_door) for made in shuffled.door_links] == [("Swamp Attic Right Pit", "Swamp West Ledge Drop Entrance")]
+    # With holes landing where the original game's do, a fall links nothing
+    as_they_were = new_model("Swamp_Palace")
+    assert as_they_were.fell(*fall) is None and as_they_were.door_links == []
+
+
+def test_a_hole_that_is_a_door_only_for_shuffled_drops_is_a_line_between_its_rooms_otherwise():
+    # The top floor of Hera: two holes down to the floor below, and one to the fairies
+    star, normal, chain = "Hera 5F Star Hole", "Hera 5F Normal Holes", "Hera 5F Pothole Chain"
+    fairies_landing = "Hera Fairies Drop Entrance"
+    top, below, fairies = DOORS[star].tile, DOORS["Hera 4F Drop Entrance"].tile, DOORS[fairies_landing].tile
+
+    def dots(model, tile):
+        return {dot.door for dot in model.door_dots(Node(*tile))}
+
+    def falls(model):
+        return [(edge.a, edge.b) for edge in model.edges() if edge.kind is EdgeKind.HOLE and edge.a in (star, normal, chain)]
+
+    as_they_were = new_model("Tower_of_Hera")
+    as_they_were.add_tile(top, has_been_lit=True)
+    assert not dots(as_they_were, top) & {star, normal, chain} and not dots(as_they_were, below) & DROP_ENDS
+    # The floor below has doors of its own, so the fall brings it onto the map. The fairies' room has none
+    assert below in as_they_were.tiles and fairies not in as_they_were.tiles
+    # One line for the floor below, though two holes fall to it
+    assert falls(as_they_were) == [(star, MANUAL_DROPS[star])]
+    as_they_were.add_tile(fairies, has_been_lit=True)
+    assert falls(as_they_were) == [(star, MANUAL_DROPS[star]), (chain, fairies_landing)] and dots(as_they_were, fairies) == set()
+
+    shuffled = new_model("Tower_of_Hera", drop_shuffle=True)
+    shuffled.add_tile(top, has_been_lit=True)
+    assert {star, normal, chain} <= dots(shuffled, top) and falls(shuffled) == [] and below not in shuffled.tiles
+    # The holes that fall to the floor below in the original game, landing with the fairies in this seed
+    shuffled.add_link(normal, fairies_landing)
+    assert fairies in shuffled.tiles and dots(shuffled, fairies) == {fairies_landing}
+
+
+def test_the_big_chest_rooms_landing_is_beside_the_chest_when_drops_are_shuffled():
+    landing = "Ice Big Chest View Drop Entrance"
+    places = {}
+    for as_they_were in (True, False):
+        model = new_model("Ice_Palace", drop_shuffle=not as_they_were)
+        model.add_tile(DOORS[landing].tile, has_been_lit=True)
+        places[as_they_were] = model.port_offset(landing)
+    # On the ledge, where the original game's fall lands
+    assert places[True] == ((DOORS[landing].x - 0.5) * THUMB, (DOORS[landing].y - 0.5) * THUMB)
+    # Under the chest, which is at (64, 336) of the supertile
+    assert places[False] == ((72 / 512 - 0.5) * THUMB, (384 / 512 - 0.5) * THUMB)
+
+
+def test_a_hole_is_drawn_as_a_triangle_pointing_down_and_where_one_lands_as_one_pointing_up():
+    model = new_model("Ice_Palace")
+    hole, landing, other_door = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance", "Ice Stalfos Hint SE"
+    for selected in (False, True):
+        # The corner that is alone on its side of the middle is the point. y grows downwards
+        points = [[y for _x, y in drawing.door_look(model, door, selected).corners if (y > 0) is below] for door, below in ((hole, True), (landing, False))]
+        assert [len(point) for point in points] == [1, 1]
+        # Any other door is a circle, which has no corners
+        assert drawing.door_look(model, other_door, selected).corners == ()
+
+
+def test_the_marker_of_a_drop_from_outside_is_a_triangle_pointing_down():
+    for tab, landing, other_entrance in (("Skull_Woods", "Skull Drop Entrance Left", "Skull 1"), ("Hyrule_Castle", "Sewer Drop", "Hyrule Castle South")):
+        seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
+        model = new_model(tab)
+        model.show_seed(seed.links(decoupled=False), {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]})
+        corners = {icon.lobby: icon.corners for icon in drawing.door_icons(model)}
+        # The corner that is alone below the middle is the point. y grows downwards
+        assert len(corners[landing]) == 3
+        assert len([y for _x, y in corners[landing] if y > 0]) == 1
+        # Any other entrance's marker is a square, which is given no corners
+        assert corners[other_entrance] == ()
+
+
+def test_an_annotation_on_a_hole_or_on_where_one_lands_is_the_doors_triangle():
+    hole, landing, other_door = "Ice Bomb Drop Hole", "Ice Stalfos Hint Drop Entrance", "Ice Bomb Drop SE"
+    model = new_model("Ice_Palace", drop_shuffle=True)
+    for door in (hole, landing, other_door):
+        if DOORS[door].tile not in model.tiles:
+            model.add_tile(DOORS[door].tile, has_been_lit=True)
+        model.annotate(door, "Bow", dungeon_lobbies[model.tab_world])
+    corners = {icon.door: icon.corners for icon in drawing.door_icons(model)}
+    # The corner that is alone on its side of the middle is the point. y grows downwards
+    assert len(corners[hole]) == 3 and len([y for _x, y in corners[hole] if y > 0]) == 1
+    assert len(corners[landing]) == 3 and len([y for _x, y in corners[landing] if y < 0]) == 1
+    # As wide as the square of an annotation on any other door, which is given no corners
+    assert round(max(x for x, _y in corners[hole]) - min(x for x, _y in corners[hole]), 6) == 18
+    assert corners[other_door] == ()
 
 
 def test_a_pit_that_is_two_holes_is_drawn_as_one_fall():
@@ -287,15 +566,15 @@ def test_a_pit_that_is_two_holes_is_drawn_as_one_fall():
     assert hole in {edge.a for edge in model.edges()}
 
 
-def test_no_room_is_laid_out_on_an_entrances_marker():
+def test_no_room_is_laid_out_on_an_entrance_or_its_name():
     # Skull Woods as in the original game: the room south of the first lobby would join on under its entrance
     seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
     model = new_model("Skull_Woods")
     model.show_seed(seed.links(decoupled=False), {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]})
-    assert any(model.marker_boxes(node) for node in model.nodes())
-    for node in model.nodes():
+    assert model.entrance_nodes()
+    for node in model.entrance_nodes():
         x, y = model.pos[node]
-        for left, top, right, bottom in model.marker_boxes(node):
+        for left, top, right, bottom in model.layout_boxes(node):
             for other in model.nodes():
                 ox, oy = model.pos[other]
                 on_it = [p for p in model.pieces(other) if x + left < ox + p[2] and ox + p[0] < x + right and y + top < oy + p[3] and oy + p[1] < y + bottom]
@@ -324,7 +603,7 @@ def test_the_cheat_gives_each_tab_its_own_dungeon_as_the_seed_made_it():
     seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
     for tab in sorted({record.dungeon for record in SUPERTILES.values() if record.dungeon}):
         # Rooms only fallen into are the dungeon's too, whatever the option says of where holes land
-        model = new_model(tab, vanilla_drops=False)
+        model = new_model(tab, drop_shuffle=True)
         model.add_tile(DOORS["Hera Lobby S"].tile, has_been_lit=True)  # what was on the map goes
         mine = {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]}
         model.show_seed(seed.links(decoupled=False), mine)

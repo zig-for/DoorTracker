@@ -1,6 +1,7 @@
 """Static room data derived from the door tables: supertiles, their parts, doors, warps and holes."""
 
-from collections.abc import Callable, Mapping, Sequence
+import math
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 from types import MappingProxyType
@@ -19,6 +20,7 @@ from data.doors_data import (
     regions_to_doors,
 )
 from data.room_bounds import room_bounds
+from gui.Doors.randomizer import doors_and_portals
 
 
 Tile = tuple[int, int]  # a supertile, as (column, row) on the EG map
@@ -79,7 +81,8 @@ class EdgeKind(Enum):
 
     LINK = "link"  # tracked: found by the player or the tracker
     INTERIOR = "interior"  # two doors inside one supertile; never shuffled
-    DROP = "drop"  # a fall from one door to another, as in vanilla
+    DROP = "drop"  # a fall from one door to another, as in vanilla, or into the dungeon from outside
+    ENTRANCE = "entrance"  # from an entrance's node to the door it comes in by
     WARP = "warp"  # a warp tile; never shuffled
     HOLE = "hole"  # a fall with no door at either end, as in vanilla
 
@@ -114,20 +117,20 @@ INTERIOR_DOORS = set()
 for _pair in interior_doors:
     INTERIOR_DOORS.update(_pair)
 
-# Doors that only exist as a way into the dungeon, drawn as entrances rather than ports
-DROPS_IN = frozenset(DROP_ENTRANCES.values())  # where a drop into a dungeon from outside lands
-ENTRANCE_ONLY_DOORS = DROPS_IN | {"Sanctuary Mirror Route"}
-
-
-def entrance_only(door: str) -> bool:
-    """Whether a door is only a way into the dungeon. It gets an entrance marker and no dot."""
-    return door in ENTRANCE_ONLY_DOORS
+# Where a drop into a dungeon from outside lands in the original game. Each is also the name of that drop as an
+# entrance, in dungeon_lobbies. A seed that shuffles these drops can land one anywhere a hole lands in its dungeon,
+# and a hole of the dungeon here: see GraphModel.shuffles_drops_in
+DROPS_IN = frozenset(DROP_ENTRANCES.values())
+# The doors a seed can make a dungeon entrance that is walked in by: the randomizer puts those on no other door
+LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if door.portalAble)
+MIRROR_ROUTE = "Sanctuary Mirror Route"  # a door that is only a way into the dungeon, drawn as an entrance with no dot
 
 MANUAL_REGIONS_ADDED = {
     "Eastern Hint Tile WN": "Eastern Hint Tile Blocked Path",
     "Ice Dead End WS": "Ice Big Key",
 }
 
+# Hole that is a door -> the door where it lands in the original game
 MANUAL_DROPS = {
     "Ice Bomb Drop Hole": "Ice Stalfos Hint Drop Entrance",
     "Ice Crystal Block Hole": "Ice Switch Room Drop Entrance",
@@ -146,6 +149,35 @@ MANUAL_DROPS = {
     "GT Falling Torches Hole": "GT Staredown Drop Entrance",
     "GT Moldorm Hole": "GT Moldorm Pit Drop Entrance",
 }
+# More holes and where each lands in the original game. These are doors only for a seed that shuffles where holes
+# land. For any other seed their doors are left off the map, and each fall is drawn as a line between its two rooms
+SHUFFLED_DROPS = {
+    "Eastern Courtyard Potholes": "Eastern Fairies Drop Entrance",
+    "Hera Beetles Holes Landing": "Hera Up Stairs Landing Drop Entrance",
+    "Hera Startile Corner Holes Landing": "Hera Down Stairs Landing Drop Entrance",
+    "Hera Startile Wide Holes": "Hera Back Drop Entrance",
+    "Hera Big Chest Landing Holes": "Hera Startile Wide Drop Entrance",
+    "Hera 5F Star Hole": "Hera Big Chest Landing Drop Entrance",
+    "Hera 5F Pothole Chain": "Hera Fairies Drop Entrance",
+    "Hera 5F Normal Holes": "Hera 4F Drop Entrance",
+    "Hera Boss Outer Hole": "Hera 5F Drop Entrance",
+    "PoD Big Key Landing Hole": "PoD Stalfos Basement Left Drop Entrance",
+    "Ice Backwards Room Hole": "Ice Fairy Drop Entrance",
+}
+SHUFFLED_DROP_DOORS = frozenset(SHUFFLED_DROPS) | frozenset(SHUFFLED_DROPS.values())
+MANUAL_DROPS |= SHUFFLED_DROPS
+# Hole that is not a door -> the hole that is one and has the same landing in a seed that shuffles where holes land.
+# Such a seed gives each landing to a group of holes: the sources of a Terminal in data/terminals.yaml, on the
+# randomizer's NewGeneration branch. In the original game the holes of a group can land in different regions
+HOLE_GROUPS = {
+    "Hera Beetles Holes Front": "Hera Beetles Holes Landing",
+    "Hera Startile Corner Holes Front": "Hera Startile Corner Holes Landing",
+    "Hera 4F Holes": "Hera Big Chest Landing Holes",
+    "Hera Boss Inner Hole": "Hera Boss Outer Hole",
+    "Ice Freezors Bomb Hole": "Ice Freezors Hole",
+    "Ice Freezors Ledge Hole": "Ice Freezors Hole",
+    "Ice Crystal Right Blue Hole": "Ice Crystal Block Hole",
+}
 
 DEFAULT_DOORS = {}
 for _door_set in [logical_connections, interior_doors, falldown_pits, dungeon_warps]:
@@ -157,8 +189,25 @@ ONE_WAY = {name for name, _target in list(falldown_pits) + list(dungeon_warps)} 
 HOLES = {name for name, _target in falldown_pits} | set(MANUAL_DROPS)
 # Where the holes that are doors land: only ever fallen onto
 DROP_ENDS = frozenset(MANUAL_DROPS.values())
+# Everywhere a fall can land in a seed that shuffles the drops from outside with the holes inside the dungeons
+LANDINGS = DROP_ENDS | DROPS_IN
 
-# Rooms with no doors, by region
+
+class ShuffledLanding(NamedTuple):
+    """Where a landing is in a seed that shuffles where holes land, for one that such a seed moves."""
+
+    region: str  # the region a fall onto it arrives in
+    x: float  # position in the supertile picture, 0..1
+    y: float
+
+
+# By landing door. The original game lands the Freezors' hole on the ledge that looks onto the big chest. A seed that
+# shuffles holes lands every fall into that room beside the chest instead: the Ice Big Chest Landing Terminal in
+# data/terminals.yaml, on the randomizer's NewGeneration branch, which puts the player's top left corner at (64, 360).
+# That is right under the chest, so the landing is placed a little lower, clear of the chest's square
+SHUFFLED_LANDINGS = {"Ice Big Chest View Drop Entrance": ShuffledLanding("Ice Big Chest Landing", 72 / 512, 384 / 512)}
+
+# Rooms that are only fallen into and warped out of, by region. Each one's only door is where the fall lands
 DOORLESS_ROOMS = {
     "Ice Fairy": DoorlessRoom((15, 4), "Ice_Palace", 0.75, 0.25),
     "Eastern Fairies": DoorlessRoom((9, 8), "Eastern_Palace", 0.5, 0.31),
@@ -182,14 +231,10 @@ WARP_TILES = {
     "GT Warp Maze - Rail Choice Right Warp": (152, 344),
     "GT Hidden Star Warp": (392, 392),
 }
-# The middle of each hole's pit, likewise
+# The middle of the pit of each hole that is not a door, likewise
 PITS = {
-    # The left of the room's two
-    "Eastern Courtyard Potholes": (224, 128),
     "Ice Freezors Ledge Hole": (184, 392),
     "Ice Crystal Right Blue Hole": (384, 384),
-    # The left of the room's two
-    "Ice Backwards Room Hole": (336, 112),
 }
 # Known warp tile and hole positions. warp or hole: (start, landing), each 0..1 in its supertile picture. A hole
 # with none is drawn from the bottom of its room to the top of the one below
@@ -197,8 +242,45 @@ WARP_SPOTS = {
     **{name: ((x / 512, y / 512), (x / 512, y / 512)) for name, (x, y) in (WARP_TILES | PITS).items()},
     # This warp and the Warp Hint's lead to each other: each end is the room's own tile
     "PoD Warp Room Warp": ((360 / 512, 136 / 512), (392 / 512, 136 / 512)),
-    # Off the east side of the landing, where its rail has a gap. A fall lands at the same place in the room below
-    "PoD Big Key Landing Hole": ((0.57, 0.27), (0.57, 0.27)),
+}
+
+
+class HoleBox(NamedTuple):
+    """A hole door, and where the player's top left corner is as they fall down one of its pits: game pixels within the
+    supertile, each edge included."""
+
+    left: int
+    right: int
+    top: int
+    bottom: int
+    hole: str
+
+
+# How the base ROM of a seed that shuffles where holes land tells apart the holes of a room that has more than one
+# landing to give: by the quarter of the room the player is in, or by the first of a list of boxes that holds them.
+# Read from data/base2current.bps on the randomizer's NewGeneration branch: the table of rooms at $A7:C740
+# (PitWarpLookupTable), its quarters at $A7:C840 and its boxes from $A7:C860, which the code at $A5:8000 reads.
+# Supertile -> the hole door of its top left, top right, bottom left and bottom right quarter. None for a quarter
+# that has no hole
+HOLE_QUARTERS: dict[Tile, tuple[str | None, str | None, str | None, str | None]] = {
+    (1, 3): ("Hera Startile Wide Holes", "Hera Startile Wide Holes", "Hera Startile Corner Holes Landing", "Hera Beetles Holes Landing"),
+    (4, 5): ("Swamp Attic Left Pit", "Swamp Attic Right Pit", None, None),
+    (7, 9): ("Mire Torches Top Holes", None, "Mire Torches Bottom Holes", "Mire Attic Hint Hole"),
+    (14, 9): (None, "Ice Backwards Room Hole", None, "Ice Crystal Block Hole"),
+}
+# Supertile -> its boxes, in the order the ROM tries them
+HOLE_BOXES: dict[Tile, tuple[HoleBox, ...]] = {
+    (7, 1): (
+        HoleBox(162, 192, 48, 90, "Hera 5F Pothole Chain"),
+        HoleBox(224, 272, 120, 163, "Hera 5F Star Hole"),
+        # Anywhere else in the room
+        HoleBox(0, 511, 0, 511, "Hera 5F Normal Holes"),
+    ),
+    (10, 3): (
+        HoleBox(311, 438, 175, 296, "PoD Pit Room Freefall"),
+        HoleBox(112, 128, 150, 202, "PoD Pit Room Bomb Hole"),
+        HoleBox(272, 352, 96, 148, "PoD Big Key Landing Hole"),
+    ),
 }
 
 
@@ -284,6 +366,8 @@ def _build_room_links() -> tuple[Mapping[str, Door], tuple[RoomLink, ...]]:
         for name, target in pairs:
             if name in MANUAL_DROPS or name in DOORS:
                 continue  # door-to-door drop, handled elsewhere
+            if name in HOLE_GROUPS and name not in WARP_SPOTS:
+                continue  # its pits have no place of their own: the door of its group stands for it
             start = next((p for p in map(place_of, home.get(name, [])) if p is not None), None)
             if start is None:
                 continue
@@ -471,6 +555,13 @@ DOORS = MappingProxyType(
 )
 # Ends of warps and holes by name; kept apart from DOORS, which holds only real doors
 ROOM_PORTS, ROOM_LINKS = _build_room_links()
+# An entrance into a dungeon is a node of its own on the map, apart from the room of the door it comes in by. Each
+# door has the node it would have as an entrance: door -> node. The node is on a supertile of its own, one in column
+# 16 where the game has no rooms, and has one door, the way in from outside
+ENTRANCE_NODES = {door: Node(16, row) for row, door in enumerate(DOORS)}
+ENTRANCES_BY_NODE = {node: door for door, node in ENTRANCE_NODES.items()}
+OUTSIDE = {door: f"{door} (outside)" for door in DOORS}  # door -> the door of its entrance node
+OUTSIDE_DOORS = {OUTSIDE[door]: Door(node.tile, 0.5, 0.5) for door, node in ENTRANCE_NODES.items()}
 
 
 def supertile(tile: Tile) -> Supertile:
@@ -480,7 +571,43 @@ def supertile(tile: Tile) -> Supertile:
 
 def find_door(name: str) -> Door | None:
     """Record of a door or port; None if unknown."""
-    return DOORS.get(name) or ROOM_PORTS.get(name)
+    return DOORS.get(name) or ROOM_PORTS.get(name) or OUTSIDE_DOORS.get(name)
+
+
+def find_hole(tile: Tile, x: float, y: float) -> str | None:
+    """The hole fallen down with the player's top left corner at (x, y) of a supertile, in game pixels.
+
+    Where the room has several landings to give, the hole is told as the base ROM tells it: HOLE_QUARTERS and
+    HOLE_BOXES. Otherwise, and for a place the ROM has no hole at, it is the nearest of the supertile's holes. For a
+    hole that is not a door, gives the hole that is one and falls between the same rooms. None if there is no such
+    door, or the supertile has no holes.
+    """
+    if tile in HOLE_QUARTERS:
+        hole = HOLE_QUARTERS[tile][(2 if y >= 256 else 0) + (1 if x >= 256 else 0)]
+        if hole is not None:
+            return hole
+    for box in HOLE_BOXES.get(tile, ()):
+        if box.left <= x <= box.right and box.top <= y <= box.bottom:
+            return box.hole
+    # (place of a pit in game pixels, the hole door it is a pit of)
+    pits: list[tuple[tuple[float, float], str | None]] = []
+    for hole in MANUAL_DROPS:
+        if DOORS[hole].tile == tile:
+            pits.append(((DOORS[hole].x * 512, DOORS[hole].y * 512), hole))
+    for link in ROOM_LINKS:
+        port = ROOM_PORTS[link.a]
+        if link.kind is EdgeKind.HOLE and port.tile == tile:
+            pits.append(((port.x * 512, port.y * 512), link.drop))
+    if not pits:
+        return None
+    return min(pits, key=lambda pit: math.dist(pit[0], (x, y)))[1]
+
+
+def find_landing(tile: Tile, x: float, y: float, landings: Iterable[str]) -> str | None:
+    """Where a fall that ends at (x, y) of a supertile, in game pixels, landed: the nearest of the landings that are
+    in the supertile. None if none is."""
+    here = [door for door in landings if DOORS[door].tile == tile]
+    return min(here, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y)), default=None)
 
 
 def door_direction(name: str) -> str | None:

@@ -1,5 +1,6 @@
 """The contents and layout of the door icon picker and the supertile picker. Both UIs build their dialogs from this."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 
@@ -10,24 +11,67 @@ from gui.Doors.rooms import SUPERTILES, Tile
 
 Place = tuple[int, int]  # (row, column)
 
-# The icon names in each row of the door icon picker. "Slash Door" is not offered: Fighter Sword marks a slash door
+# The icon names in each row of the door icon picker. "Slash Door" is not offered: Fighter Sword marks a slash door.
+# Nor is "Drop", which made a door an entrance fallen into: a drop from outside is one of ways_in's, by its name
 ICON_ROWS = (
-    ("Bomb Door", "Dash Door", "Trap Door", "Skull", "Checkmark", "Crossmark", "Peg Switch", "Blue Peg", "Orange Peg", "Drop"),
+    ("Bomb Door", "Dash Door", "Trap Door", "Skull", "Checkmark", "Crossmark", "Peg Switch", "Blue Peg", "Orange Peg", CHICKEN),
     ("Bow", "Blue Boomerang", "Red Boomerang", "Hookshot", "Bombs", "Mushroom", "Magic Powder", "Fire Rod", "Ice Rod", "Lamp"),
     ("Bombos", "Ether", "Quake", "Hammer", "Shovel", "Ocarina", "Bug Catching Net", "Book of Mudora", "Bottle", "Magic Mirror"),
     ("Cane of Somaria", "Cane of Byrna", "Cape", "Pegasus Boots", "Power Glove", "Titans Mitts", "Flippers", "Moon Pearl", "Key Door", "Big Key Door"),
     ("Fighter Sword", "Master Sword", "Tempered Sword", "Golden Sword", "Blue Shield", "Red Shield", "Mirror Shield", "Green Mail", "Blue Mail", "Red Mail"),
     ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)"),
 )
-MOST_ENTRANCES = 4  # the most entrances any dungeon has. ways_in puts REACHABLE in this column, after the entrances
+# The most entrances that are walked in by any dungeon has, and the most drops from outside. ways_in puts REACHABLE in
+# this column, after them
+MOST_ENTRANCES = 4
+# The text on the picker's button for each way in. An entrance has what its picture
+# on the icon sheet says, which is how players name it: its dungeon's initials and, on a second line in a dungeon that
+# has several, a compass letter. A drop from outside has a hole's triangle on its second line and, for Skull
+# Woods, the first letter of where the drop is
+WAY_IN_TEXTS = {
+    "Hyrule Castle East": "HC\nE",
+    "Hyrule Castle South": "HC\nS",
+    "Hyrule Castle West": "HC\nW",
+    "Sanctuary": "HC\nSNC",
+    "Eastern": "EP",
+    "Desert Back": "DP\nN",
+    "Desert East": "DP\nE",
+    "Desert South": "DP\nS",
+    "Desert West": "DP\nW",
+    "Hera": "TOH",
+    "Agahnims Tower": "AT",
+    "Palace of Darkness": "POD",
+    "Swamp": "SP",
+    "Skull 3": "SW\nN",
+    "Skull 2 East": "SW\nE",
+    "Skull 1": "SW\nS",
+    "Skull 2 West": "SW\nW",
+    "Thieves Town": "TT",
+    "Ice": "IP",
+    "Mire": "MM",
+    "Turtle Rock Main": "TR\nN",
+    "Turtle Rock Chest": "TR\nE",
+    "Turtle Rock Eye Bridge": "TR\nS",
+    "Turtle Rock Lazy Eyes": "TR\nW",
+    "Ganons Tower": "GT",
+    REACHABLE: "?",
+    "Sewer Drop": "HC\n▼",
+    "Skull Drop Entrance Top": "SW\n▼T",
+    "Skull Drop Entrance Right": "SW\n▼R",
+    "Skull Drop Entrance Left": "SW\n▼L",
+    "Skull Drop Entrance Back": "SW\n▼B",
+}
 
 
-def ways_in(world: World) -> dict[str, int]:
-    """The last row of the door icon picker, below ICON_ROWS, as icon name -> column. The entrances in
-    dungeon_lobbies[world] take the columns from 0. REACHABLE is always in column MOST_ENTRANCES, and CHICKEN is in
-    the last column."""
-    entrances = {name: column for column, name in enumerate(dungeon_lobbies[world])}
-    return {**entrances, REACHABLE: MOST_ENTRANCES, CHICKEN: len(ICON_ROWS[0]) - 1}
+def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> dict[str, int]:
+    """The last row of the door icon picker, below ICON_ROWS, as icon name -> column. The entrances offered take the
+    columns from 0. REACHABLE is always in column MOST_ENTRANCES.
+
+    lobbies: offer the entrances in dungeon_lobbies[world], on a door that can be one. drops: the drops from outside
+    to offer otherwise, on a door one can land at. No door can be both, so they share the columns.
+    """
+    entrances = list(dungeon_lobbies[world]) if lobbies else list(drops)
+    return {**{name: column for column, name in enumerate(entrances)}, REACHABLE: MOST_ENTRANCES}
 
 
 @dataclass(frozen=True)

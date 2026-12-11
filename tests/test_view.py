@@ -3,15 +3,17 @@
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QImage, QTransform
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QToolButton
 
-from data.doors_sprite_data import POT, REACHABLE
+from data.doors_sprite_data import POT, REACHABLE, dungeon_lobbies
 from gui.Doors import mouse
 from gui.Doors.bosses import BOSSES
+from gui.Doors.choices import WAY_IN_TEXTS
 from gui.Doors.kill_rooms import PICKS, PICTURES
 from gui.Doors.mouse import Hit
 from gui.Doors.rooms import DOORS, SUPERTILES, has_dead_rooms
 from gui.qt.graph_page import CountsItem, DoorsItem, IconItem, PlayerItem
+from gui.qt.pickers import IconPicker
 from support import grow, open_doors, positions
 
 
@@ -81,7 +83,7 @@ def test_a_hole_that_lands_where_the_original_games_does_is_not_picked_to_link(w
     page = window.pages["Ice_Palace"]
     hole = "Ice Bomb Drop Hole"
     for as_they_were in (True, False):
-        page.model.settings["vanilla_drops"] = as_they_were
+        page.model.settings["drop_shuffle"] = not as_they_were
         page.model.add_tile(DOORS[hole].tile, has_been_lit=True)
         page.rebuild()
         page.fit_view()
@@ -147,6 +149,20 @@ def test_the_window_has_each_picture_at_the_size_it_draws_it(window):
 
     for kind in PICKS:
         assert pixels(assets.enemy(kind).toImage()) == pixels(QImage(str(PICTURES / f"{kind}.png"))), kind
+
+
+def test_the_icon_picker_has_a_text_button_for_each_way_in_it_offers(window, app):
+    skull = window.tracker.maps["Skull_Woods"]
+    window.tracker.set_option("drop_shuffle", True)
+    window.tracker.set_option("lobby_shuffle", True)
+    # On a landing, which offers the drops from outside, and on a door that can be an entrance
+    for door, ways_in in (("Skull Boss Drop Entrance", skull.model.drops_in()), ("Skull 3 Lobby SW", dungeon_lobbies[skull.model.tab_world])):
+        picker = IconPicker(window, window.assets, skull.ways_in(door), {"Skull Drop Entrance Top"})
+        buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
+        assert {name: buttons[name].text() for name in [*ways_in, REACHABLE]} == {name: WAY_IN_TEXTS[name] for name in [*ways_in, REACHABLE]}
+    picker = IconPicker(window, window.assets, skull.ways_in("Skull Boss Drop Entrance"), {"Skull Drop Entrance Top"})
+    buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
+    assert not buttons["Skull Drop Entrance Top"].isEnabled() and buttons["Skull Drop Entrance Left"].isEnabled()
 
 
 def test_a_rooms_right_click_menu_pins_it(window, app):

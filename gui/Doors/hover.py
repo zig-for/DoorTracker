@@ -4,7 +4,7 @@ from collections import Counter
 
 from gui.Doors.drawing import Count, one_way
 from gui.Doors.graph_model import BossSpot, Edge, EnemySpot, GraphModel
-from gui.Doors.rooms import EdgeKind, Node
+from gui.Doors.rooms import ENTRANCES_BY_NODE, EdgeKind, Node
 
 
 def door_text(model: GraphModel, door: str) -> str:
@@ -16,6 +16,8 @@ def door_text(model: GraphModel, door: str) -> str:
 
 
 def edge_text(model: GraphModel, edge: Edge) -> str:
+    if model.rooms.node(edge.a) in ENTRANCES_BY_NODE:
+        return icon_text(model, edge.b)  # the line from an entrance's node to its door
     way = one_way(model, edge)
     text = f"{way[0]}  →  {way[1]}" if way else f"{edge.a}  ↔  {edge.b}"
     if edge.link is None and model.rooms.node(edge.a) != model.rooms.node(edge.b):
@@ -28,6 +30,8 @@ def edge_text(model: GraphModel, edge: Edge) -> str:
 
 
 def node_text(model: GraphModel, node: Node) -> str:
+    if node in ENTRANCES_BY_NODE:
+        return icon_text(model, ENTRANCES_BY_NODE[node])
     if model.is_hidden_dark(node.tile):
         return "Dark room"
     return f"{', '.join(model.rooms.regions(node)[:4]) or model.rooms.title(node)}   (EG {node.x},{node.y})"
