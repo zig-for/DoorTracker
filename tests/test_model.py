@@ -433,6 +433,10 @@ def test_where_a_seed_lands_its_falls_is_read_back_from_its_rom_and_shown_on_its
     saved = new_model("Skull_Woods", **BOTH_SHUFFLED)
     saved.load(model.save())
     assert set(saved.lobby_doors) == set(model.lobby_doors) and saved.used_entrances == model.used_entrances
+    # Falling down one of them is what makes it used
+    fallen_down = "Skull Drop Entrance Left"
+    assert model.dropped_in(DOORS[fallen_down].tile, DOORS[fallen_down].x * 512, DOORS[fallen_down].y * 512, fallen_down)
+    assert fallen_down in model.used_entrances and set(model.lobby_doors) == set(saved.lobby_doors)
     # A seed that does not shuffle the holes has them land where the original game's do, whatever its ROM has
     as_they_were = new_model("Skull_Woods")
     as_they_were.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)

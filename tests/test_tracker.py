@@ -561,7 +561,10 @@ def test_loading_another_seed_mid_dungeon_adds_nothing_from_the_old_game(tracker
     old_game = reading(first, north_door["x"], north_door["y"], seed="aaaaaaaaaa")
     new_game = reading(second, south_door["x"], south_door["y"], seed="bbbbbbbbbb")
 
-    seen = play(tracker, monkeypatch, [(f"old {k}", old_game) for k in range(3)] + [(f"new {k}", new_game) for k in range(3)])
+    # The new game's door is one an entrance comes in by, so it would be made one if the player were taken to have
+    # just walked in
+    rom = rom_with_entrance_at(south_door["name"])
+    seen = play(tracker, monkeypatch, [(f"old {k}", old_game) for k in range(3)] + [(f"new {k}", new_game) for k in range(3)], rom=rom)
     assert tracker.seed_hash == "bbbbbbbbbb"
     assert (seen["end"]["links"], seen["end"]["entrances"]) == ([], [])
 

@@ -592,7 +592,7 @@ class GraphModel:
         drop: the drop they fell down, by its name in DROPS_IN, if the game says which.
         With drops from outside landing where the original game's do, the nearest drop into the supertile is marked
         as used. With them shuffled, the drop is made an entrance at the landing nearest to where the player is,
-        unless it is on the map already. Returns True if the map changed.
+        unless it is on the map already, and is marked as used. Returns True if the map changed.
         """
         if not self.shuffles_drops_in():
             drops = [d.door for d in self.lobby_doors if d.door in DROPS_IN and self.assumed(d.door) and DOORS[d.door].tile == tile]
@@ -601,10 +601,16 @@ class GraphModel:
             self._use_entrance(min(drops, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y))))
             return True
         landing = rooms.find_landing(tile, x, y, self.landings())
-        if drop not in self.drops_in() or landing is None or any(lobby.lobby == drop for lobby in self.lobby_doors):
+        if drop not in self.drops_in() or landing is None:
             return False
-        self._put_entrance(landing, drop)
-        self.used_entrances.add(landing)
+        # Where the drop is on the map already: put there by the player or by a seed read
+        landed_at = next((lobby.door for lobby in self.lobby_doors if lobby.lobby == drop), None)
+        if landed_at is None:
+            self._put_entrance(landing, drop)
+            landed_at = landing
+        elif landed_at in self.used_entrances:
+            return False
+        self.used_entrances.add(landed_at)
         self.edited = True
         self.update()
         return True
