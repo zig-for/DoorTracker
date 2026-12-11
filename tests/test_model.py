@@ -315,12 +315,45 @@ def test_a_drop_from_outside_is_put_on_any_landing_when_drops_and_lobbies_are_sh
     assert not new_model("Skull_Woods", drop_shuffle=True).takes_drop(landing)
     model.annotate(landing, drop, dungeon_lobbies[model.tab_world])
     assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors] == [(landing, drop)]
-    # Its marker is a triangle off the landing, which keeps its dot
+    # Its marker is a triangle, and the landing keeps its dot
     marker = next(icon for icon in drawing.door_icons(model) if icon.door == landing)
-    assert len(marker.corners) == 3 and (marker.x, marker.y) != (marker.door_x, marker.door_y)
+    assert len(marker.corners) == 3
     assert landing in {dot.door for dot in model.door_dots(model.rooms.node(landing))}
     # It is a way in
     assert "Skull Boss" in model._routed
+
+
+def test_an_entrance_is_a_node_that_is_moved_and_saved_as_a_room_is():
+    walked_in = "Skull 3 Lobby SW"
+    model = new_model("Skull_Woods")
+    model.annotate(walked_in, next(lobby for lobby in dungeon_lobbies[model.tab_world] if lobby not in DROPS_IN), dungeon_lobbies[model.tab_world])
+    entrances = model.entrance_nodes()
+    # The four drops from outside, which are on the map from the start, and the entrance that is walked in by. Each is
+    # off the room of its door, has the entrance's marker on it, and has a line to the door
+    assert len(entrances) == 5 and set(entrances) <= set(model.nodes()) and set(entrances) <= set(model.pos)
+    markers = {icon.door: icon.node for icon in drawing.door_icons(model)}
+    lines = {(model.rooms.node(edge.a), edge.b): edge.kind for edge in model.edges()}
+    for node, entrance in entrances.items():
+        room = model.rooms.node(entrance.door)
+        x, y = model.pos[node][0] - model.pos[room][0], model.pos[node][1] - model.pos[room][1]
+        assert not any(left <= x <= right and top <= y <= bottom for left, top, right, bottom in model.pieces(room))
+        assert markers[entrance.door] == node
+        assert lines[node, entrance.door] is (EdgeKind.ENTRANCE if entrance.door == walked_in else EdgeKind.DROP)
+
+    def moved(other, nodes):
+        """The nodes that are not where the first model has them, to within what a file rounds a position to."""
+        return [n for n in nodes if max(abs(a - b) for a, b in zip(model.pos[n], other.pos[n])) > 0.1]
+
+    model.drag(min(entrances), 300.0, 40.0)
+    model.drop()
+    saved = model.save()
+    loaded = new_model("Skull_Woods")
+    loaded.load(copy.deepcopy(saved))
+    assert set(loaded.pos) == set(model.pos) and not moved(loaded, model.pos)
+    # A file from before these nodes has no place for them: the rooms stay where the file has them
+    older = new_model("Skull_Woods")
+    older.load({key: value for key, value in copy.deepcopy(saved).items() if key != "entrance_layout"})
+    assert set(entrances) <= set(older.pos) and not moved(older, set(model.pos) - set(entrances))
 
 
 def test_shuffling_the_drops_from_outside_takes_off_the_ones_nothing_was_tracked_at_and_not_puts_them_back():
@@ -533,15 +566,15 @@ def test_a_pit_that_is_two_holes_is_drawn_as_one_fall():
     assert hole in {edge.a for edge in model.edges()}
 
 
-def test_no_room_is_laid_out_on_an_entrances_marker():
+def test_no_room_is_laid_out_on_an_entrance_or_its_name():
     # Skull Woods as in the original game: the room south of the first lobby would join on under its entrance
     seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
     model = new_model("Skull_Woods")
     model.show_seed(seed.links(decoupled=False), {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]})
-    assert any(model.marker_boxes(node) for node in model.nodes())
-    for node in model.nodes():
+    assert model.entrance_nodes()
+    for node in model.entrance_nodes():
         x, y = model.pos[node]
-        for left, top, right, bottom in model.marker_boxes(node):
+        for left, top, right, bottom in model.layout_boxes(node):
             for other in model.nodes():
                 ox, oy = model.pos[other]
                 on_it = [p for p in model.pieces(other) if x + left < ox + p[2] and ox + p[0] < x + right and y + top < oy + p[3] and oy + p[1] < y + bottom]

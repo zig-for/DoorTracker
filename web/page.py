@@ -297,10 +297,8 @@ class Page:
                 "door": icon.door,
                 "entranceOnly": model.entrance_only(icon.door),
                 "room": numbers[icon.node],
-                "from": [icon.door_x, icon.door_y],
                 "x": icon.x,
                 "y": icon.y,
-                "below": icon.name_below,
                 # None: page.js draws "?"
                 "picture": None if icon.picture == REACHABLE else icon_path(icon.picture),
                 "lobby": icon.lobby,
@@ -319,7 +317,7 @@ class Page:
                 "b": numbers[line.node_b],
                 "colour": line.colour,
                 "interior": line.edge.kind is EdgeKind.INTERIOR,
-                "dashed": line.edge.kind in (EdgeKind.WARP, EdgeKind.INTERIOR),
+                "dashed": line.edge.kind in (EdgeKind.WARP, EdgeKind.INTERIOR, EdgeKind.ENTRANCE),
                 "text": hover.edge_text(model, line.edge),
             }
             for line in self.lines
@@ -359,7 +357,8 @@ class Page:
         ]
         look = drawing.room_look(model, node)
         return {
-            "picture": room_path(node.tile, look.trimmed),
+            "picture": None if look.plain else room_path(node.tile, look.trimmed),
+            "plain": look.plain,
             "pieces": sorted(model.pieces(node), key=lambda piece: (piece[1], piece[0])),
             "colour": look.colour,
             "pale": look.pale,

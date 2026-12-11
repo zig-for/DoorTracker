@@ -692,7 +692,8 @@ def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):
     page.fit_view()
     app.processEvents()
     model = page.model
-    x, y = model.port("Sewer Drop")
+    # The marker is on the drop's own node
+    x, y = model.pos[model.marker_node("Sewer Drop")]
     marker = page.view.mapFromScene(QPointF(x, y))
     assert page.hit_at(At(marker)).icon == "Sewer Drop"
 

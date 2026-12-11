@@ -396,8 +396,9 @@ class DungeonMap:
             self.changed()
 
     def can_remove(self, tile: Tile) -> bool:
-        """Whether a supertile can be removed. The dungeon's fixed tiles cannot."""
-        return tile not in self.model.fixed_tiles()
+        """Whether a supertile can be removed. The dungeon's fixed tiles cannot, nor can the node of a drop from
+        outside, which is not a supertile of the map."""
+        return tile in self.model.tiles and tile not in self.model.fixed_tiles()
 
     async def ask_to_remove(self, tile: Tile) -> None:
         question = f"Remove {WHOLE.title(Node(*tile))} and every link, lobby and annotation on it?"

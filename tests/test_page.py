@@ -98,7 +98,8 @@ def test_what_the_page_is_given_to_draw_is_whole(page):
     assert scene["links"] and len(positions["links"]) == len(scene["links"])
     # Every picture is in a folder that web/build.py writes
     folders = {"rooms", "icons", "items", "bosses", "enemies"}
-    pictures = [room["picture"] for room in scene["rooms"]] + [choice["picture"] for choice in contents["bosses"]]
+    # The node of an entrance has no picture
+    pictures = [room["picture"] for room in scene["rooms"] if not room["plain"]] + [choice["picture"] for choice in contents["bosses"]]
     assert {picture.split("/")[0] for picture in pictures} <= folders
 
 

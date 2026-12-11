@@ -298,13 +298,14 @@ function drawRooms(readable) {
   const half = scene.thumb / 2, scale = scene.supertile / scene.thumb;
   scene.rooms.forEach((room, number) => {
     const [cx, cy] = positions.rooms[number];
-    const image = room.compact || room.hidden ? null : picture(room.picture);
+    // A plain room is the node of an entrance: a box in the pale colour, with no picture and no title
+    const image = room.compact || room.hidden || room.plain ? null : picture(room.picture);
     const outline = new Path2D();
     for (const [left, top, right, bottom] of room.pieces) {
       const wide = right - left, tall = bottom - top;
       if (image) context.drawImage(image, (left + half) * scale, (top + half) * scale, wide * scale, tall * scale, cx + left, cy + top, wide, tall);
       else {
-        context.fillStyle = room.compact ? room.pale : room.hidden ? "#000" : "#444";
+        context.fillStyle = room.compact || room.plain ? room.pale : room.hidden ? "#000" : "#444";
         context.fillRect(cx + left, cy + top, wide, tall);
       }
       outline.rect(cx + left, cy + top, wide, tall);
@@ -325,6 +326,7 @@ function drawRooms(readable) {
   scene.rooms.forEach((room, number) => {
     const [cx, cy] = positions.rooms[number], [left, top, right] = room.pieces[0];
     context.font = "bold 11px system-ui, sans-serif";
+    if (room.plain) return;
     if (room.compact) return drawText(shorten(room.title, right - left - 6), cx, cy, 11, "#111", "center");
     context.globalAlpha = 0.6;
     context.fillStyle = room.colour;
@@ -448,16 +450,6 @@ function drawDoorsAndChecks() {
 function drawIcons(readable) {
   for (const icon of scene.icons) {
     const [cx, cy] = positions.rooms[icon.room], x = cx + icon.x, y = cy + icon.y;
-    if (icon.lobby) {
-      context.setLineDash([6, 4]);
-      context.lineWidth = 2.5;
-      context.strokeStyle = "#111";
-      context.beginPath();
-      context.moveTo(cx + icon.from[0], cy + icon.from[1]);
-      context.lineTo(x, y);
-      context.stroke();
-      context.setLineDash([]);
-    }
     if (icon.corners.length && icon.lobby) {
       // A drop from outside: a triangle, with a smaller black one in it in place of a picture
       fillPolygon(icon.corners, x, y, 1, icon.assumed ? "black" : "white");
@@ -486,7 +478,7 @@ function drawIcons(readable) {
       if (image) context.drawImage(image, x - 8, y - 8, 16, 16);
       else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
     }
-    if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + (icon.below ? 19 : -19), 10, "white", "center", 3);
+    if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + 21, 10, "white", "center", 3);
   }
   const size = scene.countSize;
   scene.rooms.forEach((room, number) => {

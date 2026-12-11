@@ -54,6 +54,8 @@ from gui.Doors.rooms import (
     DOORS,
     DROP_ENDS,
     DROPS_IN,
+    ENTRANCE_NODES,
+    ENTRANCES_BY_NODE,
     Box,
     EdgeKind,
     HOLE_GROUPS,
@@ -65,6 +67,7 @@ from gui.Doors.rooms import (
     MANUAL_REGIONS_ADDED,
     MIRROR_ROUTE,
     ONE_WAY,
+    OUTSIDE,
     ROOM_LINKS,
     SHUFFLED_DROP_DOORS,
     SHUFFLED_LANDINGS,
@@ -91,9 +94,8 @@ ENEMIES_ACROSS = 5  # the most of them in a row
 COMPACT_W = 104  # pass-through tiles collapse to a pill
 COMPACT_H = 26
 JOIN_GAP = 4  # gap between joined rooms
-LOBBY_REACH = 30  # how far from its door an entrance's marker is drawn
-MARKER_HALF = 10  # half the side of a marker
-MARKER_NAME = (30, 12, 26)  # an entrance's name by its marker: half its width, and how far from the marker's centre
+ENTRANCE_BOX: Box = (-14.0, -16.0, 14.0, 14.0)  # the node of an entrance: its marker, a square or a triangle, with a margin
+ENTRANCE_NAME: Box = (-30.0, 14.0, 30.0, 28.0)  # where an entrance's name is drawn, under its node
 SNAP = THUMB / 8  # grid for joined rooms along the shared wall
 
 
@@ -111,6 +113,11 @@ class LobbyDoor:
 
     door: str
     lobby: str  # which entrance; also the icon drawn
+
+    @property
+    def fallen_down(self) -> bool:
+        """Whether the entrance is a drop from outside, not one that is walked in by."""
+        return "Drop" in self.lobby or "Drop" in self.door
 
 
 @dataclass
@@ -513,7 +520,18 @@ class GraphModel:
                     # Unlit dark room: one placeholder node
                     shown.update(parts[:1] if self.is_hidden_dark(tile) else parts)
                     self._whole.add(tile)
-        return [Node(*tile, k) for tile in self.tiles for k in range(self.rooms.part_count(tile)) if (*tile, k) in shown]
+        return [Node(*tile, k) for tile in self.tiles for k in range(self.rooms.part_count(tile)) if (*tile, k) in shown] + list(self.entrance_nodes())
+
+    def entrance_nodes(self) -> dict[Node, LobbyDoor]:
+        """The node of each entrance on the map -> the entrance. An entrance is a node of its own, which a line
+        joins to the door it comes in by."""
+        return {ENTRANCE_NODES[lobby.door]: lobby for lobby in self.lobby_doors if lobby.door in DOORS and DOORS[lobby.door].tile in self.tiles}
+
+    def marker_node(self, door: str) -> Node:
+        """The node that the icon on a door is drawn on: the entrance's node for a door that is an entrance, and
+        the door's own for any other."""
+        node = ENTRANCE_NODES.get(door)
+        return node if node in self.entrance_nodes() else self.rooms.node(door)
 
     def player_node(self, tile: Tile, x: float, y: float) -> Node:
         """Node for a position in a supertile. A guess: areas of different parts can overlap."""
@@ -939,13 +957,18 @@ class GraphModel:
             node = Node(*(int(x) for x in str(key).split("__")))
             if node.tile in self.tiles:
                 self.kept_expanded.add(node)
+        saved_positions = []
         for key, value in (data.get("graph_layout") or {}).items():
             # Keys: "x__y" for part 0, "x__y__part" otherwise
             node = Node(*(int(x) for x in str(key).split("__")))
             if node.tile in self.tiles and node.part < self.rooms.part_count(node.tile):
-                self.pos[node] = [float(value[0]), float(value[1])]
-                if len(value) > 2 and value[2]:
-                    self.fixed.add(node)
+                saved_positions.append((node, value))
+        # An entrance's node is saved by the door the entrance comes in by
+        saved_positions += [(ENTRANCE_NODES[door], value) for door, value in (data.get("entrance_layout") or {}).items() if door in ENTRANCE_NODES]
+        for node, value in saved_positions:
+            self.pos[node] = [float(value[0]), float(value[1])]
+            if len(value) > 2 and value[2]:
+                self.fixed.add(node)
         had_positions = bool(self.pos)
         self._sync_model()
         if self.pos and not joins_saved:
@@ -966,11 +989,13 @@ class GraphModel:
                     self._join_rank[link] = rank
                     rank += 1
             self._build_blocks()
-        if self.pos and all(n in self.pos for n in self.nodes()):
+        # A file from before entrances were nodes has no positions for them: _layout places those
+        if self.pos and all(n in self.pos for n in self.nodes() if n not in ENTRANCES_BY_NODE):
             # Keep saved positions, but re-seat blocks in case join offsets changed since the save
             for root, members in self.blocks.members.items():
                 anchor = next((m for m in members if m in self.fixed), root)
-                self._place_block(anchor, *self.pos[anchor])
+                if anchor in self.pos:
+                    self._place_block(anchor, *self.pos[anchor])
             self._layout_signature = self._signature()
         else:
             self._optimise_join_order()
@@ -1009,6 +1034,11 @@ class GraphModel:
                     n in self.fixed,
                 ]
                 for n, p in self.pos.items()
+                if n not in ENTRANCES_BY_NODE
+            },
+            # The entrances' nodes, by the door each entrance comes in by
+            "entrance_layout": {
+                ENTRANCES_BY_NODE[n]: [round(p[0], 1), round(p[1], 1), n in self.fixed] for n, p in self.pos.items() if n in ENTRANCES_BY_NODE
             },
         }
 
@@ -1352,6 +1382,8 @@ class GraphModel:
 
     def _work_out_pieces(self, node: Node) -> list[Box]:
         """Drawn rectangles of a node as (left, top, right, bottom), relative to the supertile centre."""
+        if node in ENTRANCES_BY_NODE:
+            return [ENTRANCE_BOX]
         if node in self.compact:
             return [(-COMPACT_W / 2, -COMPACT_H / 2, COMPACT_W / 2, COMPACT_H / 2)]
         half = THUMB / 2
@@ -1376,40 +1408,9 @@ class GraphModel:
             )
         return pieces
 
-    def lobby_direction(self, door: str) -> tuple[int, int]:
-        """The way an entrance's marker hangs off its door. (0, 0) for one drawn on the spot, having no dot to
-        point at."""
-        if self.is_hidden_dark(self.rooms.node(door).tile):
-            return (0, 1)
-        if self.entrance_only(door):
-            return (0, 0)
-        if "Drop" in door:
-            return (0, -1)
-        facing = door_vector(door)
-        if facing is not None:
-            return facing
-        # Stairs face no way on the map: off the side of the room they are nearest
-        x, y = self.port_offset(door)
-        left, top, right, bottom = self.box(self.rooms.node(door))
-        return min((x - left, (-1, 0)), (right - x, (1, 0)), (y - top, (0, -1)), (bottom - y, (0, 1)))[1]
-
-    def marker_boxes(self, node: Node) -> list[Box]:
-        """Where the entrances on a node have their markers, stems and names, relative to the supertile centre.
-        The layout keeps other rooms off them."""
-        boxes = []
-        for lobby in self.lobby_doors:
-            if lobby.door not in DOORS or self.rooms.node(lobby.door) != node:
-                continue
-            dx, dy = self.lobby_direction(lobby.door)
-            if (dx, dy) == (0, 0):
-                continue
-            x, y = self.port_offset(lobby.door)
-            mx, my = x + dx * LOBBY_REACH, y + dy * LOBBY_REACH
-            boxes.append((min(x, mx) - MARKER_HALF, min(y, my) - MARKER_HALF, max(x, mx) + MARKER_HALF, max(y, my) + MARKER_HALF))
-            # The name is under the marker, or over one that points up
-            half, near, far = MARKER_NAME
-            boxes.append((mx - half, my + near, mx + half, my + far) if dy >= 0 else (mx - half, my - far, mx + half, my - near))
-        return boxes
+    def layout_boxes(self, node: Node) -> list[Box]:
+        """What the layout keeps other nodes off: a node's pieces, and under an entrance's node, its name."""
+        return self.pieces(node) + ([ENTRANCE_NAME] if node in ENTRANCES_BY_NODE else [])
 
     def box(self, node: Node) -> Box:
         """Bounding box of a node's pieces."""
@@ -1492,8 +1493,7 @@ class GraphModel:
         root = {n: n for n in nodes}
         off = {n: (0.0, 0.0) for n in nodes}
         members = {n: [n] for n in nodes}
-        # A room is not joined on where it would sit on another's entrance marker
-        boxes = {n: self.pieces(n) + self.marker_boxes(n) for n in nodes}
+        boxes = {n: self.layout_boxes(n) for n in nodes}
         # Parts of a supertile shown whole stay in one block at zero offset
         for tile in self._whole:
             parts = [n for n in nodes if n.tile == tile]
@@ -1600,6 +1600,10 @@ class GraphModel:
             if not self._door_visible(a) or not self._door_visible(b):
                 continue
             edges.append(Edge(a, b, EdgeKind.INTERIOR))
+        # From each entrance's node to the door the entrance comes in by
+        for node, lobby in self.entrance_nodes().items():
+            if node in known and self.rooms.node(lobby.door) in known:
+                edges.append(Edge(OUTSIDE[lobby.door], lobby.door, EdgeKind.DROP if lobby.fallen_down else EdgeKind.ENTRANCE))
         # Drops can be shuffled: only assumed when the drop_shuffle setting is off
         vanilla_drops = {} if self.settings.get("drop_shuffle") else MANUAL_DROPS
         fallen_between = set()
@@ -1814,7 +1818,7 @@ class GraphModel:
                 rects = self._body_rects[root] = []
                 for m in members:
                     ox, oy = self.blocks.offset[m]
-                    for left, top, right, bottom in self.pieces(m) + self.marker_boxes(m):
+                    for left, top, right, bottom in self.layout_boxes(m):
                         rects.append((ox + (left + right) / 2, oy + (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2))
             if any(m in self.fixed or m in self.held for m in members):
                 mobility = 0.0

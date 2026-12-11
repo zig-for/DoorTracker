@@ -223,6 +223,7 @@ class RoomItem(QGraphicsItem):
         self.colour, self.pale = QColor(look.colour), QColor(look.pale)
         self.hidden = look.hidden
         self.compact = node in model.compact
+        self.plain = look.plain
         self.title = look.title
         self.pinned = node in model.fixed
         self.keep_expanded = node in model.kept_expanded
@@ -248,7 +249,7 @@ class RoomItem(QGraphicsItem):
     def paint(self, painter, option, widget=None):
         lod = option.levelOfDetailFromTransform(painter.worldTransform())
         first = self.pieces[0]
-        if self.compact:
+        if self.compact or self.plain:
             painter.fillRect(first, self.pale)
         elif self.hidden:
             painter.fillRect(first, QColor("#000"))
@@ -590,14 +591,11 @@ class IconItem(QGraphicsItem):
         self.hit = Hit(icon=icon.door)
         self.icon = page.assets.icon(icon.picture)
         self.lobby = icon.lobby
-        self.name_below = icon.name_below
-        self.origin = QPointF(icon.door_x, icon.door_y)
         self.spot = QPointF(icon.x, icon.y)
         self.corners = icon.corners
 
     def boundingRect(self):
-        rect = QRectF(self.spot.x() - 60, self.spot.y() - 30, 120, 60)
-        return rect.united(QRectF(self.origin.x() - 2, self.origin.y() - 2, 4, 4))
+        return QRectF(self.spot.x() - 60, self.spot.y() - 30, 120, 60)
 
     def triangle(self, share: float) -> QPolygonF:
         """The icon's triangle, at a share of its size."""
@@ -613,9 +611,6 @@ class IconItem(QGraphicsItem):
         return path
 
     def paint(self, painter, option, widget=None):
-        if self.lobby and self.spot != self.origin:
-            painter.setPen(QPen(QColor("#111"), 2.5, Qt.PenStyle.DashLine))
-            painter.drawLine(self.origin, self.spot)
         box = QRectF(self.spot.x() - 9, self.spot.y() - 9, 18, 18)
         # An entrance the player has not used: a white question mark on black until they do, or click it
         assumed = bool(self.lobby) and self.page.model.assumed(self.door)
@@ -659,7 +654,7 @@ class IconItem(QGraphicsItem):
                 painter.setFont(font)
                 # Text colour chosen for contrast with the tab background
                 painter.setPen(self.page.text_colour)
-                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + (12 if self.name_below else -26), 120, 14)
+                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 14, 120, 14)
                 painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.lobby.replace("_", " "))
 
 
@@ -674,7 +669,7 @@ class LinkItem(QGraphicsPathItem):
         self.edge = line.edge
         self.hit = Hit(edge=line.edge)
         self.interior = line.edge.kind is EdgeKind.INTERIOR
-        self.dashed = line.edge.kind is EdgeKind.WARP
+        self.dashed = line.edge.kind in (EdgeKind.WARP, EdgeKind.ENTRANCE)
         self.colour = QColor(line.colour)
         self.arrow = None
         self.setZValue(Z_LINK)
@@ -997,7 +992,7 @@ class GraphPage(QWidget):
             self.scene.addItem(doors)
             self._rooms[node] = room
             self._doors[node] = doors
-            if not room.compact:
+            if not room.compact and not room.plain:
                 label = LabelItem(room)
                 label.setVisible(self.settings["labels"])
                 self.scene.addItem(label)
@@ -1290,7 +1285,7 @@ class GraphPage(QWidget):
             focus = node
         elif hit.icon is not None:
             text = hover.icon_text(model, hit.icon)
-            focus = model.rooms.node(hit.icon)
+            focus = model.marker_node(hit.icon)
         else:
             text, focus = "", None
         if tip != self._tip:

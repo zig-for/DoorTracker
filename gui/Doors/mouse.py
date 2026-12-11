@@ -44,9 +44,10 @@ def node_to_move(dungeon: DungeonMap, hit: Hit, room_under: Node | None) -> Node
     model = dungeon.model
     if hit.node is not None:
         return hit.node
-    door = hit.door or hit.icon
-    if door is not None:
-        return model.rooms.node(door)
+    if hit.icon is not None:
+        return model.marker_node(hit.icon)
+    if hit.door is not None:
+        return model.rooms.node(hit.door)
     if hit.edge is not None:
         if room_under is not None:
             return room_under  # the link is drawn over a room, so the drag moves that room

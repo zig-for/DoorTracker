@@ -81,7 +81,8 @@ class EdgeKind(Enum):
 
     LINK = "link"  # tracked: found by the player or the tracker
     INTERIOR = "interior"  # two doors inside one supertile; never shuffled
-    DROP = "drop"  # a fall from one door to another, as in vanilla
+    DROP = "drop"  # a fall from one door to another, as in vanilla, or into the dungeon from outside
+    ENTRANCE = "entrance"  # from an entrance's node to the door it comes in by
     WARP = "warp"  # a warp tile; never shuffled
     HOLE = "hole"  # a fall with no door at either end, as in vanilla
 
@@ -554,6 +555,13 @@ DOORS = MappingProxyType(
 )
 # Ends of warps and holes by name; kept apart from DOORS, which holds only real doors
 ROOM_PORTS, ROOM_LINKS = _build_room_links()
+# An entrance into a dungeon is a node of its own on the map, apart from the room of the door it comes in by. Each
+# door has the node it would have as an entrance: door -> node. The node is on a supertile of its own, one in column
+# 16 where the game has no rooms, and has one door, the way in from outside
+ENTRANCE_NODES = {door: Node(16, row) for row, door in enumerate(DOORS)}
+ENTRANCES_BY_NODE = {node: door for door, node in ENTRANCE_NODES.items()}
+OUTSIDE = {door: f"{door} (outside)" for door in DOORS}  # door -> the door of its entrance node
+OUTSIDE_DOORS = {OUTSIDE[door]: Door(node.tile, 0.5, 0.5) for door, node in ENTRANCE_NODES.items()}
 
 
 def supertile(tile: Tile) -> Supertile:
@@ -563,7 +571,7 @@ def supertile(tile: Tile) -> Supertile:
 
 def find_door(name: str) -> Door | None:
     """Record of a door or port; None if unknown."""
-    return DOORS.get(name) or ROOM_PORTS.get(name)
+    return DOORS.get(name) or ROOM_PORTS.get(name) or OUTSIDE_DOORS.get(name)
 
 
 def find_hole(tile: Tile, x: float, y: float) -> str | None:

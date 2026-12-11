@@ -64,6 +64,20 @@ def test_an_enemys_kind_is_picked_by_clicking_only_in_a_seed_with_enemies_shuffl
     assert dungeon.model.enemies == {}
 
 
+def test_dragging_an_entrances_marker_moves_the_entrances_node():
+    dungeon = a_map("Hyrule_Castle")
+    model = dungeon.model
+    entrance, room = model.marker_node("Sewer Drop"), model.rooms.node("Sewer Drop")
+    before = positions(model)
+    press = mouse.Press(dungeon, Hit(icon="Sewer Drop"), entrance)
+    assert press.drag(40.0, 25.0)
+    asyncio.run(press.release(clicked=False))
+    assert entrance != room and model.pos[entrance] == [before[entrance][0] + 40.0, before[entrance][1] + 25.0]
+    assert tuple(model.pos[room]) == before[room]
+    # It is no supertile of the map, so it is not offered to be removed
+    assert not dungeon.can_remove(entrance.tile)
+
+
 def test_a_click_on_an_annotation_clicks_its_door_and_a_right_click_removes_it():
     dungeon = a_map(picks=["Bow"])
     model = dungeon.model
