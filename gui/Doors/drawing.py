@@ -25,9 +25,9 @@ Corners = tuple[Vector, ...]
 # triangle pointing down, and one pointing up. Each covers about what the circle of that radius does
 HOLE_CORNERS: Corners = ((-1.3, -0.75), (1.3, -0.75), (0.0, 1.5))
 LANDING_CORNERS: Corners = tuple((x, -y) for x, y in HOLE_CORNERS)
-# The marker of a drop into a dungeon from outside is a landing's triangle of this radius, in world units. It is as
+# The marker of a drop into a dungeon from outside is a hole's triangle of this radius, in world units. It is as
 # wide as the square of any other entrance's marker: 20
-DROP_MARKER_RADIUS = 20 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
+DROP_MARKER_RADIUS = 20 / (HOLE_CORNERS[1][0] - HOLE_CORNERS[0][0])
 # An annotation on a hole, or on where one lands, is the door's triangle of this radius. It is as wide as the square
 # of an annotation on any other door: 18
 ANNOTATION_RADIUS = 18 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
@@ -230,7 +230,7 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
         if lobby is None:
             found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
         else:
-            corners = scaled(LANDING_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
+            corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
             found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
     return found
 

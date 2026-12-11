@@ -94,8 +94,8 @@ ENEMIES_ACROSS = 5  # the most of them in a row
 COMPACT_W = 104  # pass-through tiles collapse to a pill
 COMPACT_H = 26
 JOIN_GAP = 4  # gap between joined rooms
-ENTRANCE_BOX: Box = (-14.0, -16.0, 14.0, 14.0)  # the node of an entrance: its marker, a square or a triangle, with a margin
-ENTRANCE_NAME: Box = (-30.0, 14.0, 30.0, 28.0)  # where an entrance's name is drawn, under its node
+ENTRANCE_BOX: Box = (-14.0, -14.0, 14.0, 16.0)  # the node of an entrance: its marker, a square or a triangle, with a margin
+ENTRANCE_NAME: Box = (-30.0, 16.0, 30.0, 30.0)  # where an entrance's name is drawn, under its node
 SNAP = THUMB / 8  # grid for joined rooms along the shared wall
 
 

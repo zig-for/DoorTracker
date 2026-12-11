@@ -26,7 +26,7 @@ ICON_ROWS = (
 MOST_ENTRANCES = 4
 # The text on the picker's button for each way in. An entrance has what its picture
 # on the icon sheet says, which is how players name it: its dungeon's initials and, on a second line in a dungeon that
-# has several, a compass letter. A drop from outside has a landing's triangle on its second line and, for Skull
+# has several, a compass letter. A drop from outside has a hole's triangle on its second line and, for Skull
 # Woods, the first letter of where the drop is
 WAY_IN_TEXTS = {
     "Hyrule Castle East": "HC\nE",
@@ -55,11 +55,11 @@ WAY_IN_TEXTS = {
     "Turtle Rock Lazy Eyes": "TR\nW",
     "Ganons Tower": "GT",
     REACHABLE: "?",
-    "Sewer Drop": "HC\n▲",
-    "Skull Drop Entrance Top": "SW\n▲T",
-    "Skull Drop Entrance Right": "SW\n▲R",
-    "Skull Drop Entrance Left": "SW\n▲L",
-    "Skull Drop Entrance Back": "SW\n▲B",
+    "Sewer Drop": "HC\n▼",
+    "Skull Drop Entrance Top": "SW\n▼T",
+    "Skull Drop Entrance Right": "SW\n▼R",
+    "Skull Drop Entrance Left": "SW\n▼L",
+    "Skull Drop Entrance Back": "SW\n▼B",
 }
 
 

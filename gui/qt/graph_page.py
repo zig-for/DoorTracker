@@ -618,7 +618,7 @@ class IconItem(QGraphicsItem):
         painter.setBrush(QColor("black" if assumed else "white"))
         if self.corners:
             painter.drawPolygon(self.triangle(1))
-            box.translate(0, 1)
+            box.translate(0, -1)
         else:
             painter.drawRect(box.adjusted(-1, -1, 1, 1) if self.lobby else box)
         if assumed:
@@ -654,7 +654,7 @@ class IconItem(QGraphicsItem):
                 painter.setFont(font)
                 # Text colour chosen for contrast with the tab background
                 painter.setPen(self.page.text_colour)
-                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 14, 120, 14)
+                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 16, 120, 14)
                 painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.lobby.replace("_", " "))
 
 

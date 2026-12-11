@@ -456,7 +456,7 @@ function drawIcons(readable) {
       context.strokeStyle = "#111";
       context.lineWidth = 2;
       context.stroke();
-      if (icon.assumed) drawText("?", x, y + 1, 10, "white", "center");
+      if (icon.assumed) drawText("?", x, y - 1, 10, "white", "center");
       else fillPolygon(icon.corners, x, y, 0.65, "black");
     } else if (icon.corners.length) {
       // An annotation on a hole or on where one lands: the part of its picture that is in the door's triangle
@@ -478,7 +478,7 @@ function drawIcons(readable) {
       if (image) context.drawImage(image, x - 8, y - 8, 16, 16);
       else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
     }
-    if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + 21, 10, "white", "center", 3);
+    if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + 23, 10, "white", "center", 3);
   }
   const size = scene.countSize;
   scene.rooms.forEach((room, number) => {
