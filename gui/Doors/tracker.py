@@ -87,7 +87,7 @@ class UI(Protocol):
 
     def warn(self, title: str, text: str) -> None: ...
 
-    # The four pick_* methods open a picker dialog and return the user's choice, or None if the dialog was closed
+    # The pick_* methods open a picker dialog and return the user's choice, or None if the dialog was closed
 
     # The icon to put on a door of this map. dungeon.ways_in(door) is the picker's last row
     async def pick_icon(self, dungeon: "DungeonMap", door: str) -> str | None: ...
@@ -97,6 +97,9 @@ class UI(Protocol):
     async def pick_enemy(self) -> str | None: ...  # the kind of a kill room enemy
 
     async def pick_tile(self, dungeon: "DungeonMap") -> Tile | None: ...  # the supertile to add to this map
+
+    # What this entrance of the overworld leads to: an InteriorChoice.leads_to of choices.interior_choices
+    async def pick_interior(self, entrance: str) -> str | None: ...
 
     # Shows a context menu at the mouse position and returns the entry picked, or None if the menu was closed
     async def menu(self, *entries: str) -> str | None: ...
@@ -498,15 +501,14 @@ class OverworldMap:
 
     def __init__(self, tracker: "Tracker"):
         self.tracker = tracker
-        self.model = overworld.Overworld(tracker.settings)
+        self.model = overworld.Overworld(tracker.settings, tracker.progress)
 
     def _changed(self) -> None:
         self.tracker.ui.overworld_changed()
         self.tracker.save_later()
 
     def option_changed(self, name: str) -> None:
-        if name == "entrance_shuffle":
-            self.model.selected = None
+        if name in ("entrance_shuffle", "show_checks"):
             self.tracker.ui.overworld_changed()
 
     def save(self) -> dict[str, Any]:
@@ -522,20 +524,25 @@ class OverworldMap:
 
     # ---------------------------------------------------------- called by the UIs
 
-    def click(self, entrance: str | None) -> None:
-        """Handle a left click on an entrance's marker, or on no marker (None): see Overworld.click."""
-        if self.model.click(entrance):
-            self._changed()
+    async def click(self, spot: overworld.Spot | None) -> None:
+        """Handle a left click on a check's square, on an entrance's marker, or on neither (None). A check is marked
+        as collected, as on a dungeon's map. An entrance gets a picker for what it leads to, in a seed with entrance
+        shuffle."""
+        if isinstance(spot, overworld.Check):
+            self.tracker.set_collected(spot.name, True)
+        elif spot is not None and self.tracker.settings["entrance_shuffle"]:
+            leads_to = await self.tracker.ui.pick_interior(spot.name)
+            if leads_to is not None and self.model.record(spot.name, leads_to):
+                self._changed()
 
-    async def right_click(self, entrance: str | None) -> None:
-        """Handle a right click on an entrance's marker, or on no marker (None). A found entrance has a menu."""
-        if entrance is None or not self.model.can_forget(entrance):
-            return
-        if await self.tracker.ui.menu(FORGET_ENTRANCE) == FORGET_ENTRANCE and self.model.forget(entrance):
-            self._changed()
-
-    def cancel_selection(self) -> None:
-        self.click(None)
+    async def right_click(self, spot: overworld.Spot | None) -> None:
+        """Handle a right click on a check's square, on an entrance's marker, or on neither (None). A check is marked
+        as not collected, as on a dungeon's map. A found entrance has a menu."""
+        if isinstance(spot, overworld.Check):
+            self.tracker.set_collected(spot.name, False)
+        elif spot is not None and self.model.can_forget(spot.name):
+            if await self.tracker.ui.menu(FORGET_ENTRANCE) == FORGET_ENTRANCE and self.model.forget(spot.name):
+                self._changed()
 
     # ------------------------------------------------- called by sni_tracker.py
 
@@ -1255,6 +1262,7 @@ class Tracker:
 
         collected = {name for name, check in checks.items() if any(word(table, room) & mask for table, room, mask in check["flags"])}
         collected |= {drop.name for drops in DROPS.values() for drop in drops if word(drop.kind, drop.room) & drop.mask}
+        collected |= {check.name for check in overworld.CHECKS.values() if word(check.table, check.word) & check.mask}
         if collected != self.progress.collected:
             # The game's state replaces checks that were clicked by hand
             self._set_collected(collected)

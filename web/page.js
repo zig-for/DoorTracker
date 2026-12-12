@@ -56,6 +56,11 @@ globalThis.page = {
     const tile = await pickPicture("Add supertile", pages, 100, { first, pixels: false });
     return tile && JSON.stringify(tile);
   },
+  // groups: the picker's two grids. The second has names, so its buttons are wide and one line high
+  pickInterior(entrance, groups) {
+    const [dungeons, named] = JSON.parse(groups);
+    return pickPicture(`${entrance} leads to`, [{ groups: [dungeons, { choices: named, columnWidth: 230, rowHeight: 26 }] }], 40);
+  },
   showMenu(entries) { return showContextMenu(...menuAt, JSON.parse(entries)); },
   highlightDungeon(name) { for (const tab of $("tabs").children) tab.classList.toggle("player", tab.dataset.name === name); },
   selectDungeon(name) { showTab(name); },
@@ -562,19 +567,26 @@ function draw() {
 }
 
 // ---------------------------------------------------------------- the overworld's map
-// page.py's overworld_ methods supply what to draw and handle the clicks. Each takes the canvas's size, as the map is
-// drawn to fit it
+// page.py's overworld_ methods supply what to draw and handle the clicks. Each takes overworldView(), as the map is
+// drawn to fit the part of the canvas that no panel covers
 
-const canvasSize = () => [canvas.clientWidth, canvas.clientHeight];
+// The fields of overworld.View (gui/Doors/overworld.py) in order: the canvas's size, the size of the settings panels'
+// tabs over its top right corner, and the size of the items panel over its bottom right corner
+function overworldView() {
+  const panelTabs = [...$("panel-tabs").children], items = $("items");
+  const tabsWidth = panelTabs.reduce((width, tab) => width + tab.offsetWidth, 0);
+  return [canvas.clientWidth, canvas.clientHeight, tabsWidth, $("panel-tabs").offsetHeight, items.offsetWidth, items.offsetHeight];
+}
 
 function drawOverworld() {
-  const view = JSON.parse(ui.overworld_scene(...canvasSize()));
+  const view = JSON.parse(ui.overworld_scene(...overworldView()));
   clearCanvas(view.background);
   // Positions are in CSS pixels
   context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   context.imageSmoothingEnabled = true;
   const image = picture(contents.overworld.picture);
   if (image) context.drawImage(image, ...view.picture);
+  for (const check of view.checks) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
   for (const dot of view.dots) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
   drawPlayer(view.player, view.playerHead);
   $("hover").textContent = view.status;
@@ -582,8 +594,8 @@ function drawOverworld() {
 
 // event: the pointer's, or null when the mouse has left the canvas
 function overworldMouseMoved(event) {
-  const markerChanged = event ? ui.overworld_mouse_moved(event.offsetX, event.offsetY, ...canvasSize()) : ui.overworld_mouse_left();
-  if (markerChanged) redraw();
+  const spotChanged = event ? ui.overworld_mouse_moved(event.offsetX, event.offsetY, ...overworldView()) : ui.overworld_mouse_left();
+  if (spotChanged) redraw();
 }
 
 // The button that went down on the overworld's map and has not come up yet, as its MouseEvent.button. null if none
@@ -594,7 +606,7 @@ async function overworldButtonReleased(event) {
   overworldButtonDown = null;
   if (!clicked) return;
   menuAt = [event.clientX, event.clientY];
-  await ui.overworld_click(event.button, event.offsetX, event.offsetY, ...canvasSize());
+  await ui.overworld_click(event.button, event.offsetX, event.offsetY, ...overworldView());
 }
 
 // ---------------------------------------------------------------- mouse
@@ -786,8 +798,7 @@ addEventListener("keydown", (event) => {
     event.preventDefault();
     shortcut();
   } else if (event.key === "Escape") {
-    if (overworldShown) tracker.overworld.cancel_selection();
-    else dungeon?.cancel_link();
+    dungeon?.cancel_link();
   }
 });
 addEventListener("pagehide", () => tracker?.save_now());

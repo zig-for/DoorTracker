@@ -4,6 +4,7 @@ from collections import Counter
 
 from gui.Doors.drawing import Count, one_way
 from gui.Doors.graph_model import BossSpot, Edge, EnemySpot, GraphModel
+from gui.Doors.logic import Progress
 from gui.Doors.rooms import ENTRANCES_BY_NODE, EdgeKind, Node
 
 
@@ -37,8 +38,8 @@ def node_text(model: GraphModel, node: Node) -> str:
     return f"{', '.join(model.rooms.regions(node)[:4]) or model.rooms.title(node)}   (EG {node.x},{node.y})"
 
 
-def check_text(model: GraphModel, check: str) -> str:
-    return check + ("   (collected)" if check in model.progress.collected else "")
+def check_text(progress: Progress, check: str) -> str:
+    return check + ("   (collected)" if check in progress.collected else "")
 
 
 def boss_text(boss: BossSpot) -> str:

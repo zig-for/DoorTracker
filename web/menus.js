@@ -188,6 +188,7 @@ const inRows = (choices, across) => choices.map((choice, place) => ({ ...choice,
 // Shows a picture picker. Returns a promise of the clicked choice's value, or null if the picker is closed.
 // pages: [{title, groups}]. With more than one page, each gets a tab. first: index of the page shown first
 // groups: lists of choices, each list in its own grid. A choice is {value, title, row, column, picture or text, taken}
+// A group can also be {choices, columnWidth, rowHeight}, for a grid whose buttons are that size instead of `size`
 // size: side of a choice's button, in CSS pixels. pixels: false to scale the pictures smoothly instead of as pixel art
 // cancelInLastRow: put Cancel at the right end of the last row of choices instead of below it, for a picker whose last
 // row is never full
@@ -202,9 +203,15 @@ function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLas
     else button.textContent = text;
     return button;
   };
+  const buildGroup = (group) => {
+    const { choices = group, columnWidth = size, rowHeight = size } = group;
+    const grid = element("div", { className: "group" }, ...choices.map(buildChoice));
+    Object.assign(grid.style, { gridAutoColumns: `${columnWidth}px`, gridAutoRows: `${rowHeight}px` });
+    return grid;
+  };
   const showPage = (number) => {
-    dialog.querySelector(".choices").replaceChildren(
-      ...pages[number].groups.filter((group) => group.length).map((group) => element("div", { className: "group" }, ...group.map(buildChoice))));
+    // A group with no choices is left out
+    dialog.querySelector(".choices").replaceChildren(...pages[number].groups.map(buildGroup).filter((grid) => grid.childElementCount));
     [...tabs.children].forEach((tab, place) => tab.classList.toggle("on", place === number));
   };
   dialog.querySelector("h3").textContent = title;

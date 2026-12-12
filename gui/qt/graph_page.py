@@ -109,13 +109,17 @@ def draw_pixel_art(painter: QPainter, target: QRectF, picture: QPixmap) -> None:
     painter.drawPixmap(target, _enlarged[key], QRectF(_enlarged[key].rect()))
 
 
+def draw_square(painter: QPainter, x: float, y: float, side: float, fill: str, edge: str, outline: float) -> None:
+    """Draw a filled square centred on (x, y). edge: the colour of its outline. outline: the outline's width."""
+    painter.setPen(QPen(QColor(edge), outline))
+    painter.setBrush(QColor(fill))
+    painter.drawRect(QRectF(x - side / 2, y - side / 2, side, side))
+
+
 def draw_plate(painter: QPainter, x: float, y: float, side: float, colours: tuple[str, str], picture: QPixmap | None) -> None:
     """Draw a square plate centred on (x, y) with a picture on it. The picture keeps its aspect ratio and is scaled so
     that its longer side is side - 2 * PLATE_EDGE. colours: (fill, edge)."""
-    fill, edge = colours
-    painter.setPen(QPen(QColor(edge), 1))
-    painter.setBrush(QColor(fill))
-    painter.drawRect(QRectF(x - side / 2, y - side / 2, side, side))
+    draw_square(painter, x, y, side, *colours, 1)
     if picture is not None:
         scale = (side - 2 * PLATE_EDGE) / max(picture.width(), picture.height())
         wide, tall = picture.width() * scale, picture.height() * scale
@@ -489,12 +493,9 @@ class DoorsItem(QGraphicsItem):
         page = self.page
         # Checks are squares, under the door dots: green to find, red when the player's items do not get it,
         # hollow when the map does not lead to it yet, grey once collected
-        half = CHECK_SIZE / 2
         for check in self.checks:
             style = drawing.check_style(page.model, check.name)
-            painter.setPen(QPen(QColor(style.outline), 1.5))
-            painter.setBrush(QColor(style.fill))
-            painter.drawRect(QRectF(check.x - half, check.y - half, CHECK_SIZE, CHECK_SIZE))
+            draw_square(painter, check.x, check.y, CHECK_SIZE, style.fill, style.outline, 1.5)
             # A key in a pot has a pot in its square, and one an enemy drops a key: fainter once collected. The
             # square's colour shows through around them
             shown = page.assets.pixmap_of(drawing.check_picture(check.kind))
@@ -1275,7 +1276,7 @@ class GraphPage(QWidget):
         elif hit.node is not None:
             node = hit.node
             if hit.check is not None:
-                text = hover.check_text(model, hit.check)
+                text = hover.check_text(model.progress, hit.check)
             elif hit.boss is not None:
                 (boss,) = [boss for boss in model.boss_spots(node) if boss.tile == hit.boss]
                 text = hover.boss_text(boss)

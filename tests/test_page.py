@@ -23,8 +23,8 @@ class JsException(Exception):
 
 
 class JsPage:
-    """A fake of the functions page.js exposes to page.py. Records each call in calls. Each showMenu call returns the
-    next value of picks, which the test sets."""
+    """A fake of the functions page.js exposes to page.py. Records each call in calls. Each showMenu or pickInterior
+    call returns the next value of picks, which the test sets."""
 
     def __init__(self):
         self.calls = []  # (name, arguments)
@@ -41,6 +41,10 @@ class JsPage:
 
     async def showMenu(self, entries):
         self.calls.append(("showMenu", json.loads(entries)))
+        return self.picks.pop(0)
+
+    async def pickInterior(self, entrance, groups):
+        self.calls.append(("pickInterior", (entrance, json.loads(groups))))
         return self.picks.pop(0)
 
 
@@ -148,7 +152,7 @@ def test_the_view_is_moved_to_follow_the_player(page, browser):
 
 
 def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marker_under_the_mouse(page, browser):
-    canvas = (800.0, 600.0)
+    canvas = (800.0, 600.0, 0.0, 0.0, 0.0, 0.0)  # with no panel over it
     page.tracker.set_option("entrance_shuffle", True)
     page.tracker.show(overworld.TAB)
     view = json.loads(page.overworld_scene(*canvas))
@@ -156,10 +160,14 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     # The whole picture, in the middle
     assert (left, wide) == (0, 800) and tall == 400 and top == 100
     assert len(view["dots"]) == len(overworld.ENTRANCES) and all(top <= dot["y"] <= top + tall for dot in view["dots"])
+    assert len(view["checks"]) == len(overworld.CHECKS)
 
-    def view_point_of(entrance):
-        place = overworld.ENTRANCES[entrance]
-        return overworld.fit(*canvas).view_point(*overworld.picture_point(place.in_dark_world, place.x, place.y))
+    def view_point_of(name):
+        return overworld.spot_view_point(overworld.ENTRANCES.get(name) or overworld.CHECKS[name], overworld.fit(overworld.View(*canvas)))
+
+    # A click on a check's square collects it, and the page is told to draw again
+    asyncio.run(page.overworld_click(0, *view_point_of("Maze Race"), *canvas))
+    assert page.tracker.progress.collected == {"Maze Race"} and browser.page.calls[-1][0] == "mapChanged"
 
     # The marker under the mouse is drawn larger, and named in the status line
     assert page.overworld_mouse_moved(*view_point_of("Kakariko Shop"), *canvas)
@@ -169,9 +177,14 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     assert max(dot["radius"] for dot in hovered["dots"]) > max(dot["radius"] for dot in view["dots"])
     assert page.overworld_mouse_left() and json.loads(page.overworld_scene(*canvas))["status"] == ""
 
+    # A click on an entrance opens the picker for what it leads to, and records the pick
+    browser.page.picks = ["Blinds Hideout"]
     asyncio.run(page.overworld_click(0, *view_point_of("Kakariko Shop"), *canvas))
-    asyncio.run(page.overworld_click(0, *view_point_of("Blinds Hideout"), *canvas))
-    assert page.tracker.overworld.model.found == {"Kakariko Shop": overworld.ENTRANCES["Blinds Hideout"].own_interior}
+    (entrance, (dungeons, named)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][0]
+    assert entrance == "Kakariko Shop"
+    assert {"value": "Hyrule Castle Entrance (East)", "title": "Hyrule Castle Entrance (East)", "row": 0, "column": 0, "text": "HC\nE"} in dungeons
+    assert "Blinds Hideout" in [choice["value"] for choice in named]
+    assert page.tracker.overworld.model.found == {"Kakariko Shop": "Blinds Hideout"}
     assert "overworldChanged" in browser.page.names()
     # A right click on an entrance that has been found opens its menu and performs the pick
     browser.page.picks = [FORGET_ENTRANCE]

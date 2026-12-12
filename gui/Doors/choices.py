@@ -1,4 +1,5 @@
-"""The contents and layout of the door icon picker and the supertile picker. Both UIs build their dialogs from this."""
+"""The contents and layout of the door icon picker, the supertile picker and the picker for what an overworld entrance
+leads to. Both UIs build their dialogs from this."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -7,7 +8,10 @@ from functools import cache
 from data.doors_sprite_data import CHICKEN, REACHABLE, dungeon_lobbies
 from data.vanilla_data import vanilla_layout_optimized
 from data.worlds_data import World
+from gui.Doors import overworld
+from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import SUPERTILES, Tile
+from gui.Doors.seed_map import DROP_LANDINGS
 
 Place = tuple[int, int]  # (row, column)
 
@@ -72,6 +76,60 @@ def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> di
     """
     entrances = list(dungeon_lobbies[world]) if lobbies else list(drops)
     return {**{name: column for column, name in enumerate(entrances)}, REACHABLE: MOST_ENTRANCES}
+
+
+@dataclass(frozen=True)
+class InteriorChoice:
+    """A button of the picker for what an overworld entrance leads to."""
+
+    leads_to: str  # what overworld.Overworld.record is given: an interior's name, or one of overworld.KINDS
+    text: str  # the button's text
+    row: int  # the button's place in its grid
+    column: int
+
+
+@dataclass(frozen=True)
+class InteriorChoices:
+    """The picker for what an overworld entrance leads to. It has two grids."""
+
+    # The ways into the dungeons, each by its WAY_IN_TEXTS text
+    dungeons: list[InteriorChoice]
+    # overworld.KINDS in the first row, and under them the caves and houses, each by its name
+    named: list[InteriorChoice]
+
+
+DUNGEON_CHOICES_ACROSS, NAMED_CHOICES_ACROSS = 10, 4
+
+
+def _in_rows(texts: dict[str, str], across: int, first_row: int = 0) -> list[InteriorChoice]:
+    """A choice for each of texts (leads_to -> text), in that order, row by row from first_row."""
+    return [InteriorChoice(leads_to, text, first_row + place // across, place % across) for place, (leads_to, text) in enumerate(texts.items())]
+
+
+@cache
+def interior_choices(is_hole: bool) -> InteriorChoices:
+    """What an entrance can be recorded as leading to. The randomizer connects a hole to one of the interiors the
+    player falls into, and a door to one of the others.
+
+    is_hole: True for the choices of a hole, False for those of a door."""
+    _doors, portals = doors_and_portals()
+    # The interior behind each of WAY_IN_TEXTS's ways in: an entrance of a dungeon, or a drop into one
+    dungeon_interiors = {portal.name: portal.ent_offset for portal in portals}
+    dungeon_interiors |= {drop: entrance_number for drop, (entrance_number, _landing) in DROP_LANDINGS.items()}
+    dungeon_texts = {
+        overworld.INTERIOR_NAMES[dungeon_interiors[way_in]]: text
+        for way_in, text in WAY_IN_TEXTS.items()
+        if way_in in dungeon_interiors and (dungeon_interiors[way_in] in overworld.HOLE_INTERIORS) == is_hole
+    }
+    other_names = sorted(
+        name
+        for interior, name in overworld.INTERIOR_NAMES.items()
+        if name not in dungeon_texts and (interior in overworld.HOLE_INTERIORS) == is_hole
+    )
+    # No hole leads to an interior that the user cannot tell from another
+    kinds = [] if is_hole else _in_rows({kind: kind for kind in overworld.KINDS}, NAMED_CHOICES_ACROSS)
+    names = _in_rows({name: name for name in other_names}, NAMED_CHOICES_ACROSS, first_row=1 if kinds else 0)
+    return InteriorChoices(_in_rows(dungeon_texts, DUNGEON_CHOICES_ACROSS), [*kinds, *names])
 
 
 @dataclass(frozen=True)

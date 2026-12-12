@@ -103,7 +103,8 @@ dialog a { color: #8ab8ff; }
 #picker { max-width: 90vw; }
 .picker-tabs { margin-bottom: 8px; }
 .choices { max-height: 70vh; overflow: auto; margin-bottom: 10px; }
-.group { display: grid; grid-auto-columns: var(--choice-size); grid-auto-rows: var(--choice-size); gap: 3px; }
+/* menus.js sets the size of each group's columns and rows */
+.group { display: grid; gap: 3px; }
 .group + .group { margin-top: 12px; }
 /* pre-line: a choice's text can be two lines */
 .choices button { min-width: 0; padding: 2px; background: var(--panel); border: 1px solid transparent; white-space: pre-line; line-height: 1.15; }

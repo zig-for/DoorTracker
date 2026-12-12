@@ -67,6 +67,9 @@ class FakeUI:
     async def pick_tile(self, dungeon):
         return self._pick("tile")
 
+    async def pick_interior(self, entrance):
+        return self._pick("interior")
+
     async def menu(self, *entries):
         picked = self._pick(entries)
         assert picked is None or picked in entries

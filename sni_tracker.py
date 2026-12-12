@@ -14,7 +14,7 @@ import sni.sni_pb2_grpc as sni
 from data.doors_data import dark_tiles, door_coordinates, doors_data
 from gui.Doors import link_sprite, seed_map
 from gui.Doors.logic import DUNGEON_NUMBERS, ITEMS_AT, ITEMS_LENGTH
-from gui.Doors.overworld import FIRST_DARK_WORLD_AREA
+from gui.Doors.overworld import CHECK_TABLES, FIRST_DARK_WORLD_AREA
 from gui.Doors.rooms import tile_of
 
 # After gui.Doors.logic, which makes the randomizer importable
@@ -52,6 +52,7 @@ check_addresses = {
     "pot": (POT_ITEMS_SRAM_START, ITEM_SRAM_SIZE),  # the randomizer's table of pots emptied
     "enemy": (SPRITE_ITEMS_SRAM_START, ITEM_SRAM_SIZE),  # and of enemy drops taken
     "prize": (SAVEDATA_START + 0x472, 0x2),
+    **{table: (SAVEDATA_START + offset, length) for table, (offset, length) in CHECK_TABLES.items()},  # the overworld's checks
     "items": (SAVEDATA_START + ITEMS_AT, ITEMS_LENGTH),
     "dungeon": mem_addresses["dungeon"],  # which dungeon's keys the game is counting apart
 }

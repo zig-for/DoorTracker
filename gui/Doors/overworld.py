@@ -1,4 +1,5 @@
-"""The overworld map: the entrances on the overworld, and which interior each one leads to in the seed being played.
+"""The overworld map: the entrances on the overworld, which interior each one leads to in the seed being played, and
+the checks that are on the overworld itself.
 
 An entrance is a door or a hole on the overworld, named as in the randomizer. An interior is what an entrance leads
 to: a cave, a house or a dungeon entrance. The game identifies each interior by a number, its entrance id. In the
@@ -15,12 +16,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import gui.Doors.randomizer  # noqa: F401  makes the randomizer importable
-from data.new_location_data import darkworld_coordinates, lightworld_coordinates
-from gui.Doors import drawing
+from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
+from gui.Doors import drawing, hover, style
 from gui.Doors.drawing import DoorLook
-from gui.Doors.graph_model import DoorState
+from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState
+from gui.Doors.logic import Progress
+from gui.Doors.randomizer import cave_regions
 
+from ALttPDoorRandomizer.MultiClient import location_table_misc, location_table_npc, location_table_ow, location_table_uw  # noqa: E402
 from ALttPDoorRandomizer.source.overworld import EntranceShuffle2  # noqa: E402
 from ALttPDoorRandomizer.source.overworld.EntranceData import door_addresses  # noqa: E402
 
@@ -34,8 +37,24 @@ FIRST_DARK_WORLD_AREA = 0x40  # overworld area numbers from this one up are in t
 # The player entered an entrance if they were within this many game pixels of its position when they went inside.
 # A door's position is at most 40 pixels from its door tile, and the two closest doors are 48 pixels apart
 ENTRANCE_REACH = 64
-# A click within this many view pixels of an entrance's marker is a click on that marker
+# A click within this many view pixels of the centre of an entrance's marker or of a check's square is a click on it
 CLICK_REACH = 8
+# A check's square on the overworld map, in view pixels: its side, how much longer the side is while the mouse is over
+# it, and the width of its outline
+CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
+# The checks of a cave or house are drawn in a row above its entrance, in view pixels: the distance between the
+# centres of two squares next to each other, and how far the row's centre line is above the entrance's position
+CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
+
+# The parts of the game's save data that hold the flags of the checks on the overworld itself. Table -> (offset in
+# the save data, length in bytes). sni_tracker.py reads them along with the dungeon checks' tables. One of those, the
+# "room" table, also has the flags of the checks in caves and houses
+CHECK_TABLES = {
+    "overworld": (0x280, 0x82),  # one byte per overworld area. Bit 0x40 is set once the area's item is collected
+    "npc": (0x410, 0x2),  # one word, with a bit per item given by a character or a tablet
+    "misc": (0x3C6, 0x4),
+}
+OVERWORLD_ITEM_COLLECTED = 0x40
 
 # Interiors that several entrances lead to in the original game. Key: one of those entrances. Value: the interior's
 # display name
@@ -58,16 +77,19 @@ class Entrance:
     own_interior: int  # the interior it leads to in the original game
 
 
+# Entrance name -> what the randomizer connects it to in an unshuffled seed: the name of a region, or of the exit that
+# leads back out through the entrance
+UNSHUFFLED_TARGETS = {**EntranceShuffle2.entrance_map, **EntranceShuffle2.single_entrance_map, **EntranceShuffle2.drop_map}
+
+
 def _entrances() -> dict[str, Entrance]:
-    # Entrance name -> the exit or region the randomizer connects it to in an unshuffled seed
-    unshuffled_targets = {**EntranceShuffle2.entrance_map, **EntranceShuffle2.single_entrance_map, **EntranceShuffle2.drop_map}
     entrances = {}
     for name, (_address, exit_data, *_unused) in door_addresses.items():
-        if name not in unshuffled_targets:
+        if name not in UNSHUFFLED_TARGETS:
             # "Inverted Pyramid Entrance" and "Inverted Pyramid Hole": the randomizer's entries for the pyramid's
             # entrances in an inverted seed. They have no unshuffled connection, and the tracker does not show them
             continue
-        entrance_ids = EntranceShuffle2.exit_ids[unshuffled_targets[name]]
+        entrance_ids = EntranceShuffle2.exit_ids[UNSHUFFLED_TARGETS[name]]
         # exit_ids has (entrance id, exit id) for an interior with a door back out, and a bare entrance id otherwise
         own_interior = entrance_ids[0] if isinstance(entrance_ids, tuple) else entrance_ids
         assert own_interior is not None, name
@@ -101,11 +123,116 @@ def _interior_names() -> dict[int, str]:
 ENTRANCES = _entrances()
 # Interior -> its display name: the entrance that leads to it in the original game, or its SHARED_INTERIOR_NAMES name
 INTERIOR_NAMES = _interior_names()
-# Interiors that only one entrance leads to, in any seed
-SINGLE_INTERIORS = {interior for interior, name in INTERIOR_NAMES.items() if name in ENTRANCES}
+# The names of the interiors that only one entrance leads to, in any seed
+SINGLE_INTERIORS = {name for name in INTERIOR_NAMES.values() if name in ENTRANCES}
+# What the user can record an entrance as leading to without saying which interior it is
+KINDS = ("Fairy", "Shop", "Nothing", "Dark cave")
+# Every value an entrance can be recorded as leading to
+LEADS_TO_NAMES = frozenset(INTERIOR_NAMES.values()) | frozenset(KINDS)
+assert len(LEADS_TO_NAMES) == len(INTERIOR_NAMES) + len(KINDS), "an interior and a kind have the same name"
 # Interiors the player falls into. The randomizer connects every hole to one of these and no door to any of them, so
 # the interior the player entered tells whether they used a hole or a door
 HOLE_INTERIORS = {entrance.own_interior for entrance in ENTRANCES.values() if entrance.is_hole}
+
+
+@dataclass(frozen=True)
+class Check:
+    """An item location that is not in a dungeon: on the overworld itself, or in a cave or a house."""
+
+    name: str  # the randomizer's name for the location
+    in_dark_world: bool
+    # The check's own position if it is on the overworld itself. If it is in a cave or a house, the position of the
+    # entrance that leads to it in the original game
+    x: float
+    y: float
+    # The check is collected when mask is set in a 16-bit word of the table: the same form as a dungeon check's flag
+    # (gui/Doors/checks.py)
+    table: str  # one of CHECK_TABLES, or "room"
+    word: int  # the word's number, counted from the table's start
+    mask: int
+    # A check in a cave or a house is drawn in a row of squares above its entrance (check_view_point). row_length is
+    # the number of squares in that row, and place_in_row is the check's place in it, counted from 0 at the left.
+    # row_length is 0 for a check on the overworld itself, which is drawn at its own position
+    place_in_row: int = 0
+    row_length: int = 0
+
+
+def _byte_flag(table: str, byte: int, mask: int) -> tuple[str, int, int]:
+    """(table, word, mask) of a Check, for a mask in one byte of a table. The tables are read as little-endian
+    words, so the mask of an odd byte is moved to the word's high byte."""
+    return table, byte // 2, mask << (8 * (byte % 2))
+
+
+def _check_flags() -> dict[str, tuple[str, int, int]]:
+    """Location name -> (table, word, mask) of its Check, from the tables of the randomizer's client. The names
+    include the dungeons' chests, which gui/Doors/checks.py shows."""
+    # location_table_misc gives each flag's byte as an offset in the save data
+    misc_start, _length = CHECK_TABLES["misc"]
+    flags = {name: ("room", room, mask) for name, (room, mask) in location_table_uw.items()}
+    flags |= {name: ("npc", 0, mask) for name, mask in location_table_npc.items()}
+    flags |= {name: _byte_flag("overworld", area, OVERWORLD_ITEM_COLLECTED) for name, area in location_table_ow.items()}
+    flags |= {name: _byte_flag("misc", offset - misc_start, mask) for name, (offset, mask) in location_table_misc.items()}
+    return flags
+
+
+def _locations_by_entrance() -> dict[str, list[str]]:
+    """Entrance -> the locations in the cave or house it leads to in the original game, by the randomizer's names.
+
+    A cave is made of several regions. A location that more than one entrance leads to is listed for the entrance
+    that needs the fewest regions crossed to get to it, and for the first of those in ENTRANCES if several need
+    the same number. The dungeons' entrances are not listed."""
+    regions = {region.name: region for region in cave_regions()}
+    region_of_exit = {way_out.name: region.name for region in regions.values() for way_out in region.exits}
+    # The exits that lead from one region of a cave to another: exit -> the region it leads to
+    connections_inside = dict(EntranceShuffle2.mandatory_connections)
+    closest: dict[str, tuple[int, str]] = {}  # location -> (regions crossed, entrance)
+    for entrance in ENTRANCES:
+        target = UNSHUFFLED_TARGETS[entrance]
+        first_region = target if target in regions else region_of_exit.get(target)
+        crossed = 0
+        reached, at_this_distance = {first_region}, [first_region]
+        while at_this_distance:
+            next_regions = []
+            for name in at_this_distance:
+                # None, or a name that is not a cave region's: the entrance leads into a dungeon
+                if name not in regions:
+                    continue
+                for location in regions[name].locations:
+                    if location.name not in closest or crossed < closest[location.name][0]:
+                        closest[location.name] = (crossed, entrance)
+                for way_out in regions[name].exits:
+                    leads_to = connections_inside.get(way_out.name)
+                    if leads_to is not None and leads_to not in reached:
+                        reached.add(leads_to)
+                        next_regions.append(leads_to)
+            at_this_distance, crossed = next_regions, crossed + 1
+    by_entrance: dict[str, list[str]] = {}
+    for location, (_crossed, entrance) in closest.items():
+        by_entrance.setdefault(entrance, []).append(location)
+    return by_entrance
+
+
+def _checks() -> dict[str, Check]:
+    flags = _check_flags()
+    checks = {}
+    for in_dark_world, spots in ((False, lightworld_items), (True, darkworld_items)):
+        for name, spot in spots.items():
+            x, y = spot["x"] * GAME_PIXELS_PER_PICTURE_PIXEL, spot["y"] * GAME_PIXELS_PER_PICTURE_PIXEL
+            checks[name] = Check(name, in_dark_world, x, y, *flags[name])
+    for entrance, locations in _locations_by_entrance().items():
+        # Only the locations the game flags as collected: not a shop's items, and not a pot or an event. A location
+        # the tracker's own data places on the overworld is already in checks
+        in_row = [name for name in locations if name in flags and name not in checks]
+        place = ENTRANCES[entrance]
+        for place_in_row, name in enumerate(in_row):
+            checks[name] = Check(name, place.in_dark_world, place.x, place.y, *flags[name], place_in_row, len(in_row))
+    return checks
+
+
+CHECKS = _checks()
+
+# What the mouse can be over on the map
+Spot = Entrance | Check
 
 
 def nearest_entrance(in_dark_world: bool, x: float, y: float, reach: float, is_hole: bool | None = None) -> str | None:
@@ -134,95 +261,74 @@ class PlayerOutside:
 class Overworld:
     """Which interior each entrance leads to in the seed being played, where that is known."""
 
-    def __init__(self, settings: Mapping[str, Any]):
-        self.settings = settings  # the tracker's settings. Only "entrance_shuffle" is read
-        # Entrance -> the interior it leads to. Only used in a seed with entrance shuffle
-        self.found: dict[str, int] = {}
-        self.selected: str | None = None  # the entrance the user is setting the interior of: see click
+    def __init__(self, settings: Mapping[str, Any], progress: Progress):
+        self.settings = settings  # the tracker's settings. "entrance_shuffle" and "show_checks" are read
+        self.progress = progress  # the tracker's. Its collected checks include the overworld's, by Check.name
+        # Entrance -> what it leads to: the name of an interior, or one of KINDS. Only used in a seed with entrance
+        # shuffle
+        self.found: dict[str, str] = {}
         self.player: PlayerOutside | None = None  # None while the player is inside, or is not tracked
 
-    def interior_behind(self, entrance: str) -> int | None:
-        """The interior an entrance leads to. None if entrance shuffle is on and the entrance has not been found."""
+    def leads_to(self, entrance: str) -> str | None:
+        """What an entrance leads to: the name of an interior, or one of KINDS. None if entrance shuffle is on and
+        the entrance has not been found."""
         if not self.settings["entrance_shuffle"]:
-            return ENTRANCES[entrance].own_interior
+            return INTERIOR_NAMES[ENTRANCES[entrance].own_interior]
         return self.found.get(entrance)
 
-    def set_interior(self, entrance: str, interior: int) -> bool:
-        """Record the interior an entrance leads to. Does nothing with entrance shuffle off. If only one entrance
-        can lead to the interior, any other entrance recorded as leading to it is cleared. Returns True if anything
-        changed."""
-        if not self.settings["entrance_shuffle"] or self.found.get(entrance) == interior:
+    def record(self, entrance: str, leads_to: str) -> bool:
+        """Record what an entrance leads to: the name of an interior, or one of KINDS. Does nothing with entrance
+        shuffle off. If only one entrance can lead to the interior, any other entrance recorded as leading to it is
+        cleared. Returns True if anything changed."""
+        if leads_to not in LEADS_TO_NAMES:
+            raise ValueError(f"{entrance!r} leads to {leads_to!r}")
+        if not self.settings["entrance_shuffle"] or self.found.get(entrance) == leads_to:
             return False
-        if interior in SINGLE_INTERIORS:
-            self.found = {other: behind for other, behind in self.found.items() if behind != interior}
-        self.found[entrance] = interior
+        if leads_to in SINGLE_INTERIORS:
+            self.found = {other: behind for other, behind in self.found.items() if behind != leads_to}
+        self.found[entrance] = leads_to
         return True
 
     def can_forget(self, entrance: str) -> bool:
         return self.settings["entrance_shuffle"] and entrance in self.found
 
     def forget(self, entrance: str) -> bool:
-        """Clear the interior recorded for an entrance. Returns True if anything changed."""
+        """Clear what is recorded for an entrance. Returns True if anything changed."""
         if not self.can_forget(entrance):
             return False
         del self.found[entrance]
         return True
 
-    def click(self, entrance: str | None) -> bool:
-        """Handle a left click on an entrance's marker, or on no marker (None). Does nothing with entrance shuffle
-        off. The first click selects an entrance. The second click sets the selected entrance to lead to the
-        clicked entrance's own interior. A click on no marker clears the selection. Returns True if anything changed."""
-        if not self.settings["entrance_shuffle"]:
-            return False
-        if self.selected is None or entrance is None:
-            changed = self.selected != entrance
-            self.selected = entrance
-            return changed
-        self.set_interior(self.selected, ENTRANCES[entrance].own_interior)
-        self.selected = None
-        return True
-
     def entered(self, came_from: PlayerOutside, interior: int) -> bool:
-        """Record that the player went inside at came_from and is now in this interior. The entrance they used is
-        the closest hole if the interior is one the player falls into, and the closest door otherwise. Returns True
-        if anything changed."""
+        """Record that the player went inside at came_from and is now in the interior with this number. The entrance
+        they used is the closest hole if the interior is one the player falls into, and the closest door otherwise.
+        Returns True if anything changed."""
         if interior not in INTERIOR_NAMES:
             return False
         entrance = nearest_entrance(came_from.in_dark_world, came_from.x, came_from.y, ENTRANCE_REACH, interior in HOLE_INTERIORS)
-        return entrance is not None and self.set_interior(entrance, interior)
+        return entrance is not None and self.record(entrance, INTERIOR_NAMES[interior])
 
     def reset(self) -> None:
         self.found = {}
-        self.selected = self.player = None
+        self.player = None
 
     def save(self) -> dict[str, Any]:
-        """The overworld map's entry in a tracker file: each found entrance, with the name of its interior."""
-        return {"found": {entrance: INTERIOR_NAMES[interior] for entrance, interior in sorted(self.found.items())}}
+        """The overworld map's entry in a tracker file: each found entrance, with what it leads to."""
+        return {"found": dict(sorted(self.found.items()))}
 
     def load(self, data: Any) -> None:
         """Load what save() returned. Raises ValueError for anything else, and then changes nothing."""
-        found_names = data.get("found", {}) if isinstance(data, dict) else None
-        if not isinstance(found_names, dict):
+        found = data.get("found", {}) if isinstance(data, dict) else None
+        if not isinstance(found, dict):
             raise ValueError(f"{TAB}: {data!r}")
-        interiors = {name: interior for interior, name in INTERIOR_NAMES.items()}
-        for entrance, interior_name in found_names.items():
-            if entrance not in ENTRANCES or interior_name not in interiors:
-                raise ValueError(f"{TAB}: {entrance!r} leads to {interior_name!r}")
+        for entrance, leads_to in found.items():
+            if entrance not in ENTRANCES or leads_to not in LEADS_TO_NAMES:
+                raise ValueError(f"{TAB}: {entrance!r} leads to {leads_to!r}")
         self.reset()
-        self.found = {entrance: interiors[interior_name] for entrance, interior_name in found_names.items()}
+        self.found = dict(found)
 
 
 # ------------------------------------------------------------------ drawing
-
-
-@dataclass(frozen=True)
-class Marker:
-    """An entrance's dot on the overworld picture."""
-
-    entrance: str
-    x: float  # in picture pixels
-    y: float
-    look: DoorLook  # its radius and outline are in view pixels, at any picture scale
 
 
 def picture_point(in_dark_world: bool, x: float, y: float) -> tuple[float, float]:
@@ -231,42 +337,22 @@ def picture_point(in_dark_world: bool, x: float, y: float) -> tuple[float, float
     return left + x / GAME_PIXELS_PER_PICTURE_PIXEL, y / GAME_PIXELS_PER_PICTURE_PIXEL
 
 
-def markers(overworld: Overworld, entrance_under_mouse: str | None) -> list[Marker]:
-    """One marker per entrance. An entrance whose interior is unknown is drawn like an unlinked door, and one whose
-    interior is known like a linked door."""
-    drawn = []
-    for entrance in ENTRANCES.values():
-        state = DoorState.OPEN if overworld.interior_behind(entrance.name) is None else DoorState.LINKED
-        look = drawing.dot_look(state, entrance.name == overworld.selected)
-        if entrance.name == entrance_under_mouse:
-            look = drawing.under_mouse(look)
-        drawn.append(Marker(entrance.name, *picture_point(entrance.in_dark_world, entrance.x, entrance.y), look))
-    return drawn
+@dataclass(frozen=True)
+class View:
+    """The area the map is drawn in, and the two panels that the UI draws over the area's right corners. All sizes
+    are in view pixels. A panel that is not there has a size of 0."""
 
-
-def status_text(overworld: Overworld, entrance_under_mouse: str | None) -> str:
-    """The status line's text while the overworld's tab is shown."""
-    text = ""
-    if entrance_under_mouse is not None:
-        text = entrance_under_mouse
-        interior = overworld.interior_behind(entrance_under_mouse)
-        # With entrance shuffle off the interior is the entrance's own, which the entrance's name already says
-        if overworld.settings["entrance_shuffle"] and interior is not None:
-            text += f": leads to {INTERIOR_NAMES[interior]}"
-    if overworld.selected is not None:
-        text = f"Linking {overworld.selected} — click the original entrance of its interior (Esc to cancel)   {text}"
-    return text
-
-
-def player_on_picture(overworld: Overworld) -> tuple[float, float] | None:
-    """The player's position in picture pixels. None if the player is not on the overworld."""
-    player = overworld.player
-    return None if player is None else picture_point(player.in_dark_world, player.x, player.y)
+    width: float
+    height: float
+    top_panel_width: float = 0  # the panel over the top right corner: the tabs of the settings panels
+    top_panel_height: float = 0
+    bottom_panel_width: float = 0  # the panel over the bottom right corner: the items panel
+    bottom_panel_height: float = 0
 
 
 @dataclass(frozen=True)
 class Fit:
-    """Where the picture is drawn in a view: scaled to fit, and centred."""
+    """Where the picture is drawn in a view."""
 
     scale: float  # view pixels per picture pixel
     left: float  # the picture's top left corner, in view pixels
@@ -277,18 +363,126 @@ class Fit:
         return self.left + x * self.scale, self.top + y * self.scale
 
 
-def fit(view_width: float, view_height: float) -> Fit:
-    scale = min(view_width / PICTURE_WIDTH, view_height / PICTURE_HEIGHT)
-    return Fit(scale, (view_width - PICTURE_WIDTH * scale) / 2, (view_height - PICTURE_HEIGHT * scale) / 2)
+def fit(view: View) -> Fit:
+    """Fit the picture in the part of the view that neither panel covers, so that nothing on the map is under a
+    panel. Two rectangles are clear of both panels: the one to the left of them, and the one between them. The
+    picture is centred in whichever of the two it is drawn larger in."""
+    left_of_panels = (0.0, 0.0, view.width - max(view.top_panel_width, view.bottom_panel_width), view.height)
+    between_panels = (0.0, view.top_panel_height, view.width, view.height - view.top_panel_height - view.bottom_panel_height)
+
+    def scale_in(area: tuple[float, float, float, float]) -> float:
+        _left, _top, width, height = area
+        return max(0.0, min(width / PICTURE_WIDTH, height / PICTURE_HEIGHT))
+
+    left, top, width, height = max(left_of_panels, between_panels, key=scale_in)
+    scale = scale_in((left, top, width, height))
+    return Fit(scale, left + (width - PICTURE_WIDTH * scale) / 2, top + (height - PICTURE_HEIGHT * scale) / 2)
 
 
-def entrance_at(view_x: float, view_y: float, view_width: float, view_height: float) -> str | None:
-    """The entrance whose marker is at a point of a view of this size, or None."""
-    fitted = fit(view_width, view_height)
-    if fitted.scale <= 0:
-        return None
-    x, y = (view_x - fitted.left) / fitted.scale, (view_y - fitted.top) / fitted.scale
-    in_dark_world = x >= PICTURE_WORLD_SIDE
-    world_x = (x - PICTURE_WORLD_SIDE if in_dark_world else x) * GAME_PIXELS_PER_PICTURE_PIXEL
-    reach = CLICK_REACH / fitted.scale * GAME_PIXELS_PER_PICTURE_PIXEL
-    return nearest_entrance(in_dark_world, world_x, y * GAME_PIXELS_PER_PICTURE_PIXEL, reach)
+def spot_view_point(spot: Spot, fitted: Fit) -> tuple[float, float]:
+    """Where the centre of an entrance's marker or of a check's square is drawn, in view pixels.
+
+    An entrance, and a check on the overworld itself, is drawn at its position. A check in a cave or a house is drawn
+    in its row above its entrance. The row is centred on the entrance, and moved sideways or down as far as it takes
+    to keep every square of it inside the picture of the entrance's world."""
+    x, y = fitted.view_point(*picture_point(spot.in_dark_world, spot.x, spot.y))
+    if isinstance(spot, Entrance) or spot.row_length == 0:
+        return x, y
+    world_left, world_top = fitted.view_point(*picture_point(spot.in_dark_world, 0, 0))
+    world_right, _world_bottom = fitted.view_point(*picture_point(spot.in_dark_world, WORLD_SIDE, WORLD_SIDE))
+    half_square = CHECK_SIDE / 2
+    # From the row's centre to the centre of the square at either end of it
+    half_row = (spot.row_length - 1) / 2 * CHECK_ROW_PITCH
+    row_centre = min(max(x, world_left + half_square + half_row), world_right - half_square - half_row)
+    return row_centre - half_row + spot.place_in_row * CHECK_ROW_PITCH, max(y - CHECK_ROW_ABOVE_ENTRANCE, world_top + half_square)
+
+
+@dataclass(frozen=True)
+class Marker:
+    """An entrance's dot on the map. Everything is in view pixels."""
+
+    entrance: str
+    x: float  # the dot's centre
+    y: float
+    look: DoorLook
+
+
+def entrances_drawn(overworld: Overworld) -> list[Entrance]:
+    """The entrances that have a marker: all of them in a seed with entrance shuffle. None with it off, when every
+    entrance leads to its own interior."""
+    return list(ENTRANCES.values()) if overworld.settings["entrance_shuffle"] else []
+
+
+def checks_drawn(overworld: Overworld) -> list[Check]:
+    """The checks that have a square: all of them if the Checks setting is on."""
+    return list(CHECKS.values()) if overworld.settings["show_checks"] else []
+
+
+def markers(overworld: Overworld, under_mouse: Spot | None, fitted: Fit) -> list[Marker]:
+    """The marker of each entrance in entrances_drawn.
+
+    A hole's marker is the triangle of a hole in a dungeon. An entrance that has been found is drawn like a linked
+    door. Any other is drawn like a door the map has no route to, because whether the player can reach an entrance
+    is not worked out yet."""
+    drawn = []
+    for entrance in entrances_drawn(overworld):
+        state = DoorState.UNROUTED if overworld.leads_to(entrance.name) is None else DoorState.LINKED
+        look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else ())
+        if entrance == under_mouse:
+            look = drawing.under_mouse(look)
+        drawn.append(Marker(entrance.name, *spot_view_point(entrance, fitted), look))
+    return drawn
+
+
+@dataclass(frozen=True)
+class CheckSquare:
+    """A check's square on the map. Everything is in view pixels."""
+
+    check: str
+    x: float  # the square's centre
+    y: float
+    side: float
+    outline: float  # width of the square's outline
+    colours: style.CheckStyle
+
+
+def check_squares(overworld: Overworld, under_mouse: Spot | None, fitted: Fit) -> list[CheckSquare]:
+    """The square of each check in checks_drawn. A collected check is drawn like a collected dungeon check. Any
+    other is drawn like a dungeon check the map has no route to, for the reason given in markers."""
+    drawn = []
+    for check in checks_drawn(overworld):
+        collected = check.name in overworld.progress.collected
+        colours = style.CHECK_COLLECTED if collected else style.CHECK_STYLES[CheckState.UNROUTED]
+        hot = check == under_mouse
+        side, outline = (CHECK_SIDE + HOT_CHECK_GROWTH, style.HOT_DOT_OUTLINE) if hot else (CHECK_SIDE, CHECK_OUTLINE)
+        drawn.append(CheckSquare(check.name, *spot_view_point(check, fitted), side, outline, colours))
+    return drawn
+
+
+def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:
+    """The status line's text while the overworld's tab is shown."""
+    if under_mouse is None:
+        return ""
+    if isinstance(under_mouse, Check):
+        return hover.check_text(overworld.progress, under_mouse.name)
+    leads_to = overworld.leads_to(under_mouse.name)
+    return under_mouse.name if leads_to is None else f"{under_mouse.name}: leads to {leads_to}"
+
+
+def player_view_point(overworld: Overworld, fitted: Fit) -> tuple[float, float] | None:
+    """Where the player is drawn, in view pixels. None if the player is not on the overworld."""
+    player = overworld.player
+    return None if player is None else fitted.view_point(*picture_point(player.in_dark_world, player.x, player.y))
+
+
+def spot_at(overworld: Overworld, view_x: float, view_y: float, view: View) -> Spot | None:
+    """The entrance or check drawn at a point of the view, or None. If several are within CLICK_REACH of the point,
+    the closest one."""
+    fitted = fit(view)
+    closest, closest_distance = None, float(CLICK_REACH)
+    for spot in (*entrances_drawn(overworld), *checks_drawn(overworld)):
+        x, y = spot_view_point(spot, fitted)
+        distance = math.hypot(view_x - x, view_y - y)
+        if distance <= closest_distance:
+            closest, closest_distance = spot, distance
+    return closest

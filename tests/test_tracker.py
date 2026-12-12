@@ -355,6 +355,15 @@ def test_checks_the_game_has_flagged_are_collected(tracker, monkeypatch):
         # A pot emptied and an enemy's drop taken are collected too, under the names the randomizer gives them
         "Eastern Dark Pots Pot #6": ("pot", 0xBA, 0x8000 >> 5),
         "Eastern Darkness Enemy #3": ("enemy", 0x99, 0x8000 >> 2),
+        # The overworld's checks. The game flags them in bytes of its save data, read here as words: bit 0x40 of
+        # the byte of overworld area 0x2A, and of area 0x81, which is the high byte of its word
+        "Flute Spot": ("overworld", 0x2A // 2, 0x40),
+        "Zora's Ledge": ("overworld", 0x81 // 2, 0x40 << 8),
+        "Mushroom": ("npc", 0, 0x1000),
+        # Bit 0x01 of save data byte 0x3C9, which is the high byte of the second word read from 0x3C6
+        "Hobo": ("misc", 1, 0x01 << 8),
+        # A chest in a cave is flagged in its room's word, like a dungeon's
+        "Blind's Hideout - Top": ("room", 0x11D, 0x10),
     }
     # A chest's neighbour bit belongs to no check, and marks nothing
     noise = [("room", 0xA8, 0x8000)]

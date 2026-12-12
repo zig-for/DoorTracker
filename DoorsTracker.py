@@ -37,7 +37,7 @@ from gui.Doors.options import AI_DISCLOSURE, CREDITS, OPTIONS, TRACKING_BUTTONS
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Storage, Tracker
 from gui.qt.graph_page import Assets, GraphPage, wait_cursor
 from gui.qt.overworld_page import OverworldPage
-from gui.qt.pickers import BossPicker, EgPicker, EnemyPicker, IconPicker
+from gui.qt.pickers import BossPicker, EgPicker, EnemyPicker, IconPicker, InteriorPicker
 from gui.qt.settings_panel import SettingsPanels
 from gui.qt.tab_rows import TabRows
 
@@ -305,6 +305,10 @@ class MainWindow(QMainWindow):
         dialog = EgPicker(self, self.assets, dungeon.name, dungeon.unavailable_tiles())
         return dialog.choice if dialog.exec() else None
 
+    async def pick_interior(self, entrance: str) -> str | None:
+        dialog = InteriorPicker(self, entrance)
+        return dialog.choice if dialog.exec() else None
+
     async def menu(self, *entries: str) -> str | None:
         menu = QMenu(self)
         actions = {menu.addAction(entry): entry for entry in entries}
@@ -367,7 +371,7 @@ class MainWindow(QMainWindow):
     def repaint_maps(self) -> None:
         for page in self.pages.values():
             page.scene.update()
-        self.overworld_page.update()
+        self.overworld_page.map_changed()
 
     def player_head(self) -> QPixmap | None:
         """The player's head sprite as a pixmap. None if tracker.player_head is None. The player is then drawn as a cross."""

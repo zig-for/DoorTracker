@@ -1,12 +1,13 @@
-"""The picker dialogs for icons, bosses, enemies and supertiles. After exec(), choice holds what was picked."""
+"""The picker dialogs for icons, bosses, enemies, supertiles and what an overworld entrance leads to. After exec(),
+choice holds what was picked."""
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QDialog, QGridLayout, QTabWidget, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QGridLayout, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget
 
-from gui.Doors import rooms
+from gui.Doors import overworld, rooms
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, WAY_IN_TEXTS, tile_pages
+from gui.Doors.choices import ICON_ROWS, WAY_IN_TEXTS, interior_choices, tile_pages
 from gui.Doors.kill_rooms import NA, PICKS
 
 
@@ -74,6 +75,31 @@ class IconPicker(Picker):
             # A button with text is as big as one with a picture, so that the columns stay the same width
             button.setFixedSize(picture_button_size)
             self.grid.addWidget(button, len(ICON_ROWS) + 1, column)
+
+
+class InteriorPicker(Picker):
+    """Picks what an entrance of the overworld leads to."""
+
+    DUNGEON_BUTTON_SIDE = 40
+
+    def __init__(self, parent, entrance: str):
+        super().__init__(parent, f"{entrance} leads to")
+        offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
+        dungeons, named = QGridLayout(), QGridLayout()
+        for grid in (dungeons, named):
+            grid.setSpacing(2)
+        for choice in offered.dungeons:
+            button = self._button(choice.leads_to, None, 0, text=choice.text)
+            button.setFixedSize(self.DUNGEON_BUTTON_SIDE, self.DUNGEON_BUTTON_SIDE)
+            dungeons.addWidget(button, choice.row, choice.column)
+        for choice in offered.named:
+            button = self._button(choice.leads_to, None, 0)
+            # As wide as its column
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            named.addWidget(button, choice.row, choice.column)
+        self.grid.addLayout(dungeons, 0, 0, Qt.AlignmentFlag.AlignLeft)
+        self.grid.setRowMinimumHeight(1, 8)  # a gap between the two grids
+        self.grid.addLayout(named, 2, 0)
 
 
 class BossPicker(Picker):

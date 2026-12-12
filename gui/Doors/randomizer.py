@@ -85,17 +85,32 @@ class _World:
 
 
 @cache
-def dungeon_regions() -> tuple:
-    """The randomizer's dungeon regions, built by its own code. Each has a name, and its exits and locations
+def _regions() -> tuple:
+    """Every region of the randomizer, built by its own code. Each has a name and a type, and its exits and locations
     have names."""
     from ALttPDoorRandomizer import Regions
-    from ALttPDoorRandomizer.BaseClasses import RegionType
 
     world = _World()
-    # The first makes a region in a dungeon too: where the drop into the sewers lands
     Regions.create_regions(world, 1)
     Regions.create_dungeon_regions(world, 1)
-    return tuple(region for region in world.regions if region.type == RegionType.Dungeon)
+    return tuple(world.regions)
+
+
+@cache
+def dungeon_regions() -> tuple:
+    """The randomizer's dungeon regions. One of them is not made with the others: where the drop into the sewers
+    lands."""
+    from ALttPDoorRandomizer.BaseClasses import RegionType
+
+    return tuple(region for region in _regions() if region.type == RegionType.Dungeon)
+
+
+@cache
+def cave_regions() -> tuple:
+    """The randomizer's regions inside caves and houses."""
+    from ALttPDoorRandomizer.BaseClasses import RegionType
+
+    return tuple(region for region in _regions() if region.type == RegionType.Cave)
 
 
 @cache

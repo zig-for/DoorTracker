@@ -1,4 +1,5 @@
-"""Qt view of the overworld's map: the picture of both worlds, fitted to the tab, with a marker on each entrance."""
+"""Qt view of the overworld's map: the picture of both worlds, fitted to the tab, with a marker on each entrance and a
+square on each check."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from PySide6.QtWidgets import QWidget
 
 from gui.Doors import overworld
 from gui.Doors.style import BACKGROUND
-from gui.qt.graph_page import draw_dot, draw_player
+from gui.qt.graph_page import draw_dot, draw_player, draw_square
 
 if TYPE_CHECKING:
     from DoorsTracker import MainWindow
@@ -25,9 +26,8 @@ class OverworldPage(QWidget):
         self.top = top
         self.overworld_map = overworld_map
         self._picture = QPixmap(str(overworld.PICTURE_FILE))
-        self._entrance_under_mouse: str | None = None
+        self._spot_under_mouse: overworld.Spot | None = None
         self.setMouseTracking(True)  # mouse moves are reported with no button down, for the status line
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # key presses are reported once the page has been clicked
 
     def map_changed(self) -> None:
         """Anything on the OverworldMap may have changed."""
@@ -37,50 +37,52 @@ class OverworldPage(QWidget):
             self._show_status()
 
     def _show_status(self) -> None:
-        self.top.status.setText(overworld.status_text(self.overworld_map.model, self._entrance_under_mouse))
+        self.top.status.setText(overworld.status_text(self.overworld_map.model, self._spot_under_mouse))
 
-    def _entrance_at(self, position: QPointF) -> str | None:
-        return overworld.entrance_at(position.x(), position.y(), self.width(), self.height())
+    def view(self) -> overworld.View:
+        """The page's area. The window draws the settings panels' tabs over its top right corner. This page has no
+        items panel."""
+        return overworld.View(self.width(), self.height(), *self.top.panels.tabs_size())
 
-    def _set_entrance_under_mouse(self, entrance: str | None) -> None:
-        if entrance != self._entrance_under_mouse:
-            self._entrance_under_mouse = entrance
+    def _spot_at(self, position: QPointF) -> overworld.Spot | None:
+        return overworld.spot_at(self.overworld_map.model, position.x(), position.y(), self.view())
+
+    def _set_spot_under_mouse(self, spot: overworld.Spot | None) -> None:
+        if spot != self._spot_under_mouse:
+            self._spot_under_mouse = spot
             self.update()
         self._show_status()
 
     def paintEvent(self, event):
+        model = self.overworld_map.model
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(BACKGROUND))
-        fitted = overworld.fit(self.width(), self.height())
+        fitted = overworld.fit(self.view())
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         drawn_in = QRectF(fitted.left, fitted.top, overworld.PICTURE_WIDTH * fitted.scale, overworld.PICTURE_HEIGHT * fitted.scale)
         painter.drawPixmap(drawn_in, self._picture, QRectF(self._picture.rect()))
-        for marker in overworld.markers(self.overworld_map.model, self._entrance_under_mouse):
-            draw_dot(painter, *fitted.view_point(marker.x, marker.y), marker.look)
-        player = overworld.player_on_picture(self.overworld_map.model)
+        for square in overworld.check_squares(model, self._spot_under_mouse, fitted):
+            draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)
+        for marker in overworld.markers(model, self._spot_under_mouse, fitted):
+            draw_dot(painter, marker.x, marker.y, marker.look)
+        player = overworld.player_view_point(model, fitted)
         if player is not None:
-            draw_player(painter, *fitted.view_point(*player), self.top.player_head())
+            draw_player(painter, *player, self.top.player_head())
 
     def showEvent(self, event):
         super().showEvent(event)
         self.overworld_map.tracker.show(overworld.TAB)
 
     def mousePressEvent(self, event):
-        entrance = self._entrance_at(event.position())
+        spot = self._spot_at(event.position())
         if event.button() == Qt.MouseButton.LeftButton:
-            self.overworld_map.click(entrance)
+            self.top.run(self.overworld_map.click(spot))
         elif event.button() == Qt.MouseButton.RightButton:
-            self.top.run(self.overworld_map.right_click(entrance))
+            self.top.run(self.overworld_map.right_click(spot))
 
     def mouseMoveEvent(self, event):
-        self._set_entrance_under_mouse(self._entrance_at(event.position()))
+        self._set_spot_under_mouse(self._spot_at(event.position()))
 
     def leaveEvent(self, event):
-        self._set_entrance_under_mouse(None)
+        self._set_spot_under_mouse(None)
         super().leaveEvent(event)
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
-            self.overworld_map.cancel_selection()
-        else:
-            super().keyPressEvent(event)
