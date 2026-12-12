@@ -46,7 +46,7 @@ from gui.Doors.view import MAX_ZOOM, MIN_ZOOM
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, EnemySpot, GraphModel
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, EdgeKind, Node, Tile, supertile
 from gui.Doors.style import BACKGROUND, DOOR_RADIUS, DOOR_SELECTED, DOOR_STYLES, EDGE_FADED, PLAYER
-from gui.qt.items_panel import picture
+from gui.qt.items_panel import ItemsPanel, picture
 
 if TYPE_CHECKING:
     from DoorsTracker import MainWindow
@@ -888,6 +888,11 @@ class GraphPage(QWidget):
         self.view = GraphView(self, use_gl=use_gl)
 
         self.status = top.status
+        # The items held, over the bottom right corner of the map. Its tab opens and closes it in every tab
+        self.items_panel = ItemsPanel(self.view, self.tracker, self._items_tab_clicked)
+        self.items_panel.set_open(self.settings["show_items"])
+        self.items_panel.show_mode(self.settings["mode"])
+        self._place_items_panel()
         # The View panel's FPS box. The readout is in the row above the tabs: a widget over the map makes the map
         # redraw whenever it changes, which would add to the count
         self._frames: deque[float] = deque()  # when each frame of the last second was drawn
@@ -933,6 +938,11 @@ class GraphPage(QWidget):
             for label in self._labels.values():
                 label.setVisible(value)
             self.scene.update()
+        elif name == "show_items":
+            self.items_panel.set_open(value)
+            self._place_items_panel()
+        elif name == "mode":
+            self.items_panel.show_mode(value)
         elif name == "show_checks":
             self.rebuild()
         elif name == "show_repulsion":
@@ -1057,6 +1067,7 @@ class GraphPage(QWidget):
         self._settling_size = False
 
     def view_resized(self):
+        self._place_items_panel()
         if self._settling_size and self.model.pos:
             self.fit_view()
 
@@ -1086,7 +1097,17 @@ class GraphPage(QWidget):
             self.view.set_camera(*camera)
 
     def held_changed(self) -> None:
+        self.items_panel.held_changed()
+        self._place_items_panel()
         self.scene.update()
+
+    def _items_tab_clicked(self, is_open: bool) -> None:
+        self.tracker.set_option("show_items", is_open)
+
+    def _place_items_panel(self) -> None:
+        """Keep the items panel in the bottom right corner of the map."""
+        panel = self.items_panel
+        panel.move(self.view.width() - panel.width(), self.view.height() - panel.height())
 
     def relayout(self):
         with wait_cursor():

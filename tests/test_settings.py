@@ -100,7 +100,7 @@ def test_only_a_standard_seed_has_zelda_to_deliver(window):
     model.add_lobby_door("Hyrule Castle Throne Room South Stairs", "Hyrule_Castle")
     model.update()
     # Her cell in the items panel, with what else has been done
-    delivered = next(label for slot, label in window.items_panel.slots if slot.items == (ZELDA_DELIVERED,))
+    delivered = next(label for slot, label in page.items_panel.slots if slot.items == (ZELDA_DELIVERED,))
 
     tracker = window.tracker
     assert tracker.settings["mode"] == "open" and model.door_state(behind) is DoorState.OPEN and delivered.isHidden()

@@ -64,7 +64,7 @@ def test_a_change_is_saved_and_the_next_window_gets_the_map_back(open_window, tm
     page = second.pages[TAB]
     assert second.tracker.seed_hash == "0102030405"
     assert second.tracker.progress == first.tracker.progress
-    assert second.items_panel.counts["Turtle_Rock"].text() == "2"
+    assert page.items_panel.counts["Turtle_Rock"].text() == "2"
     assert links(second.tracker) == links(first.tracker)
     assert page.model.kept_expanded == dungeon.model.kept_expanded
     assert positions(page.model) == {node: (round(x, 1), round(y, 1)) for node, (x, y) in positions(dungeon.model).items()}
@@ -72,7 +72,7 @@ def test_a_change_is_saved_and_the_next_window_gets_the_map_back(open_window, tm
     # A file from before what is held was saved
     second.tracker.load_data({})
     assert second.tracker.progress.items == STARTING_ITEMS
-    assert second.items_panel.counts["Turtle_Rock"].text() == "0"
+    assert page.items_panel.counts["Turtle_Rock"].text() == "0"
 
 
 def test_the_rooms_are_saved_again_after_a_change_while_they_keep_moving():

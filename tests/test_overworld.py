@@ -141,19 +141,18 @@ def test_the_spot_at_a_point_of_the_view_is_the_entrance_or_check_drawn_there():
     assert x < VIEW.width / 2 < view_point_of(ENTRANCES["Pyramid Hole"])[0]
 
 
-def test_the_picture_is_fitted_clear_of_the_panels_over_the_views_corner():
+def test_the_picture_is_fitted_clear_of_the_panels_over_the_views_corners():
     def covers(left, top, right, bottom, fitted):
         """Whether the rectangle overlaps the picture."""
         picture_right, picture_bottom = fitted.view_point(overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT)
         return left < picture_right and fitted.left < right and top < picture_bottom and fitted.top < bottom
 
     for width, height in ((1900, 950), (1100, 1100), (700, 300)):
-        fitted = overworld.fit(View(width, height, panels_width=290, panels_height=280))
+        view = View(width, height, top_panel_width=200, top_panel_height=30, bottom_panel_width=290, bottom_panel_height=260)
+        fitted = overworld.fit(view)
         assert fitted.scale > 0 and fitted.left >= 0 and fitted.top >= 0
-        assert not covers(width - 290, 0, width, 280, fitted)
-        # The picture is as large as the room beside the panels or under them lets it be
-        picture_right, picture_bottom = fitted.view_point(overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT)
-        assert picture_right - fitted.left in (width - 290, width) or picture_bottom - fitted.top in (height - 280, height)
+        assert not covers(width - 200, 0, width, 30, fitted)
+        assert not covers(width - 290, height - 260, width, height, fitted)
     # With no panels the picture fills the view
     assert overworld.fit(VIEW) == overworld.Fit(2, 0, 0)
 

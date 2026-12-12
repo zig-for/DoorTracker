@@ -151,7 +151,7 @@ def test_the_view_is_moved_to_follow_the_player(page, browser):
 
 
 def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marker_under_the_mouse(page, browser):
-    canvas = (800.0, 600.0, 0.0, 0.0)  # with no panel over it
+    canvas = (800.0, 600.0, 0.0, 0.0, 0.0, 0.0)  # with no panel over it
     page.tracker.set_option("entrance_shuffle", True)
     page.tracker.show(overworld.TAB)
     view = json.loads(page.overworld_scene(*canvas))
