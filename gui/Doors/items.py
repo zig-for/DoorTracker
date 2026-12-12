@@ -10,8 +10,7 @@ from gui.Doors.randomizer import FOLDER
 
 PICTURES = FOLDER / "data" / "itemgfx"  # the randomizer's item pictures, 32 pixels high
 UNKNOWN_MEDALLION_PICTURE = "unknown-medallion"  # for a dungeon's medallion that is not known
-# Pictures the randomizer does not have: name -> file. The attic's are from CodeTracker (data/attic/LICENSE). The
-# medallion's is made by tools/make_unknown_medallion.py
+# Pictures the randomizer does not have: name -> file. The attic's are from CodeTracker (data/attic/LICENSE)
 _DATA = Path(__file__).parent.parent.parent / "data"
 OWN_PICTURES = {name: _DATA / "attic" / f"{name}.png" for name in ("attic", "attic-opened")}
 OWN_PICTURES[UNKNOWN_MEDALLION_PICTURE] = _DATA / "medallion" / "unknown.png"
