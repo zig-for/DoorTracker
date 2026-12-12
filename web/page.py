@@ -17,7 +17,7 @@ from pyodide.ffi import JsException
 
 # page.js imports preload.py before this module. preload.py installs grpc_web, which gui.Doors.tracker needs
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import drawing, hover, items, mouse, style, view
+from gui.Doors import drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
 from gui.Doors.choices import ICON_ROWS, WAY_IN_TEXTS, tile_pages
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge, GraphModel
@@ -27,7 +27,7 @@ from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
-from pictures import boss_path, enemy_path, icon_path, item_path, room_path
+from pictures import OVERWORLD_PATH, boss_path, enemy_path, icon_path, item_path, room_path
 
 SNI_PORT = 8190  # SNI's gRPC-web port
 LEFT_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON = 0, 1, 2  # MouseEvent.button values
@@ -116,6 +116,7 @@ class Page:
         self.edges: list[Edge] = []
         self._save: asyncio.TimerHandle | None = None
         self._press: mouse.Press | None = None
+        self._entrance_under_mouse: str | None = None  # on the overworld's map
         storage = BrowserStorage()
         if storage.blocked:
             self.warn("Storage blocked", "This browser does not let the page keep anything, so maps and settings are lost when it is closed.")
@@ -190,6 +191,9 @@ class Page:
         if camera is not None:
             js_page.cameraMoved(dungeon, *camera)
 
+    def overworld_changed(self) -> None:
+        js_page.overworldChanged()
+
     def held_changed(self) -> None:
         js_page.heldChanged()
 
@@ -225,6 +229,7 @@ class Page:
         return json.dumps(
             {
                 "dungeons": list(self.tracker.maps),
+                "overworld": {"tab": overworld.TAB, "picture": OVERWORLD_PATH},
                 "panels": panels,
                 "settings": self.tracker.settings,
                 "slowOptions": list(BLOCK_OPTIONS),
@@ -509,3 +514,50 @@ class Page:
 
     async def double_click(self, found: str, x: float, y: float) -> None:
         await mouse.double_click(self.map, self._hit(found)[0], x, y)
+
+    # ------------------------------------------------------------ the overworld's map
+    # page.js draws it in the canvas while the overworld's tab is shown. Each method takes the canvas's size in CSS
+    # pixels, and a mouse position is in CSS pixels from the canvas's top left corner
+
+    def overworld_scene(self, width: float, height: float) -> str:
+        """As JSON: everything page.js needs to draw the overworld's map in a canvas of this size. Positions are in
+        CSS pixels from the canvas's top left corner."""
+        model, head = self.tracker.overworld.model, self.tracker.player_head
+        fitted = overworld.fit(width, height)
+        player = overworld.player_on_picture(model)
+        dots = []
+        for marker in overworld.markers(model, self._entrance_under_mouse):
+            x, y = fitted.view_point(marker.x, marker.y)
+            dots.append({"x": x, "y": y, **dataclasses.asdict(marker.look)})
+        return json.dumps(
+            {
+                "background": style.BACKGROUND,
+                "picture": [fitted.left, fitted.top, overworld.PICTURE_WIDTH * fitted.scale, overworld.PICTURE_HEIGHT * fitted.scale],
+                "dots": dots,
+                "player": None if player is None else fitted.view_point(*player),
+                "playerHead": None if head is None else base64.b64encode(head).decode(),
+                "status": overworld.status_text(model, self._entrance_under_mouse),
+            }
+        )
+
+    def overworld_mouse_moved(self, x: float, y: float, width: float, height: float) -> bool:
+        """Returns True if the mouse is over another entrance's marker than before, or over none now: page.js then
+        draws the map again."""
+        return self._set_entrance_under_mouse(overworld.entrance_at(x, y, width, height))
+
+    def overworld_mouse_left(self) -> bool:
+        """The mouse left the canvas. Returns as overworld_mouse_moved does."""
+        return self._set_entrance_under_mouse(None)
+
+    def _set_entrance_under_mouse(self, entrance: str | None) -> bool:
+        changed = entrance != self._entrance_under_mouse
+        self._entrance_under_mouse = entrance
+        return changed
+
+    async def overworld_click(self, button: int, x: float, y: float, width: float, height: float) -> None:
+        """button: the MouseEvent.button of the click."""
+        entrance = overworld.entrance_at(x, y, width, height)
+        if button == LEFT_BUTTON:
+            self.tracker.overworld.click(entrance)
+        elif button == RIGHT_BUTTON:
+            await self.tracker.overworld.right_click(entrance)

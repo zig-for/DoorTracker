@@ -32,10 +32,11 @@ from PySide6.QtWidgets import (
 )
 
 from gui import files
-from gui.Doors import link_sprite, rooms
+from gui.Doors import link_sprite, overworld, rooms
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, OPTIONS, TRACKING_BUTTONS
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Storage, Tracker
 from gui.qt.graph_page import Assets, GraphPage, wait_cursor
+from gui.qt.overworld_page import OverworldPage
 from gui.qt.pickers import BossPicker, EgPicker, EnemyPicker, IconPicker
 from gui.qt.settings_panel import SettingsPanels
 from gui.qt.tab_rows import TabRows
@@ -78,6 +79,7 @@ class MainWindow(QMainWindow):
         self._save_timer.timeout.connect(self._autosave_due)
         self._player_heads: dict[bytes, QPixmap] = {}  # sprite bytes -> pixmap. A cache for player_head
         self.pages: dict[str, GraphPage] = {}  # dungeon name -> its page, in tab order
+        self._tab_names: list[str] = []  # the name of each tab in order: the overworld, then the dungeons
         self.tracker = Tracker(self, storage, args)
         settings = self.tracker.settings
         geometry = None if args.size else settings["window"]
@@ -88,7 +90,7 @@ class MainWindow(QMainWindow):
         eg_map = Path(__file__).parent / "data" / "maps" / "egmap.png"
         self.assets = Assets(Image.open(eg_map))
 
-        # A tab for each dungeon, and under them the page of the one picked
+        # A tab for each dungeon and one for the overworld, and under them the page of the one picked
         self.tab_bar = TabRows()
         self.tabs = QStackedWidget()
         self.tab_bar.current_changed.connect(self.tabs.setCurrentIndex)
@@ -124,18 +126,23 @@ class MainWindow(QMainWindow):
         over.addWidget(self.panels, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
         column.addLayout(over, 1)
         self.setCentralWidget(central)
+        self.overworld_page = OverworldPage(self, self.tracker.overworld)
+        self._add_tab(overworld.TAB, self.overworld_page)
         for name, dungeon in self.tracker.maps.items():
-            page = GraphPage(self, dungeon, self.assets, use_gl=not args.no_gl)
-            self.pages[name] = page
-            self.tabs.addWidget(page)
-            self.tab_bar.add_tab(name.replace("_", " "))
+            self.pages[name] = GraphPage(self, dungeon, self.assets, use_gl=not args.no_gl)
+            self._add_tab(name, self.pages[name])
         # The tab of the dungeon the player is in has an arrow. Every other tab has the arrow's space, so that no
         # tab moves when the arrow does
         self._tab_arrow, self._no_tab_arrow = tab_arrows(self.tab_bar.palette().color(QPalette.ColorRole.WindowText))
         self.highlight_dungeon(None)
-        if settings["tab"] in self.pages:
-            self.select_dungeon(settings["tab"])
+        if settings["tab"] in self._tab_names:
+            self._select_tab(settings["tab"])
         self._build_menus()
+
+    def _add_tab(self, name: str, page: QWidget) -> None:
+        self._tab_names.append(name)
+        self.tabs.addWidget(page)
+        self.tab_bar.add_tab(name.replace("_", " "))
 
     def _build_menus(self):
         bar = self.menuBar()
@@ -216,11 +223,17 @@ class MainWindow(QMainWindow):
         with wait_cursor() if name in BLOCK_OPTIONS else contextlib.nullcontext():
             self.tracker.set_option(name, value)
 
+    # The View panel's two buttons act on a dungeon's map. The overworld's has no layout, and is always fitted
+
     def _fit(self) -> None:
-        self.current_page().fit_view()
+        page = self._shown_dungeon_page()
+        if page is not None:
+            page.fit_view()
 
     def _relayout(self) -> None:
-        self.current_page().relayout()
+        page = self._shown_dungeon_page()
+        if page is not None:
+            page.relayout()
 
     def _tracking_clicked(self, on: bool) -> None:
         self.tracker.set_tracking(on)
@@ -233,17 +246,28 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------------ tabs
 
+    def _shown_dungeon_page(self) -> GraphPage | None:
+        """The page of the dungeon whose tab is shown. None while the overworld's tab is."""
+        page = self.tabs.currentWidget()
+        return page if isinstance(page, GraphPage) else None
+
     def current_page(self) -> GraphPage:
-        return list(self.pages.values())[self.tabs.currentIndex()]
+        """The page of the dungeon whose tab is shown. Not to be called while the overworld's tab is."""
+        page = self._shown_dungeon_page()
+        assert page is not None
+        return page
 
     def current_dungeon(self) -> str:
         return self.current_page().dungeon.name
 
+    def _select_tab(self, name: str) -> None:
+        self.tab_bar.set_current(self._tab_names.index(name))
+
     def select_dungeon(self, dungeon: str) -> None:
-        self.tab_bar.set_current(list(self.pages).index(dungeon))
+        self._select_tab(dungeon)
 
     def highlight_dungeon(self, dungeon: str | None) -> None:
-        self.tab_bar.set_icons(TAB_ARROW, [self._tab_arrow if name == dungeon else self._no_tab_arrow for name in self.pages])
+        self.tab_bar.set_icons(TAB_ARROW, [self._tab_arrow if name == dungeon else self._no_tab_arrow for name in self._tab_names])
 
     # --------------------------------------------------------------------- dialogs
 
@@ -333,6 +357,9 @@ class MainWindow(QMainWindow):
     def player_moved(self, dungeon: str) -> None:
         self.pages[dungeon].player_moved()
 
+    def overworld_changed(self) -> None:
+        self.overworld_page.map_changed()
+
     def held_changed(self) -> None:
         for page in self.pages.values():
             page.held_changed()
@@ -340,6 +367,7 @@ class MainWindow(QMainWindow):
     def repaint_maps(self) -> None:
         for page in self.pages.values():
             page.scene.update()
+        self.overworld_page.update()
 
     def player_head(self) -> QPixmap | None:
         """The player's head sprite as a pixmap. None if tracker.player_head is None. The player is then drawn as a cross."""

@@ -64,6 +64,7 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     Option("swordless", "Swordless"),
                     Option("item_functionality", "Item Functionality", choices=ITEM_FUNCTIONALITY),
                     Option("boss_shuffle", "Boss Shuffle", "Off: each boss room has its own boss"),
+                    Option("entrance_shuffle", "Entrance Shuffle", "Off: every overworld entrance leads to its original interior"),
                     Option("decoupled_doors", "Decoupled Doors"),
                     Option("lobby_shuffle", "Lobby Shuffle", "With Drop Shuffle: a drop into a dungeon from outside can land at any landing in it"),
                     Option("drop_shuffle", "Drop Shuffle"),

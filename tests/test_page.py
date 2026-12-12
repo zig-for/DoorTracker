@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from gui.Doors import mouse
+from gui.Doors import mouse, overworld
 from gui.Doors.graph_model import Player
+from gui.Doors.tracker import FORGET_ENTRANCE
 from support import open_doors
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -144,6 +145,38 @@ def test_the_view_is_moved_to_follow_the_player(page, browser):
     page.model.player = Player(node, 256, 256)
     page.player_moved(TAB)
     assert browser.page.calls[-1] == ("cameraMoved", (TAB, x, y, 1.0))
+
+
+def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marker_under_the_mouse(page, browser):
+    canvas = (800.0, 600.0)
+    page.tracker.set_option("entrance_shuffle", True)
+    page.tracker.show(overworld.TAB)
+    view = json.loads(page.overworld_scene(*canvas))
+    left, top, wide, tall = view["picture"]
+    # The whole picture, in the middle
+    assert (left, wide) == (0, 800) and tall == 400 and top == 100
+    assert len(view["dots"]) == len(overworld.ENTRANCES) and all(top <= dot["y"] <= top + tall for dot in view["dots"])
+
+    def view_point_of(entrance):
+        place = overworld.ENTRANCES[entrance]
+        return overworld.fit(*canvas).view_point(*overworld.picture_point(place.in_dark_world, place.x, place.y))
+
+    # The marker under the mouse is drawn larger, and named in the status line
+    assert page.overworld_mouse_moved(*view_point_of("Kakariko Shop"), *canvas)
+    assert not page.overworld_mouse_moved(*view_point_of("Kakariko Shop"), *canvas)
+    hovered = json.loads(page.overworld_scene(*canvas))
+    assert hovered["status"] == "Kakariko Shop"
+    assert max(dot["radius"] for dot in hovered["dots"]) > max(dot["radius"] for dot in view["dots"])
+    assert page.overworld_mouse_left() and json.loads(page.overworld_scene(*canvas))["status"] == ""
+
+    asyncio.run(page.overworld_click(0, *view_point_of("Kakariko Shop"), *canvas))
+    asyncio.run(page.overworld_click(0, *view_point_of("Blinds Hideout"), *canvas))
+    assert page.tracker.overworld.model.found == {"Kakariko Shop": overworld.ENTRANCES["Blinds Hideout"].own_interior}
+    assert "overworldChanged" in browser.page.names()
+    # A right click on an entrance that has been found opens its menu and performs the pick
+    browser.page.picks = [FORGET_ENTRANCE]
+    asyncio.run(page.overworld_click(2, *view_point_of("Kakariko Shop"), *canvas))
+    assert page.tracker.overworld.model.found == {}
 
 
 def test_a_browser_that_blocks_storage_gets_a_warning_and_a_page_that_works(browser):

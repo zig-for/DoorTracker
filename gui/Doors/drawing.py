@@ -3,6 +3,7 @@ counts, and the colours and pictures of rooms, doors, checks, bosses and enemies
 draw from these functions.
 """
 
+import dataclasses
 import math
 from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 from data.doors_sprite_data import POT, REACHABLE
 from gui.Doors import style
 from gui.Doors.checks import Drop
-from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, Edge, EnemySpot, GraphModel
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
 from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
@@ -264,13 +265,23 @@ class DoorLook:
     corners: Corners = ()  # of a dot that is not a circle, for a radius of 1: multiply by the radius drawn
 
 
-def door_look(model: GraphModel, door: str, selected: bool) -> DoorLook:
-    """How to draw a door's dot. selected: the door is the first door of a link in progress."""
-    corners = dot_corners(model, door)
+def dot_look(state: DoorState, selected: bool, corners: Corners = ()) -> DoorLook:
+    """How to draw the dot of a door in this state. selected: it is the first of two that the user is connecting,
+    which is drawn the same whatever its state."""
     if selected:
         return DoorLook(style.DOOR_SELECTED, style.OUTLINE, style.DOOR_RADIUS + 1, 2, corners)
-    look = style.DOOR_STYLES[model.door_state(door)]
+    look = style.DOOR_STYLES[state]
     return DoorLook(look.fill, look.edge, style.DOOR_RADIUS * look.scale, look.outline, corners)
+
+
+def door_look(model: GraphModel, door: str, selected: bool) -> DoorLook:
+    """How to draw a door's dot. selected: the door is the first door of a link in progress."""
+    return dot_look(model.door_state(door), selected, dot_corners(model, door))
+
+
+def under_mouse(look: DoorLook) -> DoorLook:
+    """How to draw a dot while the mouse is over it: the same colours, larger and with a thicker outline."""
+    return dataclasses.replace(look, radius=style.HOT_DOT_RADIUS, outline=style.HOT_DOT_OUTLINE)
 
 
 @dataclass(frozen=True)

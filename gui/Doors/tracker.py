@@ -15,7 +15,7 @@ import sni_tracker
 from data.doors_data import dungeon_lobbies, eg_tile_multiuse
 from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
-from gui.Doors import drawing, seed_settings, spoiler, view
+from gui.Doors import drawing, overworld, seed_settings, spoiler, view
 from gui.Doors.checks import DROPS, Drop, checks
 from gui.Doors.choices import ways_in
 from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
@@ -63,6 +63,7 @@ AUTOSAVES = "autosaves.txt"  # lists the autosaves, newest first: see _keep_auto
 # Dialog answers
 NEW_MAP, KEEP_MAP, USE_SAVED, DISCONNECT, CANCEL = "Start a new map", "Keep this map", "Use the saved map", "Disconnect", "Cancel"
 FORCE, OK, YES, NO = "Force Auto-Tracking", "OK", "Yes", "No"
+FORGET_ENTRANCE = "Forget where it leads"  # the menu entry of an entrance on the overworld that has been found
 # Seed settings that older versions saved in the items list
 OLD_ITEMS = {SWORDLESS, "swamp in place"}
 # Dungeon names used by older versions
@@ -121,6 +122,8 @@ class UI(Protocol):
 
     def player_moved(self, dungeon: str) -> None: ...  # the dungeon's model.player changed
 
+    def overworld_changed(self) -> None: ...  # anything on the overworld's map may have changed: draw all of it again
+
     def held_changed(self) -> None: ...  # progress.items or progress.small_keys changed
 
     # Something drawn on every map changed: the collected checks, which drops are checks, or the player's sprite
@@ -128,7 +131,9 @@ class UI(Protocol):
 
     def highlight_dungeon(self, dungeon: str | None) -> None: ...  # mark the tab of the dungeon the player is in. None: mark no tab
 
-    def select_dungeon(self, dungeon: str) -> None: ...  # switch to the dungeon's tab, then call Tracker.show(dungeon)
+    # Switch to the dungeon's tab. Whenever a tab is switched to, the dungeon's or the overworld's, call Tracker.show
+    # with its name
+    def select_dungeon(self, dungeon: str) -> None: ...
 
     # Call Tracker.autosave_due after this many seconds, replacing any pending call
     def save_after(self, seconds: float) -> None: ...
@@ -488,11 +493,75 @@ class DungeonMap:
             self.arrived(landing, map_changed=True)
 
 
+class OverworldMap:
+    """The overworld's map, and the operations on it that the user and sni_tracker.py perform."""
+
+    def __init__(self, tracker: "Tracker"):
+        self.tracker = tracker
+        self.model = overworld.Overworld(tracker.settings)
+
+    def _changed(self) -> None:
+        self.tracker.ui.overworld_changed()
+        self.tracker.save_later()
+
+    def option_changed(self, name: str) -> None:
+        if name == "entrance_shuffle":
+            self.model.selected = None
+            self.tracker.ui.overworld_changed()
+
+    def save(self) -> dict[str, Any]:
+        return self.model.save()
+
+    def load(self, data: Any) -> None:
+        self.model.load(data)
+        self._changed()
+
+    def clear(self) -> None:
+        self.model.reset()
+        self._changed()
+
+    # ---------------------------------------------------------- called by the UIs
+
+    def click(self, entrance: str | None) -> None:
+        """Handle a left click on an entrance's marker, or on no marker (None): see Overworld.click."""
+        if self.model.click(entrance):
+            self._changed()
+
+    async def right_click(self, entrance: str | None) -> None:
+        """Handle a right click on an entrance's marker, or on no marker (None). A found entrance has a menu."""
+        if entrance is None or not self.model.can_forget(entrance):
+            return
+        if await self.tracker.ui.menu(FORGET_ENTRANCE) == FORGET_ENTRANCE and self.model.forget(entrance):
+            self._changed()
+
+    def cancel_selection(self) -> None:
+        self.click(None)
+
+    # ------------------------------------------------- called by sni_tracker.py
+
+    def auto_move_player(self, in_dark_world: bool, x: int, y: int) -> None:
+        """The player is on the overworld at (x, y) of a world, in game pixels."""
+        player = overworld.PlayerOutside(in_dark_world, x, y)
+        if player != self.model.player:
+            self.model.player = player
+            self.tracker.ui.overworld_changed()
+
+    def clear_player(self) -> None:
+        if self.model.player is not None:
+            self.model.player = None
+            self.tracker.ui.overworld_changed()
+
+    def auto_entered(self, in_dark_world: bool, x: int, y: int, interior: int) -> None:
+        """The player went inside at (x, y) of a world, and the game gives this number for the interior."""
+        if self.model.entered(overworld.PlayerOutside(in_dark_world, x, y), interior):
+            self._changed()
+
+
 class Tracker:
     """All of the tracker's state. sni_tracker.py calls it through its TrackerUI protocol.
 
-    In this class's comments, "the map" means all the dungeon maps together with progress. That is what one tracker
-    file or autosave holds, and what seed_hash applies to."""
+    In this class's comments, "the map" means all the dungeon maps and the overworld's together with progress. That
+    is what one tracker file or autosave holds, and what seed_hash applies to."""
 
     def __init__(self, ui: UI, storage: Storage, sni_args: argparse.Namespace, track_by_default: bool = True):
         """sni_args: the port and debug arguments, which are passed on to sni_tracker.sni_probe.
@@ -538,8 +607,9 @@ class Tracker:
         self._player_dungeon: str | None = None
         self.cheat_wanted = False  # Reveal All Tiles was confirmed and has not been applied yet
 
-        self.shown: str | None = None  # the dungeon on screen; see show
+        self.shown: str | None = None  # the tab on screen, a dungeon's name or overworld.TAB; see show
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
+        self.overworld = OverworldMap(self)
 
     # -------------------------------------------------------------------- settings
 
@@ -575,21 +645,24 @@ class Tracker:
         self.ui.option_changed(name)
         for dungeon in self.maps.values():
             dungeon.option_changed(name)
+        self.overworld.option_changed(name)
 
-    def show(self, dungeon: str) -> None:
-        """Called by the UI when it switches to this dungeon's tab."""
-        if dungeon == self.shown:
+    def show(self, tab: str) -> None:
+        """Called by the UI when it switches to a tab: a dungeon's, or the overworld's."""
+        if tab == self.shown:
             return
         if self.shown is not None:
-            self.set_setting("tab", dungeon)
-        self.shown = dungeon
-        self.maps[dungeon].settle_if_stale()
+            self.set_setting("tab", tab)
+        self.shown = tab
+        if tab in self.maps:
+            self.maps[tab].settle_if_stale()
 
     # ---------------------------------------------------------------- tracker data
 
     def tracker_data(self) -> dict[str, Any]:
         """The contents of a tracker file."""
         data: dict[str, Any] = {name: dungeon.save() for name, dungeon in self.maps.items()}
+        data[overworld.TAB] = self.overworld.save()
         if self.seed_hash is not None:
             data["seed_hash"] = self.seed_hash
         data["collected"] = sorted(self.progress.collected)
@@ -645,6 +718,8 @@ class Tracker:
                 # The file has no entry for this dungeon: keep its map, and recompute it for the new items and settings
                 dungeon.model.update()
                 dungeon.changed()
+        # A file saved before the overworld map existed has no entry for it. That loads as no entrances found
+        self.overworld.load(data.get(overworld.TAB, {}))
         self.ui.held_changed()
 
     def _clear_map(self) -> None:
@@ -652,6 +727,7 @@ class Tracker:
         self._forget_game()
         for dungeon in self.maps.values():
             dungeon.clear()
+        self.overworld.clear()
 
     def _forget_game(self) -> None:
         """Reset what came from the previous game: cheat_wanted, and the items and small keys."""
@@ -880,7 +956,7 @@ class Tracker:
                     return
                 # The user has confirmed replacing the seed's saved map, so seed_seen must not ask about it again
                 adopt = True
-            elif any(dungeon.model.edited for dungeon in self.maps.values()) or self.progress != Progress():
+            elif any(dungeon.model.edited for dungeon in self.maps.values()) or self.overworld.model.found or self.progress != Progress():
                 # Ask only if the map would be lost: it has no seed, or autosave is off
                 if self.seed_hash is None or not self._autosaving:
                     answer = await self.ui.ask(

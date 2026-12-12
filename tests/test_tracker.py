@@ -58,6 +58,7 @@ def reading(
         "link_y": coordinate(tile[1], y),
         "link_x": coordinate(tile[0], x),
         "falling": "02" if falling else "00",
+        "overworld_area": "00",
         "mirror": "00",
         "transitioning": "01" if transitioning or on_stairs else "00",
         "layer": layer,

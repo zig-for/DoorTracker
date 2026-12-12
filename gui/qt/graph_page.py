@@ -122,6 +122,28 @@ def draw_plate(painter: QPainter, x: float, y: float, side: float, colours: tupl
         draw_pixel_art(painter, QRectF(x - wide / 2, y - tall / 2, wide, tall), picture)
 
 
+def draw_dot(painter: QPainter, x: float, y: float, look: drawing.DoorLook) -> None:
+    """Draw a door's dot centred on (x, y)."""
+    painter.setPen(QPen(QColor(look.edge), look.outline))
+    painter.setBrush(QColor(look.fill))
+    if look.corners:
+        painter.drawPolygon(QPolygonF([QPointF(x + corner_x * look.radius, y + corner_y * look.radius) for corner_x, corner_y in look.corners]))
+    else:
+        painter.drawEllipse(QPointF(x, y), look.radius, look.radius)
+
+
+def draw_player(painter: QPainter, x: float, y: float, head: QPixmap | None) -> None:
+    """Draw the player marker centred on (x, y): the player's head, or a red X if there is no head to draw."""
+    if head is None:
+        painter.setPen(QPen(QColor(PLAYER), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QPointF(x - 7, y - 7), QPointF(x + 7, y + 7))
+        painter.drawLine(QPointF(x + 7, y - 7), QPointF(x - 7, y + 7))
+    else:
+        # Much larger than it is in the game, to be found at a glance, and with its pixels kept square
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+        painter.drawPixmap(QRectF(x - PLAYER_HEAD / 2, y - PLAYER_HEAD / 2, PLAYER_HEAD, PLAYER_HEAD), head, QRectF(head.rect()))
+
+
 def pixmap(image: Image.Image) -> QPixmap:
     rgba = image.convert("RGBA")
     return QPixmap.fromImage(QImage(rgba.tobytes(), rgba.width, rgba.height, rgba.width * 4, QImage.Format.Format_RGBA8888).copy())
@@ -504,16 +526,7 @@ class DoorsItem(QGraphicsItem):
             draw_plate(painter, enemy.x, enemy.y, ENEMY_SIZE, drawing.enemy_plate(page.model, enemy), shown)
         for dot in self.dots:
             look = drawing.door_look(page.model, dot.door, dot.door == page.dungeon.selected_door)
-            radius, outline = look.radius, look.outline
-            if dot.door == page.hot_door:
-                # Under the mouse: same colours, drawn larger with a thicker outline
-                radius, outline = DOOR_RADIUS + 2, 2.5
-            painter.setPen(QPen(QColor(look.edge), outline))
-            painter.setBrush(QColor(look.fill))
-            if look.corners:
-                painter.drawPolygon(QPolygonF([QPointF(dot.x + x * radius, dot.y + y * radius) for x, y in look.corners]))
-            else:
-                painter.drawEllipse(QPointF(dot.x, dot.y), radius, radius)
+            draw_dot(painter, dot.x, dot.y, drawing.under_mouse(look) if dot.door == page.hot_door else look)
 
 
 class CountsItem(QGraphicsItem):
@@ -570,15 +583,7 @@ class PlayerItem(QGraphicsItem):
         return QPainterPath()
 
     def paint(self, painter, option, widget=None):
-        head = self.page.top.player_head()
-        if head is None:
-            painter.setPen(QPen(QColor(PLAYER), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawLine(QPointF(-7, -7), QPointF(7, 7))
-            painter.drawLine(QPointF(7, -7), QPointF(-7, 7))
-        else:
-            # Much larger than it is in the room, to be found at a glance, and with its pixels kept square
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
-            painter.drawPixmap(QRectF(-PLAYER_HEAD / 2, -PLAYER_HEAD / 2, PLAYER_HEAD, PLAYER_HEAD), head, QRectF(head.rect()))
+        draw_player(painter, 0, 0, self.page.top.player_head())
 
 
 class IconItem(QGraphicsItem):

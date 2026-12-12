@@ -14,6 +14,7 @@ import sni.sni_pb2_grpc as sni
 from data.doors_data import dark_tiles, door_coordinates, doors_data
 from gui.Doors import link_sprite, seed_map
 from gui.Doors.logic import DUNGEON_NUMBERS, ITEMS_AT, ITEMS_LENGTH
+from gui.Doors.overworld import FIRST_DARK_WORLD_AREA
 from gui.Doors.rooms import tile_of
 
 # After gui.Doors.logic, which makes the randomizer importable
@@ -31,6 +32,7 @@ mem_addresses = {
     "link_y": (0xF50020, 0x2),
     "link_x": (0xF50022, 0x2),
     "falling": (0xF5005B, 0x1),
+    "overworld_area": (0xF5008A, 0x1),  # the number of the overworld area the player is in, or was last in
     "mirror": (0xF50095, 0x1),
     "transitioning": (0xF500B0, 0x1),
     "layer": (0xF500EE, 0x1),
@@ -66,6 +68,9 @@ DROP_ENTRANCES = {f"{number:02x}": drop for drop, (number, _landing) in seed_map
 FILE_MODES = set(range(0x06, 0x1C)) - {0x0C, 0x0D, 0x14}
 # The player walking about: in a dungeon or on the overworld, or either being loaded
 WALKING_MODES = range(0x06, 0x0B)
+OVERWORLD_MODE = 0x09  # the player is on the overworld. Its special areas, which are on neither world's map, are 0x0B
+# The modes for dying and for save and quit. After either, the player can be indoors without having used an entrance
+RESPAWN_MODES = {0x12, 0x17}
 # The modes the game goes into when the fight in a boss's room is won. Each ends with the player outside, having
 # passed no door: the two for a boss's prize (0x13 from the Eastern, Desert and Hera boss rooms, 0x16 from the
 # others), the warp after Agahnim's first fight (0x15) and Ganon leaving after his second (0x18)
@@ -119,6 +124,16 @@ def position_of(data: Mapping[str, str]) -> tuple[tuple[int, int], int, int]:
     return (column // 2, row // 2), x, y
 
 
+def outside_position_of(data: Mapping[str, str]) -> tuple[bool, int, int]:
+    """Where the player is on the overworld, from a reading taken there: (in the dark world, x, y), with x and y in
+    game pixels within the world."""
+
+    def pixels(coordinate: str) -> int:
+        return int.from_bytes(bytes.fromhex(coordinate), "little")
+
+    return int(data["overworld_area"], 16) >= FIRST_DARK_WORLD_AREA, pixels(data["link_x"]), pixels(data["link_y"])
+
+
 def find_closest_door(x, y, tile, layer, closest_distance=128):
     #  X and Y are none when dropping in a hole
     everything = door_coordinates.get(tile)
@@ -167,6 +182,16 @@ class TrackerMap(Protocol):
     def auto_add_door_link(self, door: str | None, linked_door: str | None) -> None: ...
 
 
+class TrackerOverworld(Protocol):
+    """The part of gui/Doors/tracker.py's OverworldMap that auto-tracking uses."""
+
+    def auto_move_player(self, in_dark_world: bool, x: int, y: int) -> None: ...
+
+    def clear_player(self) -> None: ...
+
+    def auto_entered(self, in_dark_world: bool, x: int, y: int, interior: int) -> None: ...
+
+
 class TrackerUI(Protocol):
     """The part of gui/Doors/tracker.py's Tracker that auto-tracking uses."""
 
@@ -180,6 +205,9 @@ class TrackerUI(Protocol):
 
     @property
     def maps(self) -> Mapping[str, TrackerMap]: ...  # dungeon name -> that dungeon's map
+
+    @property
+    def overworld(self) -> TrackerOverworld: ...
 
     def set_status(self, text: str) -> None: ...
 
@@ -244,6 +272,9 @@ class Game:
     drop_checks: dict[str, bytes] | None = None  # which pots and enemies the seed made checks of, read from the ROM once
     # Door -> the dungeon entrance the seed has come in by it, as the randomizer names it. Read from the ROM once
     entrance_at: dict[str, str] | None = None
+    # What outside_position_of returned for the last reading taken on the overworld. None once the player is
+    # indoors, and after a death or a save and quit
+    outside: tuple[bool, int, int] | None = None
     # These outlast leaving a dungeon
     was_transitioning: bool = False
     was_falling: bool = False
@@ -326,6 +357,8 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 print(data_diff)
 
             mode = int(data["gamemode"], 16)
+            if mode not in FILE_MODES or mode in RESPAWN_MODES:
+                game.outside = None
             if mode not in FILE_MODES:
                 await asyncio.sleep(0.1)
                 continue
@@ -407,6 +440,18 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             #     is_dark = False
             # else:
             is_dark = data["lampcone"] == "00" and data["torches"] == "00"
+
+            if data["indoors"] == "00":
+                # Only in this mode: while the overworld is loading (0x08), the position may still be the indoor one
+                if mode == OVERWORLD_MODE:
+                    game.outside = outside_position_of(data)
+                    ui.overworld.auto_move_player(*game.outside)
+            else:
+                if game.outside is not None:
+                    # The first reading indoors. "entrance" is the number of the interior the player came in to
+                    ui.overworld.auto_entered(*game.outside, int(data["entrance"], 16))
+                    game.outside = None
+                ui.overworld.clear_player()
 
             if data["dungeon"] not in dungeon_ids.keys() or data["indoors"] != "01":
                 if (

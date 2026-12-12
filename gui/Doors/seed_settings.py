@@ -47,6 +47,10 @@ DEFAULTS: dict[str, Any] = {
     # landing in its dungeon, a pit can land where the original game lands a drop, and the rooms those drops land in
     # can be in any dungeon (drop_lobbies_locked in the randomizer's source/dungeon/DungeonGenLocalSearch.py)
     "lobby_shuffle": False,
+    # Overworld entrances lead to shuffled interiors: the randomizer's shuffle setting is anything but "vanilla".
+    # The tracker does not tell the shuffle modes apart. With this on, where an entrance leads is unknown until it is
+    # found (gui/Doors/overworld.py)
+    "entrance_shuffle": False,
     "trap_door_shuffle": False,  # door_type_mode is "all" or "chaos"
     "trap_door_mode": "optional",  # one of TRAP_DOOR_MODES
     "pottery_mode": "none",  # one of POTTERY
