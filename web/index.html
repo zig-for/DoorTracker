@@ -30,8 +30,10 @@
 <nav id="tabs"></nav>
 <main>
   <canvas id="map"></canvas>
-  <aside id="panels"><div id="panel-tabs"></div></aside>
-  <aside id="items" hidden><button id="items-tab" aria-label="Items" aria-expanded="true"></button><div id="items-body"></div></aside>
+  <div id="corner">
+    <aside id="panels"><div id="panel-tabs"></div></aside>
+    <aside id="items" hidden><div id="items-body"></div><button id="items-tab" aria-label="Items" aria-expanded="true"></button></aside>
+  </div>
 </main>
 <div id="context-menu" role="menu" hidden></div>
 <dialog id="question"><h3></h3><div class="text"></div><div class="answers"></div></dialog>

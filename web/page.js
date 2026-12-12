@@ -570,12 +570,12 @@ function draw() {
 // page.py's overworld_ methods supply what to draw and handle the clicks. Each takes overworldView(), as the map is
 // drawn to fit the part of the canvas that no panel covers
 
-// The fields of overworld.View (gui/Doors/overworld.py) in order: the canvas's size, the size of the settings panels'
-// tabs over its top right corner, and the size of the items panel over its bottom right corner
+// The fields of overworld.View (gui/Doors/overworld.py) in order: the canvas's size, and the size of the rectangle
+// over its top right corner that holds the settings panels' tabs and the items panel under them
 function overworldView() {
   const panelTabs = [...$("panel-tabs").children], items = $("items");
   const tabsWidth = panelTabs.reduce((width, tab) => width + tab.offsetWidth, 0);
-  return [canvas.clientWidth, canvas.clientHeight, tabsWidth, $("panel-tabs").offsetHeight, items.offsetWidth, items.offsetHeight];
+  return [canvas.clientWidth, canvas.clientHeight, Math.max(tabsWidth, items.offsetWidth), $("panel-tabs").offsetHeight + items.offsetHeight];
 }
 
 // The picture of the overworld: a canvas with the picture of each world side by side, the light world on the left.

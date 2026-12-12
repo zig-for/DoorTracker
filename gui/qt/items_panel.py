@@ -4,7 +4,7 @@ corner of the map, and its tab opens and closes it. gui/Doors/items.py defines i
 from collections.abc import Callable, Sequence
 from functools import cache, partial
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPalette, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLayout, QVBoxLayout, QWidget
 
@@ -183,14 +183,15 @@ def spread(columns: Sequence[QLayout]) -> QHBoxLayout:
 
 
 def rounded(width: float, height: float) -> QPainterPath:
-    """A rectangle with its top left corner rounded off: the one corner of the tab, and of the panel under it,
+    """A rectangle with its bottom left corner rounded off: the one corner of the panel, and of the tab under it,
     that meets neither the other nor the edge of the map."""
     path = QPainterPath()
-    path.moveTo(0, height)
-    path.lineTo(0, CORNER)
-    path.arcTo(0, 0, 2 * CORNER, 2 * CORNER, 180, -90)
+    path.moveTo(0, 0)
     path.lineTo(width, 0)
     path.lineTo(width, height)
+    path.lineTo(CORNER, height)
+    # A quarter of a circle, from its lowest point round to its leftmost
+    path.arcTo(0, height - 2 * CORNER, 2 * CORNER, 2 * CORNER, 270, -90)
     path.closeSubpath()
     return path
 
@@ -201,7 +202,7 @@ class Tab(QAbstractButton):
     def __init__(self):
         super().__init__()
         self.setFixedSize(36, 16)
-        self.points_down = True
+        self.points_down = False
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -223,20 +224,20 @@ class Body(QWidget):
 
 
 class ItemsPanel(QWidget):
-    def __init__(self, parent: QWidget, tracker: Tracker, toggled: Callable[[bool], None]):
-        """tracker: the panel shows the items and small keys in its progress, and clicks change them.
+    resized = Signal()  # the panel was opened or closed, or its slots were shown or hidden, and it has its new size
+
+    def __init__(self, tracker: Tracker, toggled: Callable[[bool], None]):
+        """The items held: a panel that hangs from the top of the map, with a tab under it that opens and closes it.
+
+        tracker: the panel shows the items and small keys in its progress, and clicks change them.
         toggled(open): called when the tab is clicked. open is True if the panel is closed and should open.
         """
-        super().__init__(parent)
-        column = QVBoxLayout(self)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(0)
+        super().__init__()
+        body_over_tab = QVBoxLayout(self)
+        body_over_tab.setContentsMargins(0, 0, 0, 0)
+        body_over_tab.setSpacing(0)
         self.progress = tracker.progress
         self.toggled = toggled
-        self.tab = Tab()
-        # A method, not a lambda: Qt would keep a lambda that holds this panel alive, and with it the window
-        self.tab.clicked.connect(self._tab_clicked)
-        column.addWidget(self.tab, alignment=Qt.AlignmentFlag.AlignRight)
 
         self.body = Body()
         palette = self.body.palette()
@@ -245,7 +246,7 @@ class ItemsPanel(QWidget):
         self.faint = QPalette(palette)  # for a count of no keys
         self.faint.setColor(QPalette.ColorRole.WindowText, QColor("#6a6a72"))
         self.bright = palette
-        column.addWidget(self.body)
+        body_over_tab.addWidget(self.body)
         inside = QVBoxLayout(self.body)
         inside.setContentsMargins(9, 9, 9, 4)
         inside.setSpacing(4)
@@ -283,10 +284,19 @@ class ItemsPanel(QWidget):
             columns.append(column)
             self.counts[dungeon], self.big_keys[dungeon] = count, key
         inside.addLayout(spread(columns))
+
+        self.tab = Tab()
+        # A method, not a lambda: Qt would keep a lambda that holds this panel alive, and with it the window
+        self.tab.clicked.connect(self._tab_clicked)
+        body_over_tab.addWidget(self.tab, alignment=Qt.AlignmentFlag.AlignRight)
         self.held_changed()
 
     def _tab_clicked(self) -> None:
         self.toggled(self.body.isHidden())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.resized.emit()
 
     def mousePressEvent(self, event):
         # A click between the pictures is not a click on the map under the panel
@@ -300,11 +310,10 @@ class ItemsPanel(QWidget):
             label.setVisible(is_shown(slot, mode))
 
     def set_open(self, is_open: bool) -> None:
-        """Show everything, or only the tab."""
+        """Show everything, or only the tab. The layout this is in gives it its new size."""
         self.body.setVisible(is_open)
-        self.tab.points_down = is_open
+        self.tab.points_down = not is_open
         self.tab.update()
-        self.adjustSize()
 
     def held_changed(self) -> None:
         """Light what progress holds."""

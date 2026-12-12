@@ -132,13 +132,17 @@ def test_a_cell_with_one_of_the_trackers_own_pictures_has_the_screens_pixels(app
     assert slot_picture(SLOTS[0], frozenset(), 2.0).width() == CELL
 
 
+def under_the_settings_panels(window):
+    """Whether the items panel is at the right edge of the map, with its top at the bottom of the settings panels."""
+    items, settings = window.items_panel.geometry(), window.panels.geometry()
+    return items.right() == settings.right() and items.top() == settings.bottom() + 1
+
+
 def test_the_panel_lights_what_is_held(window):
-    page = window.pages["Eastern_Palace"]
-    panel = page.items_panel
+    panel = window.items_panel
     shown = {slot.items[0]: label for slot, label in panel.slots}
-    # In the bottom right corner of the map, with nothing lit before anything is read
-    assert not panel.isHidden()
-    assert panel.geometry().bottomRight() == page.view.rect().bottomRight()
+    # Under the settings panels' tabs, with nothing lit before anything is read
+    assert not panel.isHidden() and under_the_settings_panels(window)
     assert shown["Hammer"].pixmap().toImage() != picture_in_cell("Hammer")
 
     held = frozenset({"Hammer", "Fighter Sword", "Master Sword", "Big Key (Desert Palace)"})
@@ -167,8 +171,8 @@ def test_clicks_go_through_what_a_slot_can_hold_and_right_clicks_go_back():
 
 
 def test_clicking_in_the_panel_sets_what_is_held_in_every_tab(window, app):
-    page, other = window.pages["Eastern_Palace"], window.pages["Thieves_Town"]
-    panel = page.items_panel
+    other = window.pages["Thieves_Town"]
+    panel = window.items_panel
     shown = {slot.items[0]: label for slot, label in panel.slots}
     left, right = Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton
 
@@ -184,8 +188,8 @@ def test_clicking_in_the_panel_sets_what_is_held_in_every_tab(window, app):
     QTest.mouseClick(panel.big_keys["Thieves_Town"], left)
     assert window.tracker.progress.items == STARTING_ITEMS | {"Hammer", "Big Key (Thieves Town)"}
     assert other.model.check_state(chest) is CheckState.UNROUTED
-    assert other.items_panel.counts["Desert_Palace"].text() == "2"
-    assert other.items_panel.counts["Swamp_Palace"].text() == "0"
+    assert panel.counts["Desert_Palace"].text() == "2"
+    assert panel.counts["Swamp_Palace"].text() == "0"
 
     QTest.mouseClick(shown["Hammer"], right)
     assert window.tracker.progress.items == STARTING_ITEMS | {"Big Key (Thieves Town)"}
@@ -199,7 +203,7 @@ def test_clicking_in_the_panel_sets_what_is_held_in_every_tab(window, app):
 
     # Hearts go up from the three the game starts with, and not back below them
     QTest.mouseClick(panel.hearts, left)
-    assert hearts_held(window.tracker.progress.items) == 4 and other.items_panel.hearts.toolTip() == "4 hearts"
+    assert hearts_held(window.tracker.progress.items) == 4 and panel.hearts.toolTip() == "4 hearts"
     QTest.mouseClick(panel.hearts, right)
     QTest.mouseClick(panel.hearts, right)
     assert hearts_held(window.tracker.progress.items) == 3
@@ -219,18 +223,21 @@ def picture_in_cell(name):
     return cell.toImage()
 
 
-def test_the_tab_closes_the_panel_in_every_tab_and_it_stays_in_its_corner(window):
+def test_the_tab_closes_the_panel_and_it_stays_under_the_settings_panels(window):
     window.tracker.set_held(frozenset({"Hammer"}), {})
-    page, other = window.pages["Eastern_Palace"], window.pages["Desert_Palace"]
-    assert not page.items_panel.body.isHidden()
+    panel = window.items_panel
+    assert not panel.body.isHidden()
 
-    page.items_panel.tab.click()
-    assert page.items_panel.body.isHidden() and other.items_panel.body.isHidden()
-    assert window.tracker.settings["show_items"] is False
-    # Only the tab is left, still in the corner
-    assert not page.items_panel.isHidden()
-    assert page.items_panel.geometry().bottomRight() == page.view.rect().bottomRight()
+    panel.tab.click()
+    QTest.qWait(50)  # the window's layout gives the panel its new size and place
+    assert panel.body.isHidden() and window.tracker.settings["show_items"] is False
+    # Only the tab is left
+    assert not panel.isHidden() and panel.height() == panel.tab.height() and under_the_settings_panels(window)
 
-    page.items_panel.tab.click()
-    assert not page.items_panel.body.isHidden()
-    assert page.items_panel.geometry().bottomRight() == page.view.rect().bottomRight()
+    panel.tab.click()
+    QTest.qWait(50)
+    assert not panel.body.isHidden() and under_the_settings_panels(window)
+    # An open settings panel moves it down
+    window.panels.open("View")
+    QTest.qWait(50)
+    assert under_the_settings_panels(window) and panel.geometry().top() > window.panels.tabs_size()[1]

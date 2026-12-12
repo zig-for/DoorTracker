@@ -36,6 +36,7 @@ from gui.Doors import link_sprite, overworld, rooms
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, OPTIONS, TRACKING_BUTTONS
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Storage, Tracker
 from gui.qt.graph_page import Assets, GraphPage, wait_cursor
+from gui.qt.items_panel import ItemsPanel
 from gui.qt.overworld_page import OverworldPage
 from gui.qt.pickers import BossPicker, EgPicker, EnemyPicker, IconPicker, InteriorPicker
 from gui.qt.settings_panel import SettingsPanels
@@ -121,12 +122,23 @@ class MainWindow(QMainWindow):
         self.device_list.activated.connect(self._device_picked)
         self.devices_changed()
         self.tracking_changed()
+        # The items held, under the settings panels in the same corner. An open settings panel moves it down
+        self.items_panel = ItemsPanel(self.tracker, self._items_tab_clicked)
+        self.items_panel.set_open(settings["show_items"])
+        self.items_panel.show_mode(settings["mode"])
+        # The pages take up both rows. The settings panels are in the first, which is as high as they are, and the
+        # items panel is at the top of the second
         over = QGridLayout()
-        over.addWidget(self.tabs, 0, 0)
+        over.setSpacing(0)
+        over.addWidget(self.tabs, 0, 0, 2, 1)
         over.addWidget(self.panels, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        over.addWidget(self.items_panel, 1, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        over.setRowStretch(1, 1)
         column.addLayout(over, 1)
         self.setCentralWidget(central)
         self.overworld_page = OverworldPage(self, self.tracker.overworld)
+        # The overworld's map is drawn to fit beside the panels
+        self.items_panel.resized.connect(self.overworld_page.update)
         self._add_tab(overworld.TAB, self.overworld_page)
         for name, dungeon in self.tracker.maps.items():
             self.pages[name] = GraphPage(self, dungeon, self.assets, use_gl=not args.no_gl)
@@ -218,6 +230,15 @@ class MainWindow(QMainWindow):
 
     def _credits(self) -> None:
         QMessageBox.about(self, "Credits", CREDITS)
+
+    def _items_tab_clicked(self, is_open: bool) -> None:
+        self.tracker.set_option("show_items", is_open)
+
+    def panels_size(self) -> tuple[int, int]:
+        """(width, height) of the part of a page's top right corner that the settings panels' tabs and the items
+        panel under them are drawn over."""
+        tabs_width, tabs_height = self.panels.tabs_size()
+        return max(tabs_width, self.items_panel.width()), tabs_height + self.items_panel.height()
 
     def _set_option(self, name: str, value: bool | float | str) -> None:
         with wait_cursor() if name in BLOCK_OPTIONS else contextlib.nullcontext():
@@ -326,6 +347,10 @@ class MainWindow(QMainWindow):
             self.panels.controls[name].setEnabled(self.tracker.can_set(name))
         if name == "show_fps":
             self.fps_label.setVisible(value)
+        elif name == "show_items":
+            self.items_panel.set_open(value)
+        elif name == "mode":
+            self.items_panel.show_mode(value)
         for page in self.pages.values():
             page.option_changed(name)
 
@@ -365,6 +390,7 @@ class MainWindow(QMainWindow):
         self.overworld_page.map_changed()
 
     def held_changed(self) -> None:
+        self.items_panel.held_changed()
         for page in self.pages.values():
             page.held_changed()
         self.overworld_page.map_changed()  # what the player can get to on the overworld goes by the items held

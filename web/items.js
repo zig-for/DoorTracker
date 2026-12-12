@@ -1,4 +1,4 @@
-// The items panel, over the bottom right corner of the map. Its contents come from gui/Doors/items.py, as on the desktop.
+// The items panel, under the settings panels over the top right corner of the map. Its contents come from gui/Doors/items.py, as on the desktop.
 
 const itemCells = { slots: [], hearts: null, smallKeys: {}, bigKeys: {} };
 const shownSlots = []; // the JSON of each slot as last shown

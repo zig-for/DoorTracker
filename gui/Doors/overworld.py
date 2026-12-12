@@ -510,15 +510,14 @@ def picture_point(in_dark_world: bool, x: float, y: float) -> tuple[float, float
 
 @dataclass(frozen=True)
 class View:
-    """The area the map is drawn in, and the two panels that the UI draws over the area's right corners. All sizes
-    are in view pixels. A panel that is not there has a size of 0."""
+    """The area the map is drawn in, and the part of its top right corner that the UI draws its panels over. All
+    sizes are in view pixels."""
 
     width: float
     height: float
-    top_panel_width: float = 0  # the panel over the top right corner: the tabs of the settings panels
-    top_panel_height: float = 0
-    bottom_panel_width: float = 0  # the panel over the bottom right corner: the items panel
-    bottom_panel_height: float = 0
+    # Of the rectangle that holds the tabs of the settings panels and the items panel under them. 0 with no panels
+    panels_width: float = 0
+    panels_height: float = 0
 
 
 @dataclass(frozen=True)
@@ -539,17 +538,17 @@ class Fit:
 
 
 def fit(view: View) -> Fit:
-    """Fit the picture in the part of the view that neither panel covers, so that nothing on the map is under a
-    panel. Two rectangles are clear of both panels: the one to the left of them, and the one between them. The
+    """Fit the picture in the part of the view that the panels do not cover, so that nothing on the map is under a
+    panel. Two rectangles are clear of the panels: the one to the left of them, and the one under them. The
     picture is centred in whichever of the two it is drawn larger in."""
-    left_of_panels = (0.0, 0.0, view.width - max(view.top_panel_width, view.bottom_panel_width), view.height)
-    between_panels = (0.0, view.top_panel_height, view.width, view.height - view.top_panel_height - view.bottom_panel_height)
+    left_of_panels = (0.0, 0.0, view.width - view.panels_width, view.height)
+    under_panels = (0.0, view.panels_height, view.width, view.height - view.panels_height)
 
     def scale_in(area: tuple[float, float, float, float]) -> float:
         _left, _top, width, height = area
         return max(0.0, min(width / PICTURE_WIDTH, height / PICTURE_HEIGHT))
 
-    left, top, width, height = max(left_of_panels, between_panels, key=scale_in)
+    left, top, width, height = max(left_of_panels, under_panels, key=scale_in)
     scale = scale_in((left, top, width, height))
     return Fit(scale, left + (width - PICTURE_WIDTH * scale) / 2, top + (height - PICTURE_HEIGHT * scale) / 2)
 

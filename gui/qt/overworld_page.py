@@ -40,9 +40,8 @@ class OverworldPage(QWidget):
         self.top.status.setText(overworld.status_text(self.overworld_map.model, self._spot_under_mouse))
 
     def view(self) -> overworld.View:
-        """The page's area. The window draws the settings panels' tabs over its top right corner. This page has no
-        items panel."""
-        return overworld.View(self.width(), self.height(), *self.top.panels.tabs_size())
+        """The page's area. The window draws its panels over the top right corner."""
+        return overworld.View(self.width(), self.height(), *self.top.panels_size())
 
     def _spot_at(self, position: QPointF) -> overworld.Spot | None:
         return overworld.spot_at(self.overworld_map.model, position.x(), position.y(), self.view())
