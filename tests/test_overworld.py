@@ -1,6 +1,7 @@
 """The overworld's map: which interior is behind each entrance, set by hand, read from the game, and saved."""
 
 import asyncio
+import math
 
 import pytest
 import yaml
@@ -166,17 +167,36 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     shuffled.record("Library", "Old Man Cave (East)")
     shuffled.record("Bat Cave Drop", WELL_DROP)
     shuffled.record("Sanctuary", WELL_CAVE)
-    lines = overworld.cave_lines(shuffled)
-    ends = {frozenset({(line.x, line.y), (line.other_x, line.other_y)}) for line in lines}
-    assert ends == {
-        frozenset(overworld.spot_picture_point(ENTRANCES[name]) for name in pair)
-        for pair in ((SHOP, "Library"), ("Bat Cave Drop", "Sanctuary"))
-    }
-    assert lines[0].colour != lines[1].colour
-    # A cave with three entrances has a line between each two of them
+    def lines_by_ends():
+        """(the entrance a line starts at, the entrance it ends at) -> the line."""
+        entrance_at = {overworld.spot_picture_point(entrance): entrance.name for entrance in ENTRANCES.values()}
+        return {(entrance_at[line.x, line.y], entrance_at[line.other_x, line.other_y]): line for line in overworld.cave_lines(shuffled)}
+
+    # Both caves can only be walked through one way: from the west end down off a ledge to the east end, and from
+    # where the hole lands out by the door. Their lines start where the player goes in
+    lines = lines_by_ends()
+    assert lines.keys() == {(SHOP, "Library"), ("Bat Cave Drop", "Sanctuary")}
+    assert lines[SHOP, "Library"].colour != lines["Bat Cave Drop", "Sanctuary"].colour
+    for line in lines.values():
+        # The arrowhead is at the middle of the line and points at the end the player comes out by
+        point, *back_corners = line.arrowhead
+        assert point == ((line.x + line.other_x) / 2, (line.y + line.other_y) / 2)
+        for corner in back_corners:
+            assert math.dist(corner, (line.x, line.y)) < math.dist(corner, (line.other_x, line.other_y))
+    # A cave with three entrances that can be walked through every way has a line between each two of them, and
+    # no arrowheads
     for entrance, end in zip(("Chicken House", "Bush Covered House", "Light World Bomb Hut"), ("Top", "Middle", "Bottom")):
         shuffled.record(entrance, f"Paradox Cave ({end})")
-    assert len(overworld.cave_lines(shuffled)) == 5
+    paradox_lines = [line for ends, line in lines_by_ends().items() if ends not in lines]
+    assert len(paradox_lines) == 3 and not any(line.arrowhead for line in paradox_lines)
+    # Two entrances of a cave have no line if the player cannot walk from either to the other: both of these drop
+    # down to a third
+    shuffled.record("Tavern North", "Spectacle Rock Cave Peak")
+    shuffled.record("Snitch Lady (East)", "Spectacle Rock Cave")
+    assert len(lines_by_ends()) == 5
+    shuffled.record("Snitch Lady (West)", "Spectacle Rock Cave (Bottom)")
+    assert {("Tavern North", "Snitch Lady (West)"), ("Snitch Lady (East)", "Snitch Lady (West)")} <= lines_by_ends().keys()
+    assert len(lines_by_ends()) == 7
 
 
 def test_the_markers_and_the_status_line_show_what_is_known():

@@ -609,14 +609,23 @@ function drawOverworld() {
   if (image) context.drawImage(image, 0, 0, ...view.pictureSize);
   context.lineCap = "round";
   for (const line of view.caveLines) {
-    // The line, on a wider one in the colour of its edge
-    for (const [colour, width] of [[line.edge, line.edge_width], [line.colour, line.width]]) {
-      context.strokeStyle = colour;
+    const arrowhead = new Path2D();
+    line.arrowhead.forEach(([x, y], corner) => (corner ? arrowhead.lineTo(x, y) : arrowhead.moveTo(x, y)));
+    arrowhead.closePath();
+    // The line and its arrowhead in the colour of their edge, wider, and then in their own colour on top
+    for (const [colour, width, arrowheadOutline] of [[line.edge, line.edge_width, line.edge_width - line.width], [line.colour, line.width, 0]]) {
+      context.strokeStyle = context.fillStyle = colour;
       context.lineWidth = width;
       context.beginPath();
       context.moveTo(line.x, line.y);
       context.lineTo(line.other_x, line.other_y);
       context.stroke();
+      context.fill(arrowhead);
+      // A canvas ignores a line width of 0 and keeps the one before
+      if (arrowheadOutline) {
+        context.lineWidth = arrowheadOutline;
+        context.stroke(arrowhead);
+      }
     }
   }
   context.lineCap = "butt";

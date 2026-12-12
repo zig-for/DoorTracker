@@ -206,6 +206,19 @@ def curve(line: Line, pos: Mapping[Node, Sequence[float]]) -> Curve:
     return Curve((ax, ay), controls, (bx, by), arrow)
 
 
+# Between the direction an arrowhead points in and each of its two sides, in radians
+ARROWHEAD_HALF_ANGLE = 0.4
+
+
+def arrowhead(tip: Vector, tail: Vector, side: float) -> tuple[Vector, ...]:
+    """The three corners of an arrowhead that has its point at tip and points away from tail, the point first. side:
+    the length of each of the two sides that meet at the point."""
+    (tip_x, tip_y), (tail_x, tail_y) = tip, tail
+    direction = math.atan2(tip_y - tail_y, tip_x - tail_x)
+    back_corners = ((tip_x - side * math.cos(angle), tip_y - side * math.sin(angle)) for angle in (direction - ARROWHEAD_HALF_ANGLE, direction + ARROWHEAD_HALF_ANGLE))
+    return (tip, *back_corners)
+
+
 def dot_corners(model: GraphModel, door: str) -> Corners:
     """The corners of a door's dot, for a radius of 1: those of a hole or of where a hole lands. Empty for any other
     door, whose dot is a circle."""

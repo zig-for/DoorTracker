@@ -52,6 +52,8 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
+# The length of each side of the arrowhead on the line of a cave that can only be walked through one way
+CAVE_ARROWHEAD_SIDE = 14
 
 # The parts of the game's save data that hold the flags of the checks on the overworld itself. Table -> (offset in
 # the save data, length in bytes). sni_tracker.py reads them along with the dungeon checks' tables. One of those, the
@@ -228,6 +230,22 @@ def _cave_region_entered(entrance: str) -> str | None:
     return target if target in CAVE_REGIONS else _CAVE_REGION_OF_EXIT.get(target)
 
 
+def _cave_regions_walked_to(first_region: str) -> dict[str, int]:
+    """The regions of a cave that the player can walk to from one of them, that one included -> how many regions
+    they cross on the shortest way there. Some exits between regions go one way only. Whether the player has the
+    items an exit asks for is not looked at."""
+    regions_crossed = {first_region: 0}
+    # In the order they are reached. The loop goes on through the regions it adds
+    regions_to_leave = [first_region]
+    for region in regions_to_leave:
+        for way_out in CAVE_REGIONS[region].exits:
+            region_led_to = CONNECTIONS_INSIDE_CAVES.get(way_out.name)
+            if region_led_to is not None and region_led_to not in regions_crossed:
+                regions_crossed[region_led_to] = regions_crossed[region] + 1
+                regions_to_leave.append(region_led_to)
+    return regions_crossed
+
+
 def _locations_by_entrance() -> dict[str, list[str]]:
     """Entrance -> the locations in the cave or house it leads to in the original game, by the randomizer's names.
 
@@ -239,20 +257,10 @@ def _locations_by_entrance() -> dict[str, list[str]]:
         first_region = _cave_region_entered(entrance)
         if first_region is None:
             continue
-        crossed = 0
-        reached, at_this_distance = {first_region}, [first_region]
-        while at_this_distance:
-            next_regions = []
-            for name in at_this_distance:
-                for location in CAVE_REGIONS[name].locations:
-                    if location.name not in closest or crossed < closest[location.name][0]:
-                        closest[location.name] = (crossed, entrance)
-                for way_out in CAVE_REGIONS[name].exits:
-                    leads_to = CONNECTIONS_INSIDE_CAVES.get(way_out.name)
-                    if leads_to is not None and leads_to not in reached:
-                        reached.add(leads_to)
-                        next_regions.append(leads_to)
-            at_this_distance, crossed = next_regions, crossed + 1
+        for region, crossed in _cave_regions_walked_to(first_region).items():
+            for location in CAVE_REGIONS[region].locations:
+                if location.name not in closest or crossed < closest[location.name][0]:
+                    closest[location.name] = (crossed, entrance)
     by_entrance: dict[str, list[str]] = {}
     for location, (_crossed, entrance) in closest.items():
         by_entrance.setdefault(entrance, []).append(location)
@@ -279,27 +287,43 @@ def _checks() -> dict[str, Check]:
 CHECKS = _checks()
 
 
-def _caves_with_several_interiors() -> list[frozenset[str]]:
-    """The caves and houses that have more than one interior, each as its interiors' display names: the two ends
-    of a cave through a mountain, or where a hole lands and the door out of there. The player can walk from one
-    interior of a cave to another inside it, at least one way. A dungeon is not one: its own map has its entrances."""
+def _caves_with_several_interiors() -> list[dict[str, frozenset[str]]]:
+    """The caves and houses that have more than one interior: the two ends of a cave through a mountain, or where
+    a hole lands and the door out of there. A dungeon is not one: its own map has its entrances.
+
+    Each cave is its interiors' display names -> the cave's other interiors that the player can walk to from that
+    one and go out by. Some caves can only be crossed one way, and a hole's interior is never walked to, as the
+    player cannot go back up the hole."""
     # Two regions are in the same cave if an exit of one leads to the other
     cave_of_region = {name: {name} for name in CAVE_REGIONS}
     for way_out, region_led_to in CONNECTIONS_INSIDE_CAVES.items():
         joined = cave_of_region[_CAVE_REGION_OF_EXIT[way_out]] | cave_of_region[region_led_to]
         for name in joined:
             cave_of_region[name] = joined
-    interiors_by_cave: dict[frozenset[str], set[str]] = {}
+    # For each cave, by its regions: interior -> (the region the player comes into, whether they fell in by a hole)
+    interiors_by_cave: dict[frozenset[str], dict[str, tuple[str, bool]]] = {}
     for entrance in ENTRANCES.values():
         region = _cave_region_entered(entrance.name)
         if region is not None:
-            interiors_by_cave.setdefault(frozenset(cave_of_region[region]), set()).add(INTERIOR_NAMES[entrance.own_interior])
-    return [frozenset(interiors) for interiors in interiors_by_cave.values() if len(interiors) > 1]
+            interiors_by_cave.setdefault(frozenset(cave_of_region[region]), {})[INTERIOR_NAMES[entrance.own_interior]] = (region, entrance.is_hole)
+    caves = []
+    for interiors in interiors_by_cave.values():
+        if len(interiors) > 1:
+            # The door out of an interior is in the region the player comes into by that door
+            regions_with_door_out = {region: interior for interior, (region, is_hole) in interiors.items() if not is_hole}
+            caves.append(
+                {
+                    interior: frozenset(regions_with_door_out[other] for other in _cave_regions_walked_to(region) if other in regions_with_door_out)
+                    - {interior}
+                    for interior, (region, _is_hole) in interiors.items()
+                }
+            )
+    return caves
 
 
 CAVES_WITH_SEVERAL_INTERIORS = _caves_with_several_interiors()
 # Only one entrance leads to each of their interiors, so a cave's interiors are found at different entrances
-assert all(interiors <= SINGLE_INTERIORS for interiors in CAVES_WITH_SEVERAL_INTERIORS)
+assert all(interiors.keys() <= SINGLE_INTERIORS for interiors in CAVES_WITH_SEVERAL_INTERIORS)
 
 # What the mouse can be over on the map
 Spot = Entrance | Check
@@ -582,21 +606,34 @@ class CaveLine:
     other_x: float  # the other's
     other_y: float
     colour: str
+    # The corners of an arrowhead at the middle of the line, if the player can only walk through the cave from the
+    # first marker to the other. Empty if they can walk both ways
+    arrowhead: tuple[drawing.Vector, ...] = ()
     width: float = CAVE_LINE_WIDTH
-    # The line is drawn on a wider line of this colour, so that it shows on any part of the picture
+    # The line and its arrowhead are drawn on wider ones of this colour, so that they show on any part of the picture
     edge: str = style.CAVE_LINE_EDGE
     edge_width: float = CAVE_LINE_WIDTH + 2 * CAVE_LINE_EDGE
 
 
 def cave_lines(overworld: Overworld) -> list[CaveLine]:
-    """A line between each two entrances in entrances_drawn that are found to lead into the same cave: see
-    CAVES_WITH_SEVERAL_INTERIORS. Each cave has its own colour, whichever of its entrances are found."""
+    """A line between each two entrances in entrances_drawn that are found to lead into the same cave, if the player
+    can walk from one to the other inside it: see CAVES_WITH_SEVERAL_INTERIORS. Each cave has its own colour,
+    whichever of its entrances are found."""
     entrance_found_for = {overworld.leads_to(entrance.name): entrance for entrance in entrances_drawn(overworld)}
     colours = style.link_colours(len(CAVES_WITH_SEVERAL_INTERIORS))
     lines = []
-    for interiors, colour in zip(CAVES_WITH_SEVERAL_INTERIORS, colours, strict=True):
-        ends = [spot_picture_point(entrance_found_for[interior]) for interior in sorted(interiors) if interior in entrance_found_for]
-        lines += [CaveLine(*end, *other_end, colour) for end, other_end in itertools.combinations(ends, 2)]
+    for walked_to, colour in zip(CAVES_WITH_SEVERAL_INTERIORS, colours, strict=True):
+        interiors_found = [interior for interior in sorted(walked_to) if interior in entrance_found_for]
+        for interior, other in itertools.combinations(interiors_found, 2):
+            walked_there, walked_back = other in walked_to[interior], interior in walked_to[other]
+            if not (walked_there or walked_back):
+                continue
+            walked_from, walked_into = (interior, other) if walked_there else (other, interior)
+            (x, y), (other_x, other_y) = (spot_picture_point(entrance_found_for[end]) for end in (walked_from, walked_into))
+            arrowhead = ()
+            if not (walked_there and walked_back):
+                arrowhead = drawing.arrowhead(((x + other_x) / 2, (y + other_y) / 2), (x, y), CAVE_ARROWHEAD_SIDE)
+            lines.append(CaveLine(x, y, other_x, other_y, colour, arrowhead))
     return lines
 
 
