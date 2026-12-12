@@ -1,6 +1,7 @@
 """The paths of the page's pictures. build.py writes the files, and page.py sends the paths to page.js."""
 
-OVERWORLD_PATH = "overworld.png"  # the picture of the overworld: gui/Doors/overworld.py's PICTURE_FILE
+# The picture of each world of the overworld, the light world first: gui/Doors/pictures.py's WORLD_PICTURE_FILES
+WORLD_PATHS = ("overworld/lightworld.png", "overworld/darkworld.png")
 
 
 def icon_path(name: str) -> str:

@@ -6,12 +6,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPixmap
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QWidget
 
-from gui.Doors import overworld
+from gui.Doors import overworld, pictures
 from gui.Doors.style import BACKGROUND
-from gui.qt.graph_page import draw_dot, draw_player, draw_square
+from gui.qt.graph_page import draw_dot, draw_player, draw_square, pixmap
 
 if TYPE_CHECKING:
     from DoorsTracker import MainWindow
@@ -25,7 +25,7 @@ class OverworldPage(QWidget):
         super().__init__()
         self.top = top
         self.overworld_map = overworld_map
-        self._picture = QPixmap(str(overworld.PICTURE_FILE))
+        self._picture = pixmap(pictures.overworld())
         self._spot_under_mouse: overworld.Spot | None = None
         self.setMouseTracking(True)  # mouse moves are reported with no button down, for the status line
 

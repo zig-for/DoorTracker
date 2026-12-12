@@ -578,6 +578,25 @@ function overworldView() {
   return [canvas.clientWidth, canvas.clientHeight, tabsWidth, $("panel-tabs").offsetHeight, items.offsetWidth, items.offsetHeight];
 }
 
+// The picture of the overworld: a canvas with the picture of each world side by side, the light world on the left.
+// They are put in one picture so that no line shows where they meet when it is drawn scaled. null until the worlds'
+// pictures have loaded
+let bothWorlds = null;
+function overworldPicture() {
+  if (bothWorlds) return bothWorlds;
+  const worlds = contents.overworld.worldPictures.map((url) => picture(url));
+  if (!worlds.every(Boolean)) return null;
+  bothWorlds = document.createElement("canvas");
+  bothWorlds.width = worlds.reduce((width, world) => width + world.naturalWidth, 0);
+  bothWorlds.height = worlds[0].naturalHeight;
+  let left = 0;
+  for (const world of worlds) {
+    bothWorlds.getContext("2d").drawImage(world, left, 0);
+    left += world.naturalWidth;
+  }
+  return bothWorlds;
+}
+
 function drawOverworld() {
   const view = JSON.parse(ui.overworld_scene(...overworldView()));
   clearCanvas(view.background);
@@ -585,7 +604,8 @@ function drawOverworld() {
   const { scale, left, top } = view.fit, ratio = devicePixelRatio;
   context.setTransform(scale * ratio, 0, 0, scale * ratio, left * ratio, top * ratio);
   context.imageSmoothingEnabled = true;
-  const image = picture(contents.overworld.picture);
+  context.imageSmoothingQuality = "high"; // the picture has more pixels than a small window shows
+  const image = overworldPicture();
   if (image) context.drawImage(image, 0, 0, ...view.pictureSize);
   for (const check of view.checks) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
   for (const dot of view.dots) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);

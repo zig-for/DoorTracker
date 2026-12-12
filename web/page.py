@@ -27,7 +27,7 @@ from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
-from pictures import OVERWORLD_PATH, boss_path, enemy_path, icon_path, item_path, room_path
+from pictures import WORLD_PATHS, boss_path, enemy_path, icon_path, item_path, room_path
 
 SNI_PORT = 8190  # SNI's gRPC-web port
 LEFT_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON = 0, 1, 2  # MouseEvent.button values
@@ -238,7 +238,7 @@ class Page:
         return json.dumps(
             {
                 "dungeons": list(self.tracker.maps),
-                "overworld": {"tab": overworld.TAB, "picture": OVERWORLD_PATH},
+                "overworld": {"tab": overworld.TAB, "worldPictures": WORLD_PATHS},
                 "panels": panels,
                 "settings": self.tracker.settings,
                 "slowOptions": list(BLOCK_OPTIONS),

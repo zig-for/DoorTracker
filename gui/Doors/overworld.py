@@ -7,13 +7,14 @@ original game each entrance leads to its own interior. In a seed with entrance s
 interior, and the tracker records which one when the player enters it or when the user sets it by hand.
 
 Positions are in game pixels within one world. A world is WORLD_SIDE pixels wide and tall. The overworld picture has
-the light world on the left and the dark world on the right, each PICTURE_WORLD_SIDE picture pixels wide and tall.
+the light world on the left and the dark world on the right. What is drawn on it is placed and sized in picture
+pixels, of which each world is PICTURE_WORLD_SIDE wide and tall. The picture's file can have more pixels than that:
+it is drawn PICTURE_WIDTH by PICTURE_HEIGHT whatever its size (gui/Doors/pictures.py has it).
 """
 
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
@@ -30,7 +31,6 @@ from ALttPDoorRandomizer.source.overworld import EntranceShuffle2  # noqa: E402
 from ALttPDoorRandomizer.source.overworld.EntranceData import door_addresses  # noqa: E402
 
 TAB = "Overworld"  # the name of the overworld's tab, and the overworld map's key in a tracker file
-PICTURE_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "maps" / "overworld.png"
 WORLD_SIDE = 4096
 PICTURE_WORLD_SIDE = 512
 PICTURE_WIDTH, PICTURE_HEIGHT = PICTURE_WORLD_SIDE * 2, PICTURE_WORLD_SIDE

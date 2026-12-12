@@ -10,9 +10,12 @@ from PIL import Image, ImageDraw
 from data.doors_sprite_data import CHICKEN, ITEM_SHEET_PATH, POT, POT_PATH, all_icons
 from data.room_bounds import room_bounds
 from gui.Doors import bosses, items, kill_rooms
+from gui.Doors.randomizer import FOLDER
 from gui.Doors.rooms import SUPERTILE, Tile, has_dead_rooms
 
 ICON = 16  # side of a door icon, in pixels
+# The randomizer's picture of each world, the light world first. Each is of the whole world, and they are the same size
+WORLD_PICTURE_FILES = tuple(FOLDER / "data" / "overworld" / name for name in ("lightworld.png", "darkworld.png"))
 
 
 @functools.cache
@@ -33,6 +36,16 @@ def room(whole: Image.Image, tile: Tile, trimmed: bool = False) -> Image.Image:
         for left, top, right, bottom in bounds["dead"]:
             draw.rectangle((left - 2, top - 2, right + 1, bottom + 1), fill=tuple(bounds["background"]))
     return picture
+
+
+def overworld() -> Image.Image:
+    """The picture of the overworld: both worlds side by side, the light world on the left. They are put in one
+    picture so that no line shows where they meet when it is drawn scaled."""
+    worlds = [_read(file) for file in WORLD_PICTURE_FILES]
+    both = Image.new("RGB", (sum(world.width for world in worlds), worlds[0].height))
+    for number, world in enumerate(worlds):
+        both.paste(world, (number * world.width, 0))
+    return both
 
 
 def item(name: str) -> Image.Image:

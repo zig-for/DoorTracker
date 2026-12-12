@@ -34,7 +34,7 @@ import gui.Doors.view  # noqa: E402, F401
 from data.doors_sprite_data import CHICKEN, POT, all_icons  # noqa: E402
 from gui.Doors import bosses, items, kill_rooms, overworld, pictures  # noqa: E402
 from gui.Doors.rooms import SUPERTILES, has_dead_rooms  # noqa: E402
-from pictures import OVERWORLD_PATH, boss_path, icon_path, item_path, room_path  # noqa: E402
+from pictures import WORLD_PATHS, boss_path, icon_path, item_path, room_path  # noqa: E402
 
 
 def build_python() -> None:
@@ -86,7 +86,9 @@ def build_pictures() -> None:
     for name in bosses.BOSSES:
         pictures.boss(name).save(DIST / boss_path(name))
     shutil.copytree(kill_rooms.PICTURES, DIST / "enemies")
-    shutil.copy(overworld.PICTURE_FILE, DIST / OVERWORLD_PATH)
+    (DIST / "overworld").mkdir()
+    for file, path in zip(pictures.WORLD_PICTURE_FILES, WORLD_PATHS, strict=True):
+        shutil.copy(file, DIST / path)
 
 
 def build_id() -> str:

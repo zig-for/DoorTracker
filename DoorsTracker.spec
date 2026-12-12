@@ -13,6 +13,8 @@ a = Analysis(
     datas=[(f'ALttPDoorRandomizer/{name}', 'ALttPDoorRandomizer') for name in ('Rules.py', 'BaseClasses.py', 'InitialSram.py', 'Doors.py', 'Bosses.py', 'OverworldShuffle.py')]
     # and its item pictures, for the items panel
     + [('ALttPDoorRandomizer/data/itemgfx', 'ALttPDoorRandomizer/data/itemgfx')]
+    # and its pictures of the two worlds, for the overworld's map
+    + [(f'ALttPDoorRandomizer/data/overworld/{name}', 'ALttPDoorRandomizer/data/overworld') for name in ('lightworld.png', 'darkworld.png')]
     # and its tables of what each weapon does to each enemy, which its kill room rule reads
     + [(f'ALttPDoorRandomizer/source/enemizer/{name}', 'ALttPDoorRandomizer/source/enemizer') for name in ('damage_table.yaml', 'enemy_damage_table.yaml')],
     hiddenimports=[],
