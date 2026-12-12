@@ -435,6 +435,24 @@ def test_each_entrance_is_on_its_own_door_unless_the_lobbies_are_shuffled():
     assert entrances() == own
 
 
+def test_a_room_that_nothing_links_to_the_map_is_put_near_the_middle_of_the_view():
+    model = new_model("Hyrule_Castle", lobby_shuffle=True)
+    before = positions(model)
+    # The view is on a place well off the one room on the map
+    model.view_centre = (2000.0, -900.0)
+    model.settings["lobby_shuffle"] = False
+    model.lobby_shuffle_changed()
+    model.update()
+
+    lobbies = {model.rooms.node(door) for door in model.original_lobbies()}
+    assert len(lobbies) == 4 and not lobbies & set(before)
+    for lobby in lobbies:
+        x, y = model.pos[lobby]
+        assert abs(x - model.view_centre[0]) < 3 * THUMB and abs(y - model.view_centre[1]) < 3 * THUMB
+    # The room that was there has not moved
+    assert {node: positions(model)[node] for node in before} == before
+
+
 def test_a_drop_the_player_put_on_a_landing_is_still_there_when_the_seeds_map_is_shown():
     drop, landing = "Skull Drop Entrance Right", "Skull Boss Drop Entrance"
     seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))

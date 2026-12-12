@@ -99,6 +99,10 @@ JOIN_GAP = 4  # gap between joined rooms
 ENTRANCE_BOX: Box = (-14.0, -14.0, 14.0, 16.0)  # the node of an entrance: its marker, a square or a triangle, with a margin
 ENTRANCE_NAME: Box = (-30.0, 16.0, 30.0, 30.0)  # where an entrance's name is drawn, under its node
 SNAP = THUMB / 8  # grid for joined rooms along the shared wall
+# The places tried for a block that nothing links to the map (GraphModel._free_spot_in_view): the distance between two
+# next to each other, and each place in steps of that from the middle of the view, the nearest first
+LOOSE_SPOT_PITCH = THUMB / 2
+LOOSE_SPOT_STEPS = sorted(((x, y) for x in range(-24, 25) for y in range(-24, 25)), key=lambda step: (math.hypot(*step), step))
 
 
 @dataclass(eq=False)
@@ -311,6 +315,8 @@ class GraphModel:
         self.pos: dict[Node, list[float]] = {}  # [x, y] of the supertile centre, world units
         self.fixed: set[Node] = set()  # pinned
         self.unsettled: set[Node] = set()  # new, movable by the incremental layout
+        # The point at the middle of the UI's view, in world coordinates. None if it is not known
+        self.view_centre: tuple[float, float] | None = None
         self.compact: set[Node] = set()
         self.blocks = Blocks()
         self.doors_available: set[str] = set()
@@ -1775,6 +1781,8 @@ class GraphModel:
             elif self.player and self.player.node in self.pos and self.player.node not in self.blocks.of(root):
                 px, py = self.pos[self.player.node]
                 self._place_block(root, px + THUMB + LINK_GAP * 2, py + 20.0)
+            elif not full and (free_spot := self._free_spot_in_view(root)) is not None:
+                self._place_block(root, *free_spot)
             else:
                 max_x = max(p[0] for p in placed)
                 min_y = min(p[1] for p in placed)
@@ -1824,6 +1832,38 @@ class GraphModel:
             linked.update(self.blocks.of(self.rooms.node(edge.a)))
             linked.update(self.blocks.of(self.rooms.node(edge.b)))
         self.unsettled -= linked
+
+    def _free_spot_in_view(self, root: Node) -> tuple[float, float] | None:
+        """Where to put the root of a block that nothing links to the map, so that the block is as near as it can be
+        to the middle of the UI's view and out of the solver's reach from every block that has a position: the solver
+        then moves none of those for it. Without view_centre it is put near the middle of the map, which is where a
+        UI that fits the map to its view has it. None if no place tried is clear.
+
+        Each block is taken as the circle around it, which keeps it clear whichever shape the solver repels by.
+        """
+        left, top, right, bottom = self.bounds()
+        centre_x, centre_y = self.view_centre or ((left + right) / 2, (top + bottom) / 2)
+        from_root_x, from_root_y, radius = self._block_circle(root)
+        taken = []
+        for placed in self.blocks.members:
+            if placed in self.pos:
+                x, y, placed_radius = self._block_circle(placed)
+                taken.append((self.pos[placed][0] + x, self.pos[placed][1] + y, placed_radius + radius + self.spacing))
+        for step_x, step_y in LOOSE_SPOT_STEPS:
+            x, y = centre_x + step_x * LOOSE_SPOT_PITCH, centre_y + step_y * LOOSE_SPOT_PITCH
+            if all(math.hypot(x - taken_x, y - taken_y) > clear_from for taken_x, taken_y, clear_from in taken):
+                return x - from_root_x, y - from_root_y
+        return None
+
+    def _block_circle(self, root: Node) -> layout.Circle:
+        """The smallest circle around a block's rooms, with its centre given from the position of the block's root."""
+        root_x, root_y = self.blocks.offset[root]
+        corners = []
+        for member in self.blocks.members[root]:
+            x, y = self.blocks.offset[member][0] - root_x, self.blocks.offset[member][1] - root_y
+            for left, top, right, bottom in self.layout_boxes(member):
+                corners.extend((x + corner_x, y + corner_y) for corner_x in (left, right) for corner_y in (top, bottom))
+        return enclosing_circle(corners)
 
     def repulsion_shapes(self) -> list[RepulsionShape]:
         """A RepulsionShape per block, for the debug overlay."""

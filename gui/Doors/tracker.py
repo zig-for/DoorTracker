@@ -182,7 +182,7 @@ class DungeonMap:
         self.model = GraphModel(dungeon_worlds[name], tracker.settings, tracker.progress)
         for option, attribute in MODEL_OPTIONS.items():
             setattr(self.model, attribute, tracker.settings[option])
-        self.camera: Camera | None = None  # the view's camera, saved with the map. None: the UI fits the map to its view
+        self.camera = None
         self._followed: Node | None = None  # the player's node at the last follow_player call
         self.selected_door: str | None = None  # the first door of a link in progress
         self._forces_stale = False  # True: a setting in FORCE_OPTIONS changed, and the layout has not been settled since
@@ -228,6 +228,17 @@ class DungeonMap:
                 self.model.settle(150)
             # Notify the UI even if no room moved: the force settings also change the shapes that Show Repulsion draws
             self._rooms_moved()
+
+    @property
+    def camera(self) -> Camera | None:
+        """The view's camera, saved with the map. None: the UI fits the map to its view."""
+        return self._camera
+
+    @camera.setter
+    def camera(self, camera: Camera | None) -> None:
+        self._camera = camera
+        # The model puts a room that nothing links to the map near the middle of the view
+        self.model.view_centre = None if camera is None else (camera[0], camera[1])
 
     # ----------------------------------------------------------------- saved state
 

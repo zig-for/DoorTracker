@@ -194,7 +194,7 @@ def test_dragging_moves_the_whole_block_and_pins_nothing(window, app):
         QTest.mouseMove(viewport, start + QPoint(10 * step, 4 * step))
     QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start + QPoint(60, 24))
 
-    moves = {n: (model.pos[n][0] - before[n][0], model.pos[n][1] - before[n][1]) for n in before}
+    moves = {n: (round(model.pos[n][0] - before[n][0], 6), round(model.pos[n][1] - before[n][1], 6)) for n in before}
     assert moves[node][0] > 20
     assert {moves[n] for n in block} == {moves[node]}
     assert {moves[n] for n in before if n not in block} <= {(0.0, 0.0)}
@@ -250,7 +250,7 @@ def test_the_player_marker_follows_an_arrival_in_another_part_of_a_split_superti
     before = page._player.pos()
     page.dungeon.arrived(second)
     assert model.player.node == there
-    assert page._player.pos().x() == before.x() + 300
+    assert abs(page._player.pos().x() - (before.x() + 300)) < 1e-6
 
 
 def test_the_arrow_on_the_tab_of_the_players_dungeon_moves_no_tab(window, app):
