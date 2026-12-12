@@ -38,7 +38,7 @@ class JsPage:
     def names(self):
         return [name for name, _arguments in self.calls]
 
-    async def showMenu(self, entries):
+    async def showMenu(self, entries, pictures):
         self.calls.append(("showMenu", json.loads(entries)))
         return self.picks.pop(0)
 

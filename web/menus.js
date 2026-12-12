@@ -54,11 +54,15 @@ addEventListener("pointerdown", (event) => { if (!event.target.closest(".menu"))
 const contextMenu = $("context-menu");
 let menuClosed = () => {}; // resolves showContextMenu's promise
 
-// Shows a context menu at (x, y) in the window. Returns a promise of the label picked, or null
-function showContextMenu(x, y, labels) {
+// Shows a context menu at (x, y) in the window. Returns a promise of the label picked, or null.
+// pictures: label -> the path of the picture shown before it
+function showContextMenu(x, y, labels, pictures = {}) {
   closeContextMenu(null);
+  // With a picture on any label, the labels that have none leave its room empty, so that the labels line up
+  const pictured = (label) => (pictures[label] ? element("img", { src: encodeURI(pictures[label]), alt: "" }) : element("span"));
+  contextMenu.classList.toggle("pictured", Object.keys(pictures).length > 0);
   contextMenu.replaceChildren(...labels.map((label) => {
-    const item = element("button", { textContent: label, onclick: () => closeContextMenu(label) });
+    const item = element("button", { onclick: () => closeContextMenu(label) }, ...(contextMenu.classList.contains("pictured") ? [pictured(label)] : []), label);
     item.setAttribute("role", "menuitem");
     return item;
   }));

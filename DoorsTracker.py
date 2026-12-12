@@ -10,7 +10,7 @@ import functools
 import signal
 import sys
 import traceback
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Mapping
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -36,6 +36,7 @@ from gui.Doors import link_sprite, overworld, rooms
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, OPTIONS, TRACKING_BUTTONS
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Storage, Tracker
 from gui.qt.graph_page import Assets, GraphPage, wait_cursor
+from gui.qt.items_panel import picture
 from gui.qt.overworld_page import OverworldPage
 from gui.qt.pickers import BossPicker, EgPicker, EnemyPicker, IconPicker, InteriorPicker
 from gui.qt.settings_panel import SettingsPanels
@@ -309,9 +310,12 @@ class MainWindow(QMainWindow):
         dialog = InteriorPicker(self, entrance)
         return dialog.choice if dialog.exec() else None
 
-    async def menu(self, *entries: str) -> str | None:
+    async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:
         menu = QMenu(self)
         actions = {menu.addAction(entry): entry for entry in entries}
+        for action, entry in actions.items():
+            if pictures and entry in pictures:
+                action.setIcon(QIcon(picture(pictures[entry])))
         chosen = menu.exec(QCursor.pos())
         menu.deleteLater()
         return actions.get(chosen) if chosen is not None else None

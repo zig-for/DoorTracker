@@ -98,29 +98,31 @@ def test_an_interior_behind_one_entrance_only_is_taken_from_the_entrance_it_was_
         shuffled.record(SHOP, "No Such Cave")
 
 
-def test_the_square_above_a_dungeons_entrance_shows_and_sets_its_medallion():
+def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     tracker = new_tracker(picks=["Ether", None])
     model = tracker.overworld.model
     mire, turtle_rock = overworld.MEDALLION_SPOTS
-    # The square is above the entrance's marker, and the mouse finds it there
+    # The icon is above the entrance's marker, and the mouse finds it there
     x, y = overworld.spot_picture_point(mire)
     entrance_x, entrance_y = overworld.spot_picture_point(ENTRANCES["Misery Mire"])
     assert x == entrance_x and y < entrance_y
     assert overworld.spot_at(model, *overworld.fit(VIEW).view_point(x, y), VIEW) == mire
 
     def pictures():
-        return [square.picture for square in overworld.medallion_squares(model, None)]
+        return [icon.picture for icon in overworld.medallion_icons(model, None)]
 
     assert pictures() == [None, None] and overworld.status_text(model, mire) == "Misery Mire medallion: Unknown"
     asyncio.run(tracker.overworld.click(mire))
     assert tracker.settings["mire_medallion"] == "Ether" and pictures() == ["Ether", None]
+    # The menu has each medallion's picture beside its name
+    assert tracker.ui.menu_pictures == {"Bombos": "Bombos", "Ether": "Ether", "Quake": "Quake"}
     assert overworld.status_text(model, mire) == "Misery Mire medallion: Ether"
     # Closing the menu changes nothing, and a right click sets the medallion back to unknown
     asyncio.run(tracker.overworld.click(mire))
     assert tracker.settings["mire_medallion"] == "Ether"
     asyncio.run(tracker.overworld.right_click(mire))
     assert tracker.settings["mire_medallion"] == "unknown" and pictures() == [None, None]
-    # Recorded entrances are not touched by a click on the square
+    # Recorded entrances are not touched by a click on the icon
     assert model.found == {} and turtle_rock.setting == "turtle_rock_medallion"
 
 

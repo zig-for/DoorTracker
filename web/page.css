@@ -25,6 +25,9 @@ header { display: flex; align-items: center; }
 .menu > button[aria-expanded="true"] + div { display: block; }
 [role="menu"] button { display: flex; justify-content: space-between; width: 100%; padding: 5px 14px 5px 28px; background: none; border: none; text-align: left; white-space: nowrap; }
 #context-menu button { padding-left: 14px; }
+/* A context menu whose entries have pictures: each picture is before its label */
+#context-menu.pictured button { justify-content: flex-start; align-items: center; gap: 8px; }
+#context-menu.pictured button > :first-child { width: 16px; height: 16px; }
 [role="menu"] button:hover, [role="menu"] button:focus-visible { background: var(--hover); outline: none; }
 .menu kbd { margin-left: 24px; color: var(--faint); font: inherit; }
 [role="menuitemcheckbox"] { position: relative; }

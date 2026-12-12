@@ -9,7 +9,7 @@ import asyncio
 import base64
 import dataclasses
 import json
-from collections.abc import Coroutine, Iterable
+from collections.abc import Coroutine, Iterable, Mapping
 
 import js
 from js import page as js_page  # the functions page.js exposes to Python
@@ -167,8 +167,9 @@ class Page:
         offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
         return await js_page.pickInterior(entrance, json.dumps([interior_group(offered.dungeons), interior_group(offered.named)])) or None
 
-    async def menu(self, *entries: str) -> str | None:
-        return await js_page.showMenu(json.dumps(entries)) or None
+    async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:
+        picture_paths = {entry: item_path(name) for entry, name in (pictures or {}).items()}
+        return await js_page.showMenu(json.dumps(entries), json.dumps(picture_paths)) or None
 
     def option_changed(self, name: str) -> None:
         js_page.showOption(name, json.dumps(self.tracker.settings[name]), self.tracker.can_set(name))
@@ -547,8 +548,8 @@ class Page:
                 "checks": checks,
                 "dots": dots,
                 "medallions": [
-                    {**dataclasses.asdict(square), "picture": square.picture and item_path(square.picture)}
-                    for square in overworld.medallion_squares(model, self._spot_under_mouse)
+                    {**dataclasses.asdict(icon), "picture": icon.picture and item_path(icon.picture)}
+                    for icon in overworld.medallion_icons(model, self._spot_under_mouse)
                 ],
                 "player": overworld.player_on_picture(model),
                 "playerHead": None if head is None else base64.b64encode(head).decode(),

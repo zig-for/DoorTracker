@@ -54,7 +54,7 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 # The checks of a cave or house are drawn in a row above its entrance: the distance between the centres of two
 # squares next to each other, and how far the row's centre line is above the entrance's position
 CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
-# A medallion's square: its side, and how far its centre is above the centre of the entrance's marker
+# A medallion's icon: its side, and how far its centre is above the centre of the entrance's marker
 MEDALLION_SIDE, MEDALLION_ABOVE_ENTRANCE = 16, 16
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
@@ -576,10 +576,10 @@ def fit(view: View) -> Fit:
 
 
 def spot_picture_point(spot: Spot) -> tuple[float, float]:
-    """Where the centre of an entrance's marker, of a check's square or of a medallion's square is drawn, in picture
+    """Where the centre of an entrance's marker, of a check's square or of a medallion's icon is drawn, in picture
     pixels.
 
-    An entrance, and a check on the overworld itself, is drawn at its position. A medallion's square is drawn above
+    An entrance, and a check on the overworld itself, is drawn at its position. A medallion's icon is drawn above
     the entrance of its dungeon. A check in a cave or a house is drawn
     in its row above its entrance. The row is centred on the entrance, and moved sideways or down as far as it takes
     to keep every square of it inside the picture of the entrance's world."""
@@ -729,27 +729,28 @@ def _side_and_outline(side: float, is_under_mouse: bool) -> tuple[float, float]:
 
 
 @dataclass(frozen=True)
-class MedallionSquare:
-    """The square at a MedallionSpot. Everything is in picture pixels."""
+class MedallionIcon:
+    """What is drawn at a MedallionSpot. Everything is in picture pixels."""
 
-    x: float  # the square's centre
+    x: float  # the icon's centre
     y: float
-    side: float
-    outline: float  # width of the square's outline
-    # The name of the medallion's picture (gui/Doors/items.py). None if the medallion is not known: the square then
-    # has a question mark in it
-    picture: str | None
-    fill: str = style.PLATE
-    edge: str = style.OUTLINE
+    side: float  # of the medallion's picture, which is square
+    picture: str | None  # medallion_picture of the medallion. None if it is not known
+    blank: DoorLook  # the grey disc drawn in place of the picture of a medallion that is not known
 
 
-def medallion_squares(overworld: Overworld, under_mouse: Spot | None) -> list[MedallionSquare]:
-    """The square of each of MEDALLION_SPOTS, with the medallion its seed setting holds."""
+def medallion_picture(medallion: str) -> str | None:
+    """The name of a medallion's picture (gui/Doors/items.py). None for UNKNOWN_MEDALLION."""
+    return None if medallion == UNKNOWN_MEDALLION else PICTURE_NAMES.get(medallion, medallion)
+
+
+def medallion_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MedallionIcon]:
+    """The icon of each of MEDALLION_SPOTS, for the medallion its seed setting holds."""
     drawn = []
     for spot in MEDALLION_SPOTS:
-        medallion = overworld.settings[spot.setting]
-        picture = None if medallion == UNKNOWN_MEDALLION else PICTURE_NAMES.get(medallion, medallion)
-        drawn.append(MedallionSquare(*spot_picture_point(spot), *_side_and_outline(MEDALLION_SIDE, spot == under_mouse), picture))
+        side, outline = _side_and_outline(MEDALLION_SIDE, spot == under_mouse)
+        blank = DoorLook(style.DOOR_LINKED, style.OUTLINE, side / 2, outline)
+        drawn.append(MedallionIcon(*spot_picture_point(spot), side, medallion_picture(overworld.settings[spot.setting]), blank))
     return drawn
 
 

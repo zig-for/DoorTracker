@@ -102,8 +102,9 @@ class UI(Protocol):
     # What this entrance of the overworld leads to: an InteriorChoice.leads_to of choices.interior_choices
     async def pick_interior(self, entrance: str) -> str | None: ...
 
-    # Shows a context menu at the mouse position and returns the entry picked, or None if the menu was closed
-    async def menu(self, *entries: str) -> str | None: ...
+    # Shows a context menu at the mouse position and returns the entry picked, or None if the menu was closed.
+    # pictures: entry -> the name of the item picture (gui/Doors/items.py) shown beside it
+    async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None: ...
 
     # The methods from option_changed to repaint_maps each tell the UI that some state changed. The UI reads that state
     # again and shows it
@@ -521,14 +522,15 @@ class OverworldMap:
     # ---------------------------------------------------------- called by the UIs
 
     async def click(self, spot: overworld.Spot | None) -> None:
-        """Handle a left click on a check's square, on a medallion's square, on an entrance's marker, or on none of
-        them (None). A check is marked as collected, as on a dungeon's map. A medallion's square gets a menu of the
+        """Handle a left click on a check's square, on a medallion's icon, on an entrance's marker, or on none of
+        them (None). A check is marked as collected, as on a dungeon's map. A medallion's icon gets a menu of the
         medallions. An entrance gets a picker for what it leads to, in a seed with entrance shuffle."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, True)
         elif isinstance(spot, overworld.MedallionSpot):
             medallions = {label: medallion for medallion, label in MEDALLION_CHOICES}
-            picked = await self.tracker.ui.menu(*medallions)
+            pictures = {label: overworld.medallion_picture(medallion) for label, medallion in medallions.items()}
+            picked = await self.tracker.ui.menu(*medallions, pictures={label: picture for label, picture in pictures.items() if picture})
             if picked is not None:
                 self.tracker.set_option(spot.setting, medallions[picked])
         elif spot is not None and self.tracker.settings["entrance_shuffle"]:
@@ -537,7 +539,7 @@ class OverworldMap:
                 self._changed()
 
     async def right_click(self, spot: overworld.Spot | None) -> None:
-        """Handle a right click on a check's square, on a medallion's square, on an entrance's marker, or on none
+        """Handle a right click on a check's square, on a medallion's icon, on an entrance's marker, or on none
         of them (None). A check is marked as not collected, and what is recorded for an entrance is cleared, as on a
         dungeon's map. A medallion is set back to unknown."""
         if isinstance(spot, overworld.Check):
