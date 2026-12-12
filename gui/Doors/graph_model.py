@@ -1309,8 +1309,10 @@ class GraphModel:
                         big_key if way_out in big_key_passages else True,
                     )
                     if items is None or ((not barrier or down & barrier) and all(holds(rule, held, reached) for rule in rules)):
-                        # The door is recorded too: door_state() reads this set to draw the door's dot
-                        gone_out_by.update((way_out, door))
+                        # The door whose dot stands for this way out is recorded too: door_state() reads this set to
+                        # draw the dot. That is the controller door of a dependent passage, and for a hole that is
+                        # not a door, the hole of its group that is one
+                        gone_out_by.update((way_out, door, HOLE_GROUPS.get(way_out, way_out)))
                         for target in leads.get(door, ()):
                             arrive(target, barrier or down)
             if items is None:
