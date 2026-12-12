@@ -248,6 +248,7 @@ def test_the_stairs_inside_a_room_are_not_a_door_passed(tracker, monkeypatch):
 
 
 def test_no_entrance_is_added_when_tracking_starts_with_the_player_in_a_dungeon(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     tile, doors = supertile_with_doors_facing("So")
     here = reading(tile, doors["So"]["x"], doors["So"]["y"])
     rom = rom_with_entrance_at(doors["So"]["name"])
@@ -537,6 +538,7 @@ def test_the_hole_fallen_down_goes_by_where_the_player_is_read_as_they_fall(trac
 
 
 def test_leaving_a_dungeon_before_a_position_is_read_adds_no_entrance(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     tile, doors = supertile_with_doors_facing("So")
     at_door = (tile, doors["So"]["x"], doors["So"]["y"])
     inside, outside = reading(*at_door), reading(*at_door, indoors=False)
@@ -553,6 +555,7 @@ def test_leaving_a_dungeon_before_a_position_is_read_adds_no_entrance(tracker, m
 
 
 def test_loading_another_seed_mid_dungeon_adds_nothing_from_the_old_game(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     # The connection survives a change of ROM, so the tracker still remembers the old game's room
     tracker.ui.answers = [NEW_MAP]
     first, north_door = door_facing("No")
@@ -625,6 +628,7 @@ def test_leaving_a_dungeon_makes_the_door_left_by_an_entrance(tracker, monkeypat
 
 
 def test_a_door_walked_in_by_is_named_as_the_entrance_the_rom_has_there(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     desert = next(number for number, tab in sni_tracker.dungeon_ids.items() if tab == "Desert_Palace")
     east_door, west_door = "Desert East Lobby S", "Desert West S"
     (entry,) = [entry for entry in door_coordinates[DOORS[east_door].tile] if entry["name"] == east_door]
@@ -647,6 +651,7 @@ def test_a_door_walked_in_by_is_named_as_the_entrance_the_rom_has_there(tracker,
 
 
 def test_winning_a_boss_fight_adds_no_entrance(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     # When the fight in a boss's room is won the game puts the player outside. They passed no door, so the door they
     # stood nearest is not an entrance
     tile, doors = supertile_with_doors_facing("So")

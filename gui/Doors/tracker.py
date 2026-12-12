@@ -213,6 +213,8 @@ class DungeonMap:
                 self.model.drops_in_shuffle_changed()
                 if name == "drop_shuffle":
                     self.model.drop_shuffle_changed()
+                else:
+                    self.model.lobby_shuffle_changed()
                 selected = DOORS.get(self.selected_door) if self.selected_door else None
                 if selected is not None and selected.tile not in self.model.tiles:
                     self._select_door(None)

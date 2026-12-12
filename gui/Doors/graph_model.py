@@ -68,6 +68,7 @@ from gui.Doors.rooms import (
     MIRROR_ROUTE,
     MIRROR_ROUTE_ENTRANCE,
     ONE_WAY,
+    ORIGINAL_LOBBIES,
     OUTSIDE,
     ROOM_LINKS,
     SHUFFLED_DROP_DOORS,
@@ -356,11 +357,46 @@ class GraphModel:
         return LANDINGS if self.shuffles_drops_in() else DROP_ENDS
 
     def fixed_tiles(self) -> list[Tile]:
-        """The supertiles that are always on this dungeon's map and cannot be removed: its boss room, and the rooms
-        the drops from outside land in. A seed that shuffles those drops can put their rooms in any dungeon, so with
-        one they are not fixed."""
+        """The supertiles that are always on this dungeon's map and cannot be removed: its boss room, the rooms the
+        drops from outside land in, and its lobbies. A seed that shuffles those drops can put their rooms in any
+        dungeon, so with one they are not fixed. Nor are the lobbies in a seed that shuffles them."""
         drop_tiles = {DOORS[door].tile for door in DROPS_IN} if self.shuffles_drops_in() else set()
-        return [tile for tile in mandatory_tiles[self.tab_world] if tile not in drop_tiles]
+        fixed = [tile for tile in mandatory_tiles[self.tab_world] if tile not in drop_tiles]
+        return fixed + sorted({DOORS[door].tile for door in self.original_lobbies()} - set(fixed))
+
+    def _own_lobbies(self) -> dict[str, str]:
+        """Door -> the entrance of this dungeon that comes in by it in the original game, for the entrances that
+        are walked in by."""
+        return {ORIGINAL_LOBBIES[entrance]: entrance for entrance in dungeon_lobbies[self.tab_world] if entrance in ORIGINAL_LOBBIES}
+
+    def original_lobbies(self) -> dict[str, str]:
+        """The entrances that the seed is known to have on their own doors, as _own_lobbies gives them: all of them
+        in a seed that does not shuffle the lobbies, and none in one that does."""
+        return {} if self.settings.get("lobby_shuffle") else self._own_lobbies()
+
+    def lobby_shuffle_changed(self) -> None:
+        """Bring the map in line with the lobby_shuffle setting, after it has changed. Call update() after it.
+
+        Now shuffled: an entrance that is on its own door is taken off, with its supertile, if nothing else has been
+        tracked in the supertile. Such an entrance is there only because the original game's is.
+        No longer shuffled: an entrance that was tracked on any door but its own is taken off. _sync_model puts each
+        on its own door.
+        """
+        own_lobbies = self._own_lobbies()
+        if self.settings.get("lobby_shuffle"):
+            on_own_door = {lobby.door for lobby in self.lobby_doors if own_lobbies.get(lobby.door) == lobby.lobby}
+            tracked_in = self._tiles_tracked_in(on_own_door)
+            unused = {door for door in on_own_door if DOORS[door].tile not in tracked_in}
+            moved = set()
+        else:
+            unused = set()
+            moved = {lobby.door for lobby in self.lobby_doors if lobby.lobby in own_lobbies.values() and own_lobbies.get(lobby.door) != lobby.lobby}
+        self.lobby_doors = [lobby for lobby in self.lobby_doors if lobby.door not in unused | moved]
+        for door in unused | moved:
+            self.special_doors.pop(door, None)
+        for tile in {DOORS[door].tile for door in unused}:
+            self.remove_tile(tile)
+        self.edited = True
 
     def entrance_only(self, door: str) -> bool:
         """Whether a door is only a way into the dungeon, which gets an entrance marker and no dot: the sanctuary's
@@ -1104,6 +1140,13 @@ class GraphModel:
 
     def _sync_model(self) -> None:
         """Add any supertile referenced by a link or lobby; refresh derived state."""
+        # In a seed that does not shuffle the lobbies, each entrance is on its own door. One that the player has
+        # tracked on another door stays there, and so does anything else they have put on its own door
+        placed = {lobby.lobby for lobby in self.lobby_doors}
+        for door, entrance in self.original_lobbies().items():
+            if door in DOORS and entrance not in placed and door not in self.lobby_door_names():
+                self.add_lobby_door(door, entrance)
+
         used = [door for link in self.door_links for door in (link.door, link.linked_door)]
         used += [lobby.door for lobby in self.lobby_doors]
         for door in used:

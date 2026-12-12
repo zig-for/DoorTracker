@@ -549,9 +549,7 @@ def test_in_a_seed_with_entrance_shuffle_only_an_entrance_that_was_found_leads_a
 
 def test_a_dungeon_is_walked_from_the_entrances_the_player_can_get_to_outside(tracker):
     desert = tracker.maps["Desert_Palace"].model
-    desert.add_lobby_door("Desert Main Lobby S", "Desert South")
-    desert.update()
-    (entrance,) = desert.lobby_doors
+    entrance = next(lobby for lobby in desert.lobby_doors if lobby.lobby == "Desert South")
     # The desert palace opens to the book
     assert not desert.is_way_in(entrance) and not desert.ways_out_reached
     tracker.set_held(frozenset({"Book of Mudora"}), {})
@@ -559,14 +557,11 @@ def test_a_dungeon_is_walked_from_the_entrances_the_player_can_get_to_outside(tr
     # A place marked as one the player can get to is a way in whatever they hold
     tracker.set_held(frozenset(), {})
     desert.annotate("Desert Main Lobby S", REACHABLE, [])
-    assert desert.is_way_in(desert.lobby_doors[0])
+    assert desert.is_way_in(next(lobby for lobby in desert.lobby_doors if lobby.door == "Desert Main Lobby S"))
 
 
 def test_the_way_through_a_dungeon_leads_on_outside(tracker):
     castle = tracker.maps["Hyrule_Castle"].model
-    castle.add_lobby_door("Hyrule Castle Lobby S", "Hyrule Castle South")
-    castle.add_lobby_door("Hyrule Castle West Lobby S", "Hyrule Castle West")
-    castle.update()
     # The castle's west door is on a ledge. Agahnim's tower is entered from the ledge too
     on_ledge = "Hyrule Castle Entrance (West)"
 
@@ -574,16 +569,17 @@ def test_the_way_through_a_dungeon_leads_on_outside(tracker):
         return {entrance.lobby for entrance in castle.lobby_doors if castle.is_way_in(entrance)}
 
     assert on_ledge not in tracker.overworld.model.reached().exits
-    assert ways_in() == {"Hyrule Castle South"}
+    assert ways_in() == {"Hyrule Castle South", "Sanctuary", MIRROR_ROUTE_ENTRANCE}
     castle.add_link("Hyrule Castle Lobby W", "Hyrule Castle West Lobby E")
     castle.update()
     assert on_ledge in tracker.overworld.model.reached().exits
-    assert ways_in() == {"Hyrule Castle South", "Hyrule Castle West"}
+    # The castle's east door is on the ledge as well
+    assert ways_in() == {"Hyrule Castle South", "Hyrule Castle West", "Hyrule Castle East", "Sanctuary", MIRROR_ROUTE_ENTRANCE}
     # Without the link the ledge is no longer reached: it was not reached from anywhere else
     castle.door_links = []
     castle.update()
     assert on_ledge not in tracker.overworld.model.reached().exits
-    assert ways_in() == {"Hyrule Castle South"}
+    assert ways_in() == {"Hyrule Castle South", "Sanctuary", MIRROR_ROUTE_ENTRANCE}
 
 
 def test_every_interior_has_a_name_of_its_own():

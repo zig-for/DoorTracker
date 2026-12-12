@@ -123,6 +123,9 @@ for _pair in interior_doors:
 DROPS_IN = frozenset(DROP_ENTRANCES.values())
 # The doors a seed can make a dungeon entrance that is walked in by: the randomizer puts those on no other door
 LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if door.portalAble)
+# Dungeon entrance that is walked in by, as the randomizer names it -> the door it comes in by in the original game.
+# A seed that does not shuffle the lobbies leaves each there
+ORIGINAL_LOBBIES = {portal.name: portal.door.name for portal in doors_and_portals()[1]}
 MIRROR_ROUTE = "Sanctuary Mirror Route"  # a door that is only a way into the dungeon, drawn as an entrance with no dot
 MIRROR_ROUTE_ENTRANCE = "Sanctuary_Mirror"  # the name of the entrance a dungeon's map has on MIRROR_ROUTE
 
