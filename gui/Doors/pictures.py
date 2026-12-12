@@ -8,16 +8,13 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from data.doors_sprite_data import CHICKEN, ITEM_SHEET_PATH, POT, POT_PATH, all_icons
-from data.interior_rooms import interior_rooms
 from data.room_bounds import room_bounds
 from gui.Doors import bosses, items, kill_rooms
-from gui.Doors.overworld import INTERIOR_NAMES
+from gui.Doors.overworld import INTERIOR_ROOMS
 from gui.Doors.randomizer import FOLDER
 from gui.Doors.rooms import SUPERTILE, Tile, has_dead_rooms, tile_of
 
 ICON = 16  # side of a door icon, in pixels
-# Interior, by its name -> (its supertile's room number, the box of its room in that supertile's picture)
-INTERIOR_ROOMS = {INTERIOR_NAMES[interior]: place for interior, place in interior_rooms.items()}
 # The randomizer's picture of each world, the light world first. Each is of the whole world, and they are the same size
 WORLD_PICTURE_FILES = tuple(FOLDER / "data" / "overworld" / name for name in ("lightworld.png", "darkworld.png"))
 

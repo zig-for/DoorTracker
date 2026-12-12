@@ -11,6 +11,8 @@ from data.worlds_data import World
 from gui.Doors import overworld
 from gui.Doors.rooms import SUPERTILES, Tile
 
+from ALttPDoorRandomizer.source.dungeon.RoomHeader import vanilla_headers  # noqa: E402
+
 Place = tuple[int, int]  # (row, column)
 
 # The icon names in each row of the door icon picker. "Slash Door" is not offered: Fighter Sword marks a slash door.
@@ -81,33 +83,62 @@ class InteriorChoice:
     """A button of the picker for what an overworld entrance leads to."""
 
     leads_to: str  # what overworld.Overworld.record is given: an interior's name, or one of overworld.KINDS
-    text: str  # the button's text. A button of InteriorChoices.pictured does not show it
+    text: str  # the button's text. A button of InteriorChoices.pictured has it over its picture
     row: int  # the button's place in its grid
     column: int
 
 
 @dataclass(frozen=True)
 class InteriorChoices:
-    """The picker for what an overworld entrance leads to. It has three grids."""
+    """The picker for what an overworld entrance leads to: its grids of buttons, from the top."""
 
     # The ways into the dungeons, each by its WAY_IN_TEXTS text
     dungeons: list[InteriorChoice]
     # overworld.KINDS, each by its name. A hole has none
     kinds: list[InteriorChoice]
-    # The caves and houses, each by the picture of its room: pictures.interior
-    pictured: list[InteriorChoice]
+    # The caves and houses, each by the picture of its room (pictures.interior): a grid for the houses, one for the
+    # caves and one for the rooms drawn with a dungeon's tiles. A grid that would be empty is left out
+    pictured: list[list[InteriorChoice]]
 
     def all(self) -> list[InteriorChoice]:
-        return [*self.dungeons, *self.kinds, *self.pictured]
+        return [*self.dungeons, *self.kinds, *(choice for grid in self.pictured for choice in grid)]
 
 
-DUNGEON_CHOICES_ACROSS, KIND_CHOICES_ACROSS, PICTURED_CHOICES_ACROSS = 10, 4, 12
+DUNGEON_CHOICES_ACROSS, KIND_CHOICES_ACROSS, PICTURED_CHOICES_ACROSS = 10, 4, 13
 INTERIOR_PICTURE_SIDE = 72  # of the square a pictured choice's picture is scaled to fit in, in the picker
+# The set of tiles a room is drawn with is the third byte of its header. The game's houses are drawn with one set and
+# its caves with two. A room with any other is drawn with the tiles of a dungeon
+TILE_SET_BYTE, HOUSE_TILE_SET, CAVE_TILE_SETS = 2, 0x03, (0x06, 0x14)
 
 
 def _in_rows(texts: dict[str, str], across: int) -> list[InteriorChoice]:
     """A choice for each of texts (leads_to -> text), in that order, row by row."""
     return [InteriorChoice(leads_to, text, place // across, place % across) for place, (leads_to, text) in enumerate(texts.items())]
+
+
+def _way_in_texts(is_hole: bool) -> dict[str, str]:
+    """Interior that is a way into a dungeon -> its WAY_IN_TEXTS text: an entrance of a dungeon, or a drop into one."""
+    dungeon_interiors = overworld.DUNGEON_WAYS_IN
+    return {
+        dungeon_interiors[way_in]: text
+        for way_in, text in WAY_IN_TEXTS.items()
+        if way_in in dungeon_interiors and overworld.ENTRANCES[dungeon_interiors[way_in]].is_hole == is_hole
+    }
+
+
+def pictured_interiors(is_hole: bool) -> list[str]:
+    """The interiors offered by a picture, in the order of their names: those that are not a way into a dungeon."""
+    way_in_texts = _way_in_texts(is_hole)
+    return sorted(
+        name for interior, name in overworld.INTERIOR_NAMES.items() if name not in way_in_texts and (interior in overworld.HOLE_INTERIORS) == is_hole
+    )
+
+
+def _pictured_grid(interior: str) -> int:
+    """Which grid of InteriorChoices.pictured an interior is in: 0 for a house, 1 for a cave, 2 for any other."""
+    room, _box = overworld.INTERIOR_ROOMS[interior]
+    tile_set = vanilla_headers[room][TILE_SET_BYTE]
+    return 0 if tile_set == HOUSE_TILE_SET else 1 if tile_set in CAVE_TILE_SETS else 2
 
 
 @cache
@@ -116,24 +147,14 @@ def interior_choices(is_hole: bool) -> InteriorChoices:
     player falls into, and a door to one of the others.
 
     is_hole: True for the choices of a hole, False for those of a door."""
-    # The interior behind each of WAY_IN_TEXTS's ways in: an entrance of a dungeon, or a drop into one
-    dungeon_interiors = overworld.DUNGEON_WAYS_IN
-    dungeon_texts = {
-        dungeon_interiors[way_in]: text
-        for way_in, text in WAY_IN_TEXTS.items()
-        if way_in in dungeon_interiors and overworld.ENTRANCES[dungeon_interiors[way_in]].is_hole == is_hole
-    }
-    other_names = sorted(
-        name
-        for interior, name in overworld.INTERIOR_NAMES.items()
-        if name not in dungeon_texts and (interior in overworld.HOLE_INTERIORS) == is_hole
-    )
     # No hole leads to an interior that the user cannot tell from another
     kinds = {} if is_hole else {kind: kind for kind in overworld.KINDS}
+    pictured = pictured_interiors(is_hole)
+    grids = [{name: name for name in pictured if _pictured_grid(name) == grid} for grid in range(3)]
     return InteriorChoices(
-        _in_rows(dungeon_texts, DUNGEON_CHOICES_ACROSS),
+        _in_rows(_way_in_texts(is_hole), DUNGEON_CHOICES_ACROSS),
         _in_rows(kinds, KIND_CHOICES_ACROSS),
-        _in_rows({name: name for name in other_names}, PICTURED_CHOICES_ACROSS),
+        [_in_rows(names, PICTURED_CHOICES_ACROSS) for names in grids if names],
     )
 
 

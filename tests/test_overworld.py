@@ -169,7 +169,7 @@ def test_a_click_on_an_entrance_records_what_is_picked_for_it():
 def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_interior_fallen_into():
     for_door, for_hole = interior_choices(is_hole=False), interior_choices(is_hole=True)
     for offered in (for_door, for_hole):
-        for grid in (offered.dungeons, offered.kinds, offered.pictured):
+        for grid in (offered.dungeons, offered.kinds, *offered.pictured):
             assert len({(choice.row, choice.column) for choice in grid}) == len(grid)  # no two buttons in one place
     offered_to_door = [choice.leads_to for choice in for_door.all()]
     offered_to_hole = [choice.leads_to for choice in for_hole.all()]
@@ -177,8 +177,12 @@ def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_in
     assert [choice.leads_to for choice in for_door.kinds] == list(overworld.KINDS) and not for_hole.kinds
     assert {INTERIOR_NAMES[interior] for interior in overworld.HOLE_INTERIORS} == set(offered_to_hole)
     # Each cave and house has a picture of its room, which is inside its supertile's picture
-    pictured = {choice.leads_to for choice in (*for_door.pictured, *for_hole.pictured)}
+    pictured = {choice.leads_to for offered in (for_door, for_hole) for grid in offered.pictured for choice in grid}
     assert pictured == set(pictures.INTERIOR_ROOMS)
+    # They are in a grid for the houses, one for the caves and one for the rooms drawn with a dungeon's tiles
+    houses, caves, others = ([choice.leads_to for choice in grid] for grid in for_door.pictured)
+    assert {"Links House", "Kakariko Shop"} <= set(houses) and {"Spiral Cave", "Cave Shop"} <= set(caves) and {"Dam", "Blinds Hideout"} <= set(others)
+    assert houses == sorted(houses) and len(for_hole.pictured) == 2  # no hole leads to a house
     for _room, (left, top, right, bottom) in pictures.INTERIOR_ROOMS.values():
         assert 0 <= left < right <= SUPERTILE and 0 <= top < bottom <= SUPERTILE
     # A way into a dungeon is offered by the text players name it by
@@ -467,10 +471,11 @@ def test_the_desktop_picker_has_a_button_for_each_choice(window):
         picker = InteriorPicker(window, window.assets, entrance)
         buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
         assert set(buttons) == {choice.leads_to for choice in offered.all()}
-        # A cave or a house has a picture and no text
-        assert not buttons[offered.pictured[0].leads_to].text() and not buttons[offered.pictured[0].leads_to].icon().isNull()
-        buttons[offered.pictured[0].leads_to].click()
-        assert picker.choice == offered.pictured[0].leads_to
+        # A cave or a house has a picture, which its name is drawn on
+        first_pictured = offered.pictured[0][0].leads_to
+        assert not buttons[first_pictured].text() and not buttons[first_pictured].icon().isNull()
+        buttons[first_pictured].click()
+        assert picker.choice == first_pictured
 
     # An interior that an entrance has been found to lead to is darkened, and can be picked
     castle_east, castle_west = "Hyrule Castle Entrance (East)", "Hyrule Castle Entrance (West)"

@@ -180,7 +180,8 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     # A click on an entrance opens the picker for what it leads to, and records the pick
     browser.page.picks = ["Blinds Hideout"]
     asyncio.run(page.overworld_click(0, *view_point_of("Kakariko Shop"), *canvas))
-    (entrance, (dungeons, kinds, pictured)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][0]
+    (entrance, (dungeons, kinds, *pictured_groups)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][0]
+    pictured = [choice for group in pictured_groups for choice in group]
     assert entrance == "Kakariko Shop"
     castle_east = {"value": "Hyrule Castle Entrance (East)", "title": "Hyrule Castle Entrance (East)", "row": 0, "column": 0, "text": "HC\nE", "faint": False}
     assert castle_east in dungeons

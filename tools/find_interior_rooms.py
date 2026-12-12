@@ -36,7 +36,7 @@ interior_rooms: dict[int, tuple[int, Box]] = {
 
 def pictured_interiors() -> dict[int, str]:
     """The interiors the picker offers by a picture, to a door and to a hole: entrance number -> name."""
-    offered = {choice.leads_to for is_hole in (False, True) for choice in choices.interior_choices(is_hole).pictured}
+    offered = {name for is_hole in (False, True) for name in choices.pictured_interiors(is_hole)}
     return {interior: name for interior, name in sorted(overworld.INTERIOR_NAMES.items()) if name in offered}
 
 

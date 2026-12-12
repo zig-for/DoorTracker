@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from data.interior_rooms import interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
 from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.drawing import DoorLook
@@ -140,6 +141,9 @@ def _interior_names() -> dict[int, str]:
 ENTRANCES = _entrances()
 # Interior -> its display name: the entrance that leads to it in the original game, or its SHARED_INTERIOR_NAMES name
 INTERIOR_NAMES = _interior_names()
+# Interior, by its name -> (its supertile's room number, the box of its room in that supertile's picture), for each one
+# that the entrance picker shows by a picture
+INTERIOR_ROOMS = {INTERIOR_NAMES[interior]: place for interior, place in interior_rooms.items()}
 # The names of the interiors that only one entrance leads to, in any seed
 SINGLE_INTERIORS = {name for name in INTERIOR_NAMES.values() if name in ENTRANCES}
 # What the user can record an entrance as leading to without saying which interior it is

@@ -57,12 +57,14 @@ globalThis.page = {
     return tile && JSON.stringify(tile);
   },
   // groups: the picker's two grids. The second has names, so its buttons are wide and one line high
-  // pictureSide: of the square that the picture of a choice of the last group is fitted in
+  // groups: the ways into dungeons, the kinds, and then the groups of choices that have a picture
+  // pictureSide: of the square that such a picture is fitted in
   pickInterior(entrance, groups, pictureSide) {
-    const [dungeons, kinds, pictured] = JSON.parse(groups);
+    const [dungeons, kinds, ...pictured] = JSON.parse(groups);
     // A pictured choice has the picture, its padding and its border
     const pictureButton = pictureSide + 6;
-    const page = { groups: [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }, { choices: pictured, columnWidth: pictureButton, rowHeight: pictureButton }] };
+    const pictureGroups = pictured.map((choices) => ({ choices, columnWidth: pictureButton, rowHeight: pictureButton }));
+    const page = { groups: [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }, ...pictureGroups] };
     return pickPicture(`${entrance} leads to`, [page], 40, { pixels: false });
   },
   showMenu(entries, pictures) { return showContextMenu(...menuAt, JSON.parse(entries), JSON.parse(pictures)); },

@@ -101,19 +101,21 @@ class InteriorPicker(Picker):
         buttons are darkened like a disabled button, and can still be clicked."""
         super().__init__(parent, f"{entrance} leads to")
         offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
-        dungeons, kinds, pictured = QGridLayout(), QGridLayout(), QGridLayout()
+        dungeons, kinds = QGridLayout(), QGridLayout()
+        pictured = [QGridLayout() for _grid in offered.pictured]
         for choice in offered.dungeons:
             button = self._button(choice.leads_to, None, 0, text=choice.text, faint=choice.leads_to in already_found)
             button.setFixedSize(self.DUNGEON_BUTTON_SIDE, self.DUNGEON_BUTTON_SIDE)
             dungeons.addWidget(button, choice.row, choice.column)
         for choice in offered.kinds:
             kinds.addWidget(self._button(choice.leads_to, None, 0), choice.row, choice.column)
-        for choice in offered.pictured:
-            picture = self._with_text(assets.interior(choice.leads_to, INTERIOR_PICTURE_SIDE), choice.text)
-            button = self._button(choice.leads_to, picture, INTERIOR_PICTURE_SIDE, faint=choice.leads_to in already_found)
-            pictured.addWidget(button, choice.row, choice.column)
+        for grid, choices in zip(pictured, offered.pictured, strict=True):
+            for choice in choices:
+                picture = self._with_text(assets.interior(choice.leads_to, INTERIOR_PICTURE_SIDE), choice.text)
+                button = self._button(choice.leads_to, picture, INTERIOR_PICTURE_SIDE, faint=choice.leads_to in already_found)
+                grid.addWidget(button, choice.row, choice.column)
         # A grid with no buttons is left out
-        shown = [grid for grid in (dungeons, kinds, pictured) if grid.count()]
+        shown = [grid for grid in (dungeons, kinds, *pictured) if grid.count()]
         for place, grid in enumerate(shown):
             grid.setSpacing(2)
             self.grid.addLayout(grid, place * 2, 0, Qt.AlignmentFlag.AlignLeft)
