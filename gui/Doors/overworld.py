@@ -12,6 +12,7 @@ pixels, of which each world is PICTURE_WORLD_SIDE wide and tall. The picture's f
 it is drawn PICTURE_WIDTH by PICTURE_HEIGHT whatever its size (gui/Doors/pictures.py has it).
 """
 
+import dataclasses
 import itertools
 import math
 from collections.abc import Mapping
@@ -194,6 +195,7 @@ class Check:
     # row_length is 0 for a check on the overworld itself, which is drawn at its own position
     place_in_row: int = 0
     row_length: int = 0
+    entrance: str | None = None  # that entrance, for a check in a cave or a house
 
 
 def _byte_flag(table: str, byte: int, mask: int) -> tuple[str, int, int]:
@@ -280,7 +282,7 @@ def _checks() -> dict[str, Check]:
         in_row = [name for name in locations if name in flags and name not in checks]
         place = ENTRANCES[entrance]
         for place_in_row, name in enumerate(in_row):
-            checks[name] = Check(name, place.in_dark_world, place.x, place.y, *flags[name], place_in_row, len(in_row))
+            checks[name] = Check(name, place.in_dark_world, place.x, place.y, *flags[name], place_in_row, len(in_row), entrance)
     return checks
 
 
@@ -324,6 +326,22 @@ def _caves_with_several_interiors() -> list[dict[str, frozenset[str]]]:
 CAVES_WITH_SEVERAL_INTERIORS = _caves_with_several_interiors()
 # Only one entrance leads to each of their interiors, so a cave's interiors are found at different entrances
 assert all(interiors.keys() <= SINGLE_INTERIORS for interiors in CAVES_WITH_SEVERAL_INTERIORS)
+
+
+def _checks_by_interior() -> dict[str, frozenset[str]]:
+    """Interior, by display name -> the checks in the cave or house it is. A cave with several interiors has each
+    of its checks under one of them."""
+    checks: dict[str, set[str]] = {}
+    for check in CHECKS.values():
+        if check.entrance is not None:
+            checks.setdefault(INTERIOR_NAMES[ENTRANCES[check.entrance].own_interior], set()).add(check.name)
+    return {interior: frozenset(names) for interior, names in checks.items()}
+
+
+CHECKS_BY_INTERIOR = _checks_by_interior()
+# The interiors that are always worth finding the entrance to: a way into a dungeon, and an interior of a cave that
+# has another
+INTERIORS_THAT_LEAD_ON = frozenset(DUNGEON_WAYS_IN.values()).union(*CAVES_WITH_SEVERAL_INTERIORS)
 
 # What the mouse can be over on the map
 Spot = Entrance | Check
@@ -578,19 +596,23 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     """The marker of each entrance in entrances_drawn.
 
     A hole's marker is the triangle of a hole in a dungeon. An entrance that has been found is drawn like a linked
-    door. Any other is drawn like a door of a dungeon that is not linked yet: one the player can go in by, one
-    their items do not let them go in by, or one nothing found so far leads to. In an inverted seed, where that
-    is not worked out, it is drawn as the last of those."""
+    door, in another colour if there is something inside: a dungeon, a cave with another entrance, or a check
+    that is not collected. Any other is drawn like a door of a dungeon that is not linked yet: one the player can
+    go in by, one their items do not let them go in by, or one nothing found so far leads to. In an inverted
+    seed, where that is not worked out, it is drawn as the last of those."""
     reached = overworld.reached()
     drawn = []
     for entrance in entrances_drawn(overworld):
-        if overworld.leads_to(entrance.name) is not None:
+        interior = overworld.leads_to(entrance.name)
+        if interior is not None:
             state = DoorState.LINKED
         elif reached is None or entrance.name not in reached.connected_exits:
             state = DoorState.UNROUTED
         else:
             state = DoorState.OPEN if entrance.name in reached.exits else DoorState.BLOCKED
         look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else ())
+        if interior in INTERIORS_THAT_LEAD_ON or not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected:
+            look = dataclasses.replace(look, fill=style.ENTRANCE_WITH_SOMETHING_INSIDE)
         if entrance == under_mouse:
             look = drawing.under_mouse(look)
         drawn.append(Marker(entrance.name, *spot_picture_point(entrance), look))

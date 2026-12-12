@@ -38,6 +38,8 @@ DROP_COLOUR = "#4a4f57"
 ENTRANCE_COLOUR = "#111"  # line colour from an entrance's node to its door
 JOINED_COLOUR = "white"  # line colour of a joined link
 INTERIOR_COLOUR = "#222"  # line colour of a connection inside a supertile
+# The marker of an overworld entrance found to lead to a dungeon, a cave with another entrance or a check not collected
+ENTRANCE_WITH_SOMETHING_INSIDE = "#2979ff"
 CAVE_LINE_EDGE = "white"  # along each side of the line between two entrances of a cave, on the overworld's picture
 OUTLINE = "#111"  # outline colour of door dots, checks and plates
 

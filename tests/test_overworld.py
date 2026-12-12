@@ -199,6 +199,23 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     assert len(lines_by_ends()) == 7
 
 
+def test_an_entrance_found_has_another_colour_while_there_is_something_inside():
+    shuffled = shuffled_overworld()
+    # A fairy, a house with one check, a dungeon, and one end of a cave
+    for entrance, interior in ((SHOP, "Fairy Fountain"), ("Library", "Chicken House"), ("Blinds Hideout", "Eastern Palace"), ("Sanctuary", "Elder House (East)")):
+        shuffled.record(entrance, interior)
+
+    def fill(entrance):
+        return next(marker.look.fill for marker in overworld.markers(shuffled, None) if marker.entrance == entrance)
+
+    assert fill(SHOP) == style.DOOR_LINKED
+    assert fill("Library") == fill("Blinds Hideout") == fill("Sanctuary") == style.ENTRANCE_WITH_SOMETHING_INSIDE
+    # An entrance that is not found keeps its own colour
+    assert fill("Kings Grave") not in (style.DOOR_LINKED, style.ENTRANCE_WITH_SOMETHING_INSIDE)
+    shuffled.progress.collected.add("Chicken House")
+    assert fill("Library") == style.DOOR_LINKED
+
+
 def test_the_markers_and_the_status_line_show_what_is_known():
     shuffled = shuffled_overworld()
     shuffled.record(SHOP, WELL_CAVE)
