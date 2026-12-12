@@ -54,7 +54,7 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 # The checks of a cave or house are drawn in a row above its entrance: the distance between the centres of two
 # squares next to each other, and how far the row's centre line is above the entrance's position
 CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
-MEDALLION_SIDE = 16  # of a medallion's icon
+MAP_ICON_SIDE = 16  # of an item's picture on the map: see MapIcon
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 # The length of each side of the arrowhead on the line of a cave that can only be walked through one way
@@ -140,7 +140,8 @@ INTERIOR_NAMES = _interior_names()
 # The names of the interiors that only one entrance leads to, in any seed
 SINGLE_INTERIORS = {name for name in INTERIOR_NAMES.values() if name in ENTRANCES}
 # What the user can record an entrance as leading to without saying which interior it is
-KINDS = ("Fairy", "Shop", "Nothing", "Dark cave")
+DARK_CAVE = "Dark cave"  # an interior the player could not see without the lamp
+KINDS = ("Fairy", "Shop", "Nothing", DARK_CAVE)
 # Every value an entrance can be recorded as leading to
 LEADS_TO_NAMES = frozenset(INTERIOR_NAMES.values()) | frozenset(KINDS)
 assert len(LEADS_TO_NAMES) == len(INTERIOR_NAMES) + len(KINDS), "an interior and a kind have the same name"
@@ -632,11 +633,14 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     door, in another colour if there is something inside: a dungeon, a cave with another entrance, or a check
     that is not collected. Any other is drawn like a door of a dungeon that is not linked yet: one the player can
     go in by, one their items do not let them go in by, or one nothing found so far leads to. In an inverted
-    seed, where that is not worked out, it is drawn as the last of those."""
+    seed, where that is not worked out, it is drawn as the last of those. One found to be a dark cave has no marker:
+    map_icons has a lamp there."""
     reached = overworld.reached()
     drawn = []
     for entrance in entrances_drawn(overworld):
         interior = overworld.leads_to(entrance.name)
+        if interior == DARK_CAVE:
+            continue
         if interior is not None:
             state = DoorState.LINKED
         elif reached is None or entrance.name not in reached.connected_exits:
@@ -733,13 +737,18 @@ def check_squares(overworld: Overworld, under_mouse: Spot | None) -> list[CheckS
 
 
 @dataclass(frozen=True)
-class MedallionIcon:
-    """What is drawn at a MedallionSpot. Everything is in picture pixels."""
+class MapIcon:
+    """An item's picture drawn on the map: a dungeon's medallion, or a lamp on an entrance found to be a dark cave.
+    Everything is in picture pixels."""
 
     x: float  # the icon's centre
     y: float
-    side: float  # of the medallion's picture, which is square
-    picture: str  # medallion_picture of the medallion
+    side: float  # of the picture, which is square
+    picture: str  # the picture's name (gui/Doors/items.py)
+    # The colour of the outline of the square plate drawn behind the picture. None: the picture has no plate
+    border: str | None = None
+    border_width: float = 2
+    plate: str = style.PLATE  # the plate's fill
 
 
 def medallion_picture(medallion: str) -> str:
@@ -747,16 +756,20 @@ def medallion_picture(medallion: str) -> str:
     return UNKNOWN_MEDALLION_PICTURE if medallion == UNKNOWN_MEDALLION else PICTURE_NAMES.get(medallion, medallion)
 
 
-def medallion_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MedallionIcon]:
-    """The icon of each of MEDALLION_SPOTS, for the medallion its seed setting holds. It is larger while the mouse is
-    over it."""
+def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
+    """The icons on the map. Each is larger while the mouse is over it.
+
+    Each of MEDALLION_SPOTS has the medallion its seed setting holds. Each entrance found to be a dark cave has a
+    lamp in place of its marker, on a plate whose outline says whether the player has the lamp to go and look."""
+    has_lamp = "Lamp" in overworld.progress.items
+    dark_caves = [entrance for entrance in entrances_drawn(overworld) if overworld.leads_to(entrance.name) == DARK_CAVE]
+
+    def side_of(spot: Spot) -> float:
+        return MAP_ICON_SIDE + (HOT_CHECK_GROWTH if spot == under_mouse else 0)
+
     return [
-        MedallionIcon(
-            *spot_picture_point(spot),
-            MEDALLION_SIDE + (HOT_CHECK_GROWTH if spot == under_mouse else 0),
-            medallion_picture(overworld.settings[spot.setting]),
-        )
-        for spot in MEDALLION_SPOTS
+        *(MapIcon(*spot_picture_point(entrance), side_of(entrance), "Lamp", style.DOOR_OPEN if has_lamp else style.BLOCKED) for entrance in dark_caves),
+        *(MapIcon(*spot_picture_point(spot), side_of(spot), medallion_picture(overworld.settings[spot.setting])) for spot in MEDALLION_SPOTS),
     ]
 
 

@@ -107,11 +107,11 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     # The icon is clear of the entrance's marker, and the mouse finds it there
     x, y = overworld.spot_picture_point(mire)
     entrance_x, entrance_y = overworld.spot_picture_point(ENTRANCES["Misery Mire"])
-    assert x == entrance_x and abs(y - entrance_y) > overworld.MEDALLION_SIDE / 2
+    assert x == entrance_x and abs(y - entrance_y) > overworld.MAP_ICON_SIDE / 2
     assert overworld.spot_at(model, *overworld.fit(VIEW).view_point(x, y), VIEW) == mire
 
     def pictures():
-        return [icon.picture for icon in overworld.medallion_icons(model, None)]
+        return [icon.picture for icon in overworld.map_icons(model, None)]
 
     unknown = UNKNOWN_MEDALLION_PICTURE
     assert pictures() == [unknown, unknown] and overworld.status_text(model, mire) == "Misery Mire medallion: Unknown"
@@ -128,6 +128,23 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     assert tracker.settings["mire_medallion"] == "unknown" and pictures() == [unknown, unknown]
     # Recorded entrances are not touched by a click on the icon
     assert model.found == {} and turtle_rock.setting == "turtle_rock_medallion"
+
+
+def test_an_entrance_found_to_be_a_dark_cave_has_a_lamp_whose_border_says_whether_the_player_has_one():
+    model = new_overworld()
+    model.record(SHOP, "Dark cave")
+
+    def lamp():
+        (icon,) = [icon for icon in overworld.map_icons(model, None) if icon.picture == "Lamp"]
+        return icon
+
+    # The lamp is in place of the entrance's marker
+    assert (lamp().x, lamp().y) == overworld.spot_picture_point(ENTRANCES[SHOP])
+    assert SHOP not in [marker.entrance for marker in overworld.markers(model, None)]
+    assert lamp().border == style.BLOCKED
+    model.progress.items |= {"Lamp"}
+    assert lamp().border == style.DOOR_OPEN
+    assert overworld.map_icons(model, ENTRANCES[SHOP])[0].side > lamp().side
 
 
 def test_a_click_on_an_entrance_records_what_is_picked_for_it():

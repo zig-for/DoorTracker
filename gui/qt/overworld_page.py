@@ -79,9 +79,11 @@ class OverworldPage(QWidget):
             draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)
         for marker in overworld.markers(model, self._spot_under_mouse):
             draw_dot(painter, marker.x, marker.y, marker.look)
-        for icon in overworld.medallion_icons(model, self._spot_under_mouse):
-            medallion = picture(icon.picture)
-            painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), medallion, QRectF(medallion.rect()))
+        for icon in overworld.map_icons(model, self._spot_under_mouse):
+            if icon.border is not None:
+                draw_square(painter, icon.x, icon.y, icon.side, icon.plate, icon.border, icon.border_width)
+            item = picture(icon.picture)
+            painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
         player = overworld.player_on_picture(model)
         if player is not None:
             draw_player(painter, *player, self.top.player_head())
