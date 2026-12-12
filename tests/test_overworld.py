@@ -93,9 +93,9 @@ def test_an_interior_behind_one_entrance_only_is_taken_from_the_entrance_it_was_
     # A fairy fountain is behind several entrances, and so is anything recorded by its kind only
     shuffled.record(WELL_CAVE, "Fairy Fountain")
     shuffled.record(SHOP, "Fairy Fountain")
-    shuffled.record("Chicken House", "Dark cave")
-    shuffled.record("Library", "Dark cave")
-    assert shuffled.found == {"Blinds Hideout": SHOP, WELL_CAVE: "Fairy Fountain", SHOP: "Fairy Fountain", "Chicken House": "Dark cave", "Library": "Dark cave"}
+    shuffled.record("Chicken House", "Dark room")
+    shuffled.record("Library", "Dark room")
+    assert shuffled.found == {"Blinds Hideout": SHOP, WELL_CAVE: "Fairy Fountain", SHOP: "Fairy Fountain", "Chicken House": "Dark room", "Library": "Dark room"}
     with pytest.raises(ValueError):
         shuffled.record(SHOP, "No Such Cave")
 
@@ -130,9 +130,9 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     assert model.found == {} and turtle_rock.setting == "turtle_rock_medallion"
 
 
-def test_an_entrance_found_to_be_a_dark_cave_has_a_lamp_whose_border_says_whether_the_player_has_one():
+def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_whose_border_says_whether_the_player_has_one():
     model = new_overworld()
-    model.record(SHOP, "Dark cave")
+    model.record(SHOP, "Dark room")
 
     def lamp():
         (icon,) = [icon for icon in overworld.map_icons(model, None) if icon.picture == "Lamp"]
@@ -148,16 +148,16 @@ def test_an_entrance_found_to_be_a_dark_cave_has_a_lamp_whose_border_says_whethe
 
 
 def test_a_click_on_an_entrance_records_what_is_picked_for_it():
-    tracker = new_tracker(picks=["Dark cave", None])
+    tracker = new_tracker(picks=["Dark room", None])
     # Without entrance shuffle there is nothing to pick
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.ui.offered == []
     tracker.set_option("entrance_shuffle", True)
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
-    assert tracker.overworld.model.found == {SHOP: "Dark cave"}
+    assert tracker.overworld.model.found == {SHOP: "Dark room"}
     # Closing the picker changes nothing
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
-    assert tracker.overworld.model.found == {SHOP: "Dark cave"} and tracker.ui.offered == ["interior", "interior"]
+    assert tracker.overworld.model.found == {SHOP: "Dark room"} and tracker.ui.offered == ["interior", "interior"]
 
 
 def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_interior_fallen_into():
@@ -337,7 +337,7 @@ def test_the_checks_of_a_cave_are_drawn_in_a_row_above_its_entrance_in_the_origi
 
 def test_the_map_is_saved_and_loaded_with_the_tracker_file(tracker):
     tracker.set_option("entrance_shuffle", True)
-    found = {SHOP: WELL_CAVE, "Blinds Hideout": "Dark cave"}
+    found = {SHOP: WELL_CAVE, "Blinds Hideout": "Dark room"}
     for entrance, leads_to in found.items():
         tracker.overworld.model.record(entrance, leads_to)
     saved = tracker.tracker_file()
@@ -347,6 +347,9 @@ def test_the_map_is_saved_and_loaded_with_the_tracker_file(tracker):
     other.load_data(yaml.safe_load(saved))
     assert other.settings["entrance_shuffle"]
     assert other.overworld.model.found == found
+    # A file from when a dark room was named a dark cave
+    other.load_data({overworld.TAB: {"found": {SHOP: "Dark cave"}}})
+    assert other.overworld.model.found == {SHOP: "Dark room"}
     # A file from before the overworld was tracked has nothing of it
     other.load_data({})
     assert other.overworld.model.found == {}

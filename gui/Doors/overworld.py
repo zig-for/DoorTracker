@@ -140,8 +140,9 @@ INTERIOR_NAMES = _interior_names()
 # The names of the interiors that only one entrance leads to, in any seed
 SINGLE_INTERIORS = {name for name in INTERIOR_NAMES.values() if name in ENTRANCES}
 # What the user can record an entrance as leading to without saying which interior it is
-DARK_CAVE = "Dark cave"  # an interior the player could not see without the lamp
-KINDS = ("Fairy", "Shop", "Nothing", DARK_CAVE)
+DARK_ROOM = "Dark room"  # an interior the player could not see without the lamp
+KINDS = ("Fairy", "Shop", "Nothing", DARK_ROOM)
+OLD_KINDS = {"Dark cave": DARK_ROOM}  # the name a kind has in files from older versions -> the kind
 # Every value an entrance can be recorded as leading to
 LEADS_TO_NAMES = frozenset(INTERIOR_NAMES.values()) | frozenset(KINDS)
 assert len(LEADS_TO_NAMES) == len(INTERIOR_NAMES) + len(KINDS), "an interior and a kind have the same name"
@@ -521,11 +522,12 @@ class Overworld:
         found = data.get("found", {}) if isinstance(data, dict) else None
         if not isinstance(found, dict):
             raise ValueError(f"{TAB}: {data!r}")
+        found = {entrance: OLD_KINDS.get(leads_to, leads_to) for entrance, leads_to in found.items()}
         for entrance, leads_to in found.items():
             if entrance not in ENTRANCES or leads_to not in LEADS_TO_NAMES:
                 raise ValueError(f"{TAB}: {entrance!r} leads to {leads_to!r}")
         self.reset()
-        self.found = dict(found)
+        self.found = found
 
 
 # ------------------------------------------------------------------ drawing
@@ -633,13 +635,13 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     door, in another colour if there is something inside: a dungeon, a cave with another entrance, or a check
     that is not collected. Any other is drawn like a door of a dungeon that is not linked yet: one the player can
     go in by, one their items do not let them go in by, or one nothing found so far leads to. In an inverted
-    seed, where that is not worked out, it is drawn as the last of those. One found to be a dark cave has no marker:
+    seed, where that is not worked out, it is drawn as the last of those. One found to be a dark room has no marker:
     map_icons has a lamp there."""
     reached = overworld.reached()
     drawn = []
     for entrance in entrances_drawn(overworld):
         interior = overworld.leads_to(entrance.name)
-        if interior == DARK_CAVE:
+        if interior == DARK_ROOM:
             continue
         if interior is not None:
             state = DoorState.LINKED
@@ -738,7 +740,7 @@ def check_squares(overworld: Overworld, under_mouse: Spot | None) -> list[CheckS
 
 @dataclass(frozen=True)
 class MapIcon:
-    """An item's picture drawn on the map: a dungeon's medallion, or a lamp on an entrance found to be a dark cave.
+    """An item's picture drawn on the map: a dungeon's medallion, or a lamp on an entrance found to be a dark room.
     Everything is in picture pixels."""
 
     x: float  # the icon's centre
@@ -759,16 +761,16 @@ def medallion_picture(medallion: str) -> str:
 def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
     """The icons on the map. Each is larger while the mouse is over it.
 
-    Each of MEDALLION_SPOTS has the medallion its seed setting holds. Each entrance found to be a dark cave has a
+    Each of MEDALLION_SPOTS has the medallion its seed setting holds. Each entrance found to be a dark room has a
     lamp in place of its marker, on a plate whose outline says whether the player has the lamp to go and look."""
     has_lamp = "Lamp" in overworld.progress.items
-    dark_caves = [entrance for entrance in entrances_drawn(overworld) if overworld.leads_to(entrance.name) == DARK_CAVE]
+    dark_rooms = [entrance for entrance in entrances_drawn(overworld) if overworld.leads_to(entrance.name) == DARK_ROOM]
 
     def side_of(spot: Spot) -> float:
         return MAP_ICON_SIDE + (HOT_CHECK_GROWTH if spot == under_mouse else 0)
 
     return [
-        *(MapIcon(*spot_picture_point(entrance), side_of(entrance), "Lamp", style.DOOR_OPEN if has_lamp else style.BLOCKED) for entrance in dark_caves),
+        *(MapIcon(*spot_picture_point(entrance), side_of(entrance), "Lamp", style.DOOR_OPEN if has_lamp else style.BLOCKED) for entrance in dark_rooms),
         *(MapIcon(*spot_picture_point(spot), side_of(spot), medallion_picture(overworld.settings[spot.setting])) for spot in MEDALLION_SPOTS),
     ]
 
