@@ -4,4 +4,5 @@
 - Door selector still really sucks from a usability. Need to chat about it.
 - A button to hide unreachable checks/doors
 - Show MM/HC/etc above the dungeons' entrances on the overworld
+- Style the white background better
 - Consider telling apart an entrance with something inside that can't be got to right now from one with things to do right away
