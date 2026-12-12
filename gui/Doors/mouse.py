@@ -3,6 +3,7 @@ Pickers and menus are opened through Tracker.ui."""
 
 from dataclasses import dataclass
 
+from data.doors_sprite_data import REACHABLE
 from gui.Doors.graph_model import Edge
 from gui.Doors.rooms import Node, Tile
 from gui.Doors.tracker import DungeonMap
@@ -87,8 +88,9 @@ class Press:
 async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
     door = door_of(dungeon, hit)
     if hit.icon is not None and dungeon.model.entrance_only(hit.icon):
-        # A drop or mirror entrance: mark it as used. A right click unmarks it
-        dungeon.set_entrance_used(hit.icon, True)
+        # A drop or the mirror route has no dot to open the icon picker from, and the only thing to say of it is that
+        # the player can get to it. A right click takes the mark off, as it does any icon
+        dungeon.annotate(hit.icon, REACHABLE)
     elif door is not None:
         dungeon.click_door(door)
     elif hit.check is not None:
@@ -134,8 +136,6 @@ async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str 
     elif hit.enemy is not None:
         if model.enemy_shuffle:
             dungeon.set_enemy(*hit.enemy, None)
-    elif hit.icon is not None and model.entrance_only(hit.icon):
-        dungeon.set_entrance_used(hit.icon, False)
     elif hit.icon is not None:
         dungeon.remove_annotation(hit.icon)
     elif hit.door is not None:

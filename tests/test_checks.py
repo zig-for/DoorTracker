@@ -11,7 +11,7 @@ from gui.Doors.checks import DROPS, checks
 from gui.Doors.graph_model import CHECKS_BY_TILE, CheckState, DoorState
 from gui.Doors import seed_settings
 from gui.Doors.logic import HEARTS, ITEMS_AT, ITEMS_LENGTH, ORANGE, READABLE, holds, items_held, with_hearts
-from gui.Doors.rooms import DOORS, SPLIT, SUPERTILES, Node, tile_of
+from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, SPLIT, SUPERTILES, Node, tile_of
 from gui.Doors.rules import check_regions, check_rules, passage_rules, seeded_rules
 from gui.Doors.style import BLOCKED, DOOR_OPEN
 from support import At, hold, model_leading_to, new_model
@@ -664,32 +664,37 @@ def test_a_rule_can_ask_for_a_region_reached_or_for_something_not_done():
     assert holds(chomps, frozenset({"Bombs"}), {"TR Chain Chomps Top": ORANGE})
 
 
-def test_a_drop_is_no_way_in_until_the_player_has_used_it_or_says_so():
+def test_a_drop_or_the_mirror_route_is_no_way_in_until_the_player_can_get_to_it_outside_or_marks_it():
     # The secret room's chests, in the room the sewer drop lands in, with no other way to it on the map
     name = "Sewers - Secret Room - Left"
     model = new_model("Hyrule_Castle")
     assert model.assumed("Sewer Drop")
     assert model.check_state(name) is CheckState.UNROUTED
 
-    model.set_entrance_used("Sewer Drop", True)
-    assert model.check_state(name) is CheckState.OPEN
-    model.set_entrance_used("Sewer Drop", False)
+    model.set_reached_outside({"Sewer Drop": True}, frozenset())
+    assert not model.assumed("Sewer Drop") and model.check_state(name) is CheckState.OPEN
+    model.set_reached_outside({"Sewer Drop": False}, frozenset())
     assert model.check_state(name) is CheckState.UNROUTED
 
-    # Being seen in the drop's supertile is not using the drop, nor is coming in by the stairs at its top, behind
-    # blocks that only push the other way
-    tile = checks[name]["tile"]
-    model.move_player(tile, 400, 290)
-    model.arrive("Sewers Secret Room Up Stairs")
-    assert model.assumed("Sewer Drop")
-    # Falling into the dungeon there is
-    model.dropped_in(tile, 400, 290)
-    assert not model.assumed("Sewer Drop")
-    assert model.check_state(name) is CheckState.OPEN
-    # and that is kept with the map
+    # Marked as a place the player can get to, which is kept with the map
+    model.annotate("Sewer Drop", REACHABLE, [])
+    assert not model.assumed("Sewer Drop") and model.check_state(name) is CheckState.OPEN
     reloaded = new_model("Hyrule_Castle")
     reloaded.load(model.save())
     assert reloaded.check_state(name) is CheckState.OPEN
+    # With the mark taken off, the drop is the entrance there again
+    model.remove_annotation("Sewer Drop")
+    assert ("Sewer Drop", "Sewer Drop") in [(entrance.door, entrance.lobby) for entrance in model.lobby_doors]
+    assert model.assumed("Sewer Drop") and model.check_state(name) is CheckState.UNROUTED
+
+    # The same for the mirror route, once the sanctuary is on the map
+    model.add_tile(DOORS[MIRROR_ROUTE].tile)
+    assert model.assumed(MIRROR_ROUTE)
+    model.annotate(MIRROR_ROUTE, REACHABLE, [])
+    assert not model.assumed(MIRROR_ROUTE)
+    model.remove_annotation(MIRROR_ROUTE)
+    assert (MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE) in [(entrance.door, entrance.lobby) for entrance in model.lobby_doors]
+    assert model.assumed(MIRROR_ROUTE)
 
 
 def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):

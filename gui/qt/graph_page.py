@@ -618,7 +618,7 @@ class IconItem(QGraphicsItem):
 
     def paint(self, painter, option, widget=None):
         box = QRectF(self.spot.x() - 9, self.spot.y() - 9, 18, 18)
-        # An entrance the player has not used: a white question mark on black until they do, or click it
+        # A drop or mirror route the player cannot get to from outside: a white question mark on black
         assumed = bool(self.lobby) and self.page.model.assumed(self.door)
         painter.setPen(QPen(QColor("#111") if self.lobby else QColor("white"), 2 if self.lobby else 1))
         painter.setBrush(QColor("black" if assumed else "white"))

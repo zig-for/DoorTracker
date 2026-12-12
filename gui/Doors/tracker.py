@@ -369,10 +369,6 @@ class DungeonMap:
         self.model.remove_annotation(door)
         self.changed()
 
-    def set_entrance_used(self, door: str, used: bool) -> None:
-        self.model.set_entrance_used(door, used)
-        self.changed()
-
     def set_boss(self, tile: Tile, boss: str | None) -> None:
         self.model.set_boss(tile, boss)
         self.changed()
@@ -475,11 +471,9 @@ class DungeonMap:
     def arrived(self, door: str | None, map_changed: bool = False) -> None:
         """Called when the player enters a room through this door. map_changed: True if the caller has changed the
         map and not yet notified the UI."""
-        used = len(self.model.used_entrances)
         if door is not None:
             self.model.arrive(door)
-        # The first use of a drop or mirror entrance marks it used, which changes its icon and the reachable checks
-        if map_changed or len(self.model.used_entrances) != used:
+        if map_changed:
             self.changed()
         self._player_moved(self.model.located)
 

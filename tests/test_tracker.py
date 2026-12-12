@@ -466,17 +466,6 @@ def test_the_player_is_drawn_with_the_head_of_the_games_own_sprite(window, app, 
     assert pixel(0, 0) == (0, 0, 248, 255)
 
 
-def test_falling_into_a_dungeon_by_a_drop_makes_the_drop_a_way_in(tracker, monkeypatch):
-    castle = tracker.maps["Hyrule_Castle"].model
-    assert castle.assumed("Sewer Drop")
-    # The sewer drop's supertile, in the castle's dungeon, at about where the drop lands
-    landing = dict(tile=(1, 1), x=400, y=290, dungeon="00")
-    steps = [("falling", reading(**landing, falling=True))] + [(f"landed {k}", reading(**landing)) for k in range(3)]
-
-    play(tracker, monkeypatch, steps)
-    assert not castle.assumed("Sewer Drop")
-
-
 def test_falling_in_by_a_hole_makes_it_an_entrance_where_the_player_lands_when_drops_and_lobbies_are_shuffled(tracker, monkeypatch):
     tracker.set_option("drop_shuffle", True)
     tracker.set_option("lobby_shuffle", True)

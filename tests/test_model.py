@@ -375,9 +375,9 @@ def test_an_entrance_is_a_node_that_is_moved_and_saved_as_a_room_is():
 
 
 def test_shuffling_the_drops_from_outside_takes_off_the_ones_nothing_was_tracked_at_and_not_puts_them_back():
-    used, linked, untouched = "Skull Drop Entrance Left", "Skull Drop Entrance Right", "Skull Drop Entrance Back"
+    marked, linked, untouched = "Skull Drop Entrance Left", "Skull Drop Entrance Right", "Skull Drop Entrance Back"
     model = new_model("Skull_Woods", lobby_shuffle=True)
-    model.set_entrance_used(used, True)
+    model.annotate(marked, REACHABLE, [])
     # Between the rooms of the first two
     model.add_link("Skull Pinball WS", "Skull Compass Room ES")
     start = set(model.tiles)
@@ -385,12 +385,12 @@ def test_shuffling_the_drops_from_outside_takes_off_the_ones_nothing_was_tracked
     model.settings["drop_shuffle"] = True
     model.drops_in_shuffle_changed()
     model.update()
-    assert DOORS[untouched].tile not in model.tiles and {DOORS[used].tile, DOORS[linked].tile} <= set(model.tiles)
-    # The drop the player came in by stays an entrance. The one in the room that only has a link does not
-    assert [lobby.door for lobby in model.lobby_doors if lobby.door in DROPS_IN] == [used]
-    # Moved to another landing by the player
-    model.remove_annotation(used)
-    model.annotate("Skull Boss Drop Entrance", used, dungeon_lobbies[model.tab_world])
+    assert DOORS[untouched].tile not in model.tiles and {DOORS[marked].tile, DOORS[linked].tile} <= set(model.tiles)
+    # No drop is an entrance until it is put on a landing. The place the player marked as one they can get to stays
+    assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors if lobby.door in DROPS_IN] == [(marked, REACHABLE)]
+    # The mark taken off, and a drop put on another landing by the player
+    model.remove_annotation(marked)
+    model.annotate("Skull Boss Drop Entrance", marked, dungeon_lobbies[model.tab_world])
 
     model.settings["lobby_shuffle"] = False
     model.drops_in_shuffle_changed()
@@ -428,15 +428,10 @@ def test_where_a_seed_lands_its_falls_is_read_back_from_its_rom_and_shown_on_its
     model.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)
     assert {lobby.lobby: lobby.door for lobby in model.lobby_doors if lobby.lobby in DROPS_IN} == {name: name for name in model.drops_in()} | dict([drop])
     assert fall in [(link.door, link.linked_door) for link in model.door_links]
-    # A drop the seed has on its own landing is not one the player has used, and it is kept through a save
-    assert not model.used_entrances & set(model.drops_in())
+    # A drop the seed has on its own landing is kept through a save
     saved = new_model("Skull_Woods", **BOTH_SHUFFLED)
     saved.load(model.save())
-    assert set(saved.lobby_doors) == set(model.lobby_doors) and saved.used_entrances == model.used_entrances
-    # Falling down one of them is what makes it used
-    fallen_down = "Skull Drop Entrance Left"
-    assert model.dropped_in(DOORS[fallen_down].tile, DOORS[fallen_down].x * 512, DOORS[fallen_down].y * 512, fallen_down)
-    assert fallen_down in model.used_entrances and set(model.lobby_doors) == set(saved.lobby_doors)
+    assert set(saved.lobby_doors) == set(model.lobby_doors)
     # A seed that does not shuffle the holes has them land where the original game's do, whatever its ROM has
     as_they_were = new_model("Skull_Woods")
     as_they_were.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)
