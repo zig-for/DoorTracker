@@ -13,6 +13,7 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import options, overworld, style
 from gui.Doors.choices import interior_choices
 from gui.Doors.graph_model import CheckState
+from gui.Doors.items import UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE_ENTRANCE
@@ -111,17 +112,19 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     def pictures():
         return [icon.picture for icon in overworld.medallion_icons(model, None)]
 
-    assert pictures() == [None, None] and overworld.status_text(model, mire) == "Misery Mire medallion: Unknown"
+    unknown = UNKNOWN_MEDALLION_PICTURE
+    assert pictures() == [unknown, unknown] and overworld.status_text(model, mire) == "Misery Mire medallion: Unknown"
     asyncio.run(tracker.overworld.click(mire))
-    assert tracker.settings["mire_medallion"] == "Ether" and pictures() == ["Ether", None]
+    assert tracker.settings["mire_medallion"] == "Ether" and pictures() == ["Ether", unknown]
     # The menu has each medallion's picture beside its name
-    assert tracker.ui.menu_pictures == {"Bombos": "Bombos", "Ether": "Ether", "Quake": "Quake"}
+    assert tracker.ui.menu_pictures == {"Unknown": unknown, "Bombos": "Bombos", "Ether": "Ether", "Quake": "Quake"}
+    assert all(picture_file(picture).exists() for picture in tracker.ui.menu_pictures.values())
     assert overworld.status_text(model, mire) == "Misery Mire medallion: Ether"
     # Closing the menu changes nothing, and a right click sets the medallion back to unknown
     asyncio.run(tracker.overworld.click(mire))
     assert tracker.settings["mire_medallion"] == "Ether"
     asyncio.run(tracker.overworld.right_click(mire))
-    assert tracker.settings["mire_medallion"] == "unknown" and pictures() == [None, None]
+    assert tracker.settings["mire_medallion"] == "unknown" and pictures() == [unknown, unknown]
     # Recorded entrances are not touched by a click on the icon
     assert model.found == {} and turtle_rock.setting == "turtle_rock_medallion"
 

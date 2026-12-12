@@ -23,7 +23,7 @@ from data.new_location_data import darkworld_coordinates, darkworld_items, light
 from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState
-from gui.Doors.items import PICTURE_NAMES
+from gui.Doors.items import PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals
@@ -719,13 +719,10 @@ def check_squares(overworld: Overworld, under_mouse: Spot | None) -> list[CheckS
             colours = style.CHECK_STYLES[CheckState.UNROUTED]
         else:
             colours = style.CHECK_STYLES[CheckState.OPEN if check.name in reached.locations else CheckState.BLOCKED]
-        drawn.append(CheckSquare(check.name, *spot_picture_point(check), *_side_and_outline(CHECK_SIDE, check == under_mouse), colours))
+        hot = check == under_mouse
+        side, outline = (CHECK_SIDE + HOT_CHECK_GROWTH, style.HOT_DOT_OUTLINE) if hot else (CHECK_SIDE, CHECK_OUTLINE)
+        drawn.append(CheckSquare(check.name, *spot_picture_point(check), side, outline, colours))
     return drawn
-
-
-def _side_and_outline(side: float, is_under_mouse: bool) -> tuple[float, float]:
-    """A square's side and the width of its outline: both larger while the mouse is over it."""
-    return (side + HOT_CHECK_GROWTH, style.HOT_DOT_OUTLINE) if is_under_mouse else (side, CHECK_OUTLINE)
 
 
 @dataclass(frozen=True)
@@ -735,23 +732,25 @@ class MedallionIcon:
     x: float  # the icon's centre
     y: float
     side: float  # of the medallion's picture, which is square
-    picture: str | None  # medallion_picture of the medallion. None if it is not known
-    blank: DoorLook  # the grey disc drawn in place of the picture of a medallion that is not known
+    picture: str  # medallion_picture of the medallion
 
 
-def medallion_picture(medallion: str) -> str | None:
-    """The name of a medallion's picture (gui/Doors/items.py). None for UNKNOWN_MEDALLION."""
-    return None if medallion == UNKNOWN_MEDALLION else PICTURE_NAMES.get(medallion, medallion)
+def medallion_picture(medallion: str) -> str:
+    """The name of the picture (gui/Doors/items.py) of a medallion, or of UNKNOWN_MEDALLION."""
+    return UNKNOWN_MEDALLION_PICTURE if medallion == UNKNOWN_MEDALLION else PICTURE_NAMES.get(medallion, medallion)
 
 
 def medallion_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MedallionIcon]:
-    """The icon of each of MEDALLION_SPOTS, for the medallion its seed setting holds."""
-    drawn = []
-    for spot in MEDALLION_SPOTS:
-        side, outline = _side_and_outline(MEDALLION_SIDE, spot == under_mouse)
-        blank = DoorLook(style.DOOR_LINKED, style.OUTLINE, side / 2, outline)
-        drawn.append(MedallionIcon(*spot_picture_point(spot), side, medallion_picture(overworld.settings[spot.setting]), blank))
-    return drawn
+    """The icon of each of MEDALLION_SPOTS, for the medallion its seed setting holds. It is larger while the mouse is
+    over it."""
+    return [
+        MedallionIcon(
+            *spot_picture_point(spot),
+            MEDALLION_SIDE + (HOT_CHECK_GROWTH if spot == under_mouse else 0),
+            medallion_picture(overworld.settings[spot.setting]),
+        )
+        for spot in MEDALLION_SPOTS
+    ]
 
 
 def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:

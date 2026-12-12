@@ -548,7 +548,7 @@ class Page:
                 "checks": checks,
                 "dots": dots,
                 "medallions": [
-                    {**dataclasses.asdict(icon), "picture": icon.picture and item_path(icon.picture)}
+                    {**dataclasses.asdict(icon), "picture": item_path(icon.picture)}
                     for icon in overworld.medallion_icons(model, self._spot_under_mouse)
                 ],
                 "player": overworld.player_on_picture(model),

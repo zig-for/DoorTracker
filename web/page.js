@@ -632,10 +632,8 @@ function drawOverworld() {
   for (const check of view.checks) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
   for (const dot of view.dots) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
   for (const icon of view.medallions) {
-    // A medallion that is not known has no picture, and a grey disc in its place
-    const medallion = icon.picture && picture(icon.picture);
+    const medallion = picture(icon.picture);
     if (medallion) context.drawImage(medallion, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
-    else if (!icon.picture) drawDot(icon.x, icon.y, icon.blank, icon.blank.radius, icon.blank.outline);
   }
   drawPlayer(view.player, view.playerHead);
   $("hover").textContent = view.status;

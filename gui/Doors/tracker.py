@@ -530,7 +530,7 @@ class OverworldMap:
         elif isinstance(spot, overworld.MedallionSpot):
             medallions = {label: medallion for medallion, label in MEDALLION_CHOICES}
             pictures = {label: overworld.medallion_picture(medallion) for label, medallion in medallions.items()}
-            picked = await self.tracker.ui.menu(*medallions, pictures={label: picture for label, picture in pictures.items() if picture})
+            picked = await self.tracker.ui.menu(*medallions, pictures=pictures)
             if picked is not None:
                 self.tracker.set_option(spot.setting, medallions[picked])
         elif spot is not None and self.tracker.settings["entrance_shuffle"]:

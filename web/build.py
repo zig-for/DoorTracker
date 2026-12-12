@@ -79,7 +79,7 @@ def build_pictures() -> None:
     slots = [slot for slot, _place in items.PLACES]
     names = {items.PICTURE_NAMES.get(item, item) for slot in slots for item in slot.items}
     names |= {name for slot in slots for name in (slot.start, slot.empty) if name}
-    for name in names | {items.SMALL_KEY_PICTURE, items.BIG_KEY_PICTURE, items.HEART_PICTURE}:
+    for name in names | {items.SMALL_KEY_PICTURE, items.BIG_KEY_PICTURE, items.HEART_PICTURE, items.UNKNOWN_MEDALLION_PICTURE}:
         pictures.item(name).save(DIST / item_path(name))
     shutil.copy(ROOT / "data/attic/LICENSE", DIST / "items" / "attic-LICENSE.txt")
     (DIST / "bosses").mkdir()

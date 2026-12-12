@@ -9,8 +9,12 @@ from gui.Doors.logic import BOTTLES, MAGIC_BARS, OPEN_FLOODGATE, PRIZES, SHINING
 from gui.Doors.randomizer import FOLDER
 
 PICTURES = FOLDER / "data" / "itemgfx"  # the randomizer's item pictures, 32 pixels high
-# Pictures the randomizer does not have: name -> file. From CodeTracker (data/attic/LICENSE)
-OWN_PICTURES = {name: Path(__file__).parent.parent.parent / "data" / "attic" / f"{name}.png" for name in ("attic", "attic-opened")}
+UNKNOWN_MEDALLION_PICTURE = "unknown-medallion"  # for a dungeon's medallion that is not known
+# Pictures the randomizer does not have: name -> file. The attic's are from CodeTracker (data/attic/LICENSE). The
+# medallion's is made by tools/make_unknown_medallion.py
+_DATA = Path(__file__).parent.parent.parent / "data"
+OWN_PICTURES = {name: _DATA / "attic" / f"{name}.png" for name in ("attic", "attic-opened")}
+OWN_PICTURES[UNKNOWN_MEDALLION_PICTURE] = _DATA / "medallion" / "unknown.png"
 RED_CRYSTALS = ("Crystal 5", "Crystal 6")  # the two that the bomb shop asks for
 # item -> picture name, for the items whose picture is not named after the item
 PICTURE_NAMES = {
