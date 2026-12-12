@@ -1,8 +1,10 @@
 """The picker dialogs for icons, bosses, enemies, supertiles and what an overworld entrance leads to. After exec(),
 choice holds what was picked."""
 
+from collections.abc import Container
+
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QDialog, QGridLayout, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget
 
 from gui.Doors import overworld, rooms
@@ -82,7 +84,9 @@ class InteriorPicker(Picker):
 
     DUNGEON_BUTTON_SIDE = 40
 
-    def __init__(self, parent, entrance: str):
+    def __init__(self, parent, entrance: str, already_found: Container[str] = ()):
+        """already_found: the interiors that an entrance has been found to lead to (Overworld.interiors_found). Their
+        buttons have the text colour of a disabled button, and can still be clicked."""
         super().__init__(parent, f"{entrance} leads to")
         offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
         dungeons, named = QGridLayout(), QGridLayout()
@@ -100,6 +104,11 @@ class InteriorPicker(Picker):
         self.grid.addLayout(dungeons, 0, 0, Qt.AlignmentFlag.AlignLeft)
         self.grid.setRowMinimumHeight(1, 8)  # a gap between the two grids
         self.grid.addLayout(named, 2, 0)
+        for button in self.findChildren(QToolButton):
+            if button.objectName() in already_found:
+                palette = button.palette()
+                palette.setColor(QPalette.ColorRole.ButtonText, palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText))
+                button.setPalette(palette)
 
 
 class BossPicker(Picker):

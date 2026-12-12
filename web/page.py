@@ -9,7 +9,7 @@ import asyncio
 import base64
 import dataclasses
 import json
-from collections.abc import Coroutine, Iterable, Mapping
+from collections.abc import Container, Coroutine, Iterable, Mapping
 
 import js
 from js import page as js_page  # the functions page.js exposes to Python
@@ -100,9 +100,20 @@ def icon_choice(name: str, row: int, column: int, taken: bool = False) -> dict:
     return {"value": name, "title": name.replace("_", " "), "row": row, "column": column, "taken": taken, **look}
 
 
-def interior_group(interiors: list[InteriorChoice]) -> list[dict]:
-    """One grid of the picker for what an overworld entrance leads to, in the format menus.js's pickPicture takes."""
-    return [{"value": choice.leads_to, "title": choice.leads_to, "row": choice.row, "column": choice.column, "text": choice.text} for choice in interiors]
+def interior_group(interiors: list[InteriorChoice], already_found: Container[str]) -> list[dict]:
+    """One grid of the picker for what an overworld entrance leads to, in the format menus.js's pickPicture takes.
+    already_found: the interiors that an entrance has been found to lead to. Each is drawn faint."""
+    return [
+        {
+            "value": choice.leads_to,
+            "title": choice.leads_to,
+            "row": choice.row,
+            "column": choice.column,
+            "text": choice.text,
+            "faint": choice.leads_to in already_found,
+        }
+        for choice in interiors
+    ]
 
 
 def tile_choices(places: Iterable[tuple[Tile, tuple[int, int]]]) -> list[dict]:
@@ -165,7 +176,9 @@ class Page:
 
     async def pick_interior(self, entrance: str) -> str | None:
         offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
-        return await js_page.pickInterior(entrance, json.dumps([interior_group(offered.dungeons), interior_group(offered.named)])) or None
+        already_found = self.tracker.overworld.model.interiors_found()
+        groups = [interior_group(offered.dungeons, already_found), interior_group(offered.named, already_found)]
+        return await js_page.pickInterior(entrance, json.dumps(groups)) or None
 
     async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:
         picture_paths = {entry: item_path(name) for entry, name in (pictures or {}).items()}

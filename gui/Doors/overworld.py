@@ -417,6 +417,11 @@ class Overworld:
             return INTERIOR_NAMES[ENTRANCES[entrance].own_interior]
         return self.found.get(entrance)
 
+    def interiors_found(self) -> frozenset[str]:
+        """The interiors that an entrance has been found to lead to, by name. A seed puts each behind one entrance,
+        so the picker shows these as already picked. One of KINDS is behind many entrances and is never among them."""
+        return frozenset(self.found.values()) - frozenset(KINDS)
+
     def record(self, entrance: str, leads_to: str) -> bool:
         """Record what an entrance leads to: the name of an interior, or one of KINDS. Does nothing with entrance
         shuffle off. If only one entrance can lead to the interior, any other entrance recorded as leading to it is

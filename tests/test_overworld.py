@@ -6,6 +6,7 @@ import math
 import pytest
 import yaml
 from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QToolButton
 
@@ -437,6 +438,23 @@ def test_the_desktop_picker_has_a_button_for_each_choice(window):
         assert set(buttons) == {choice.leads_to for choice in (*offered.dungeons, *offered.named)}
         buttons[offered.named[0].leads_to].click()
         assert picker.choice == offered.named[0].leads_to
+
+    # An interior that an entrance has been found to lead to has a disabled button's text colour, and can be picked
+    model = window.tracker.overworld.model
+    model.settings["entrance_shuffle"] = True
+    model.record("Lumberjack House", "Fairy")
+    model.record(SHOP, WELL_CAVE)
+    assert model.interiors_found() == {WELL_CAVE}
+    picker = InteriorPicker(window, "Lumberjack House", model.interiors_found())
+    buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
+
+    def text_colour(leads_to):
+        return buttons[leads_to].palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.ButtonText)
+
+    assert text_colour(WELL_CAVE) == picker.palette().color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText)
+    assert text_colour(WELL_CAVE) != text_colour("Fairy")
+    buttons[WELL_CAVE].click()
+    assert picker.choice == WELL_CAVE
 
 
 def got_to(model):

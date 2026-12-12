@@ -189,7 +189,8 @@ const inRows = (choices, across) => choices.map((choice, place) => ({ ...choice,
 
 // Shows a picture picker. Returns a promise of the clicked choice's value, or null if the picker is closed.
 // pages: [{title, groups}]. With more than one page, each gets a tab. first: index of the page shown first
-// groups: lists of choices, each list in its own grid. A choice is {value, title, row, column, picture or text, taken}
+// groups: lists of choices, each list in its own grid. A choice is {value, title, row, column, picture or text, taken,
+// faint}. taken: the choice cannot be picked. faint: it is drawn faint, and can be picked
 // A group can also be {choices, columnWidth, rowHeight}, for a grid whose buttons are that size instead of `size`
 // size: side of a choice's button, in CSS pixels. pixels: false to scale the pictures smoothly instead of as pixel art
 // cancelInLastRow: put Cancel at the right end of the last row of choices instead of below it, for a picker whose last
@@ -198,8 +199,8 @@ function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLas
   const dialog = $("picker"), tabs = dialog.querySelector(".picker-tabs");
   dialog.classList.toggle("cancel-in-last-row", cancelInLastRow);
   let picked = null;
-  const buildChoice = ({ value, title, row, column, picture, text, taken }) => {
-    const button = element("button", { title, disabled: Boolean(taken), onclick: () => { picked = value; dialog.close(); } });
+  const buildChoice = ({ value, title, row, column, picture, text, taken, faint }) => {
+    const button = element("button", { title, disabled: Boolean(taken), className: faint ? "faint" : "", onclick: () => { picked = value; dialog.close(); } });
     button.style.gridArea = `${row + 1} / ${column + 1}`;
     if (picture) button.append(element("img", { loading: "lazy", src: encodeURI(picture), alt: title, className: pixels ? "pixels" : "" }));
     else button.textContent = text;
