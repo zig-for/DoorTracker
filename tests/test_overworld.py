@@ -15,7 +15,6 @@ from gui.Doors.graph_model import CheckState
 from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE_ENTRANCE
-from gui.Doors.tracker import FORGET_ENTRANCE
 from gui.qt.pickers import InteriorPicker
 from support import new_tracker
 from test_tracker import play, reading
@@ -236,15 +235,12 @@ def test_a_file_naming_an_entrance_that_does_not_exist_is_not_loaded(tracker):
     assert tracker.overworld.model.found == {SHOP: WELL_CAVE}
 
 
-def test_an_entrance_found_can_be_forgotten_from_its_menu():
-    tracker = new_tracker(picks=[FORGET_ENTRANCE])
+def test_a_right_click_on_an_entrance_found_forgets_where_it_leads():
+    tracker = new_tracker()
     tracker.set_option("entrance_shuffle", True)
     tracker.overworld.model.record(SHOP, WELL_CAVE)
     asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
     assert tracker.overworld.model.found == {}
-    # An entrance that is not found has no menu
-    asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
-    assert tracker.ui.offered == [(FORGET_ENTRANCE,)]
 
 
 def outside(entrance):

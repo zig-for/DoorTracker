@@ -11,7 +11,6 @@ import pytest
 
 from gui.Doors import mouse, overworld
 from gui.Doors.graph_model import Player
-from gui.Doors.tracker import FORGET_ENTRANCE
 from support import open_doors
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -187,8 +186,7 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     assert "Blinds Hideout" in [choice["value"] for choice in named]
     assert page.tracker.overworld.model.found == {"Kakariko Shop": "Blinds Hideout"}
     assert "overworldChanged" in browser.page.names()
-    # A right click on an entrance that has been found opens its menu and performs the pick
-    browser.page.picks = [FORGET_ENTRANCE]
+    # A right click on an entrance that has been found clears it
     asyncio.run(page.overworld_click(2, *view_point_of("Kakariko Shop"), *canvas))
     assert page.tracker.overworld.model.found == {}
 

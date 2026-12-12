@@ -64,7 +64,6 @@ AUTOSAVES = "autosaves.txt"  # lists the autosaves, newest first: see _keep_auto
 # Dialog answers
 NEW_MAP, KEEP_MAP, USE_SAVED, DISCONNECT, CANCEL = "Start a new map", "Keep this map", "Use the saved map", "Disconnect", "Cancel"
 FORCE, OK, YES, NO = "Force Auto-Tracking", "OK", "Yes", "No"
-FORGET_ENTRANCE = "Forget where it leads"  # the menu entry of an entrance on the overworld that has been found
 # Seed settings that older versions saved in the items list
 OLD_ITEMS = {SWORDLESS, "swamp in place"}
 # Dungeon names used by older versions
@@ -533,12 +532,11 @@ class OverworldMap:
 
     async def right_click(self, spot: overworld.Spot | None) -> None:
         """Handle a right click on a check's square, on an entrance's marker, or on neither (None). A check is marked
-        as not collected, as on a dungeon's map. A found entrance has a menu."""
+        as not collected, and what is recorded for an entrance is cleared, as on a dungeon's map."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, False)
-        elif spot is not None and self.model.can_forget(spot.name):
-            if await self.tracker.ui.menu(FORGET_ENTRANCE) == FORGET_ENTRANCE and self.model.forget(spot.name):
-                self._changed()
+        elif spot is not None and self.model.forget(spot.name):
+            self._changed()
 
     # ------------------------------------------------- called by sni_tracker.py
 
