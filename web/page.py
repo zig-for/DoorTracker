@@ -546,6 +546,10 @@ class Page:
                 "caveLines": [dataclasses.asdict(line) for line in overworld.cave_lines(model, self._spot_under_mouse)],
                 "checks": checks,
                 "dots": dots,
+                "medallions": [
+                    {**dataclasses.asdict(square), "picture": square.picture and item_path(square.picture)}
+                    for square in overworld.medallion_squares(model, self._spot_under_mouse)
+                ],
                 "player": overworld.player_on_picture(model),
                 "playerHead": None if head is None else base64.b64encode(head).decode(),
                 "status": overworld.status_text(model, self._spot_under_mouse),

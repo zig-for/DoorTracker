@@ -631,6 +631,13 @@ function drawOverworld() {
   context.lineCap = "butt";
   for (const check of view.checks) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
   for (const dot of view.dots) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
+  for (const square of view.medallions) {
+    drawSquare(square.x, square.y, square.side, square.fill, square.edge, square.outline);
+    // A medallion that is not known has no picture, and a question mark in its place
+    const medallion = square.picture && picture(square.picture);
+    if (medallion) context.drawImage(medallion, square.x - square.side / 2, square.y - square.side / 2, square.side, square.side);
+    else if (!square.picture) drawText("?", square.x, square.y, square.side * 0.8, square.edge, "center");
+  }
   drawPlayer(view.player, view.playerHead);
   $("hover").textContent = view.status;
 }

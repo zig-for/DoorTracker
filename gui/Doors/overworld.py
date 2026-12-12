@@ -23,11 +23,13 @@ from data.new_location_data import darkworld_coordinates, darkworld_items, light
 from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState
+from gui.Doors.items import PICTURE_NAMES
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals
 from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE
 from gui.Doors.seed_map import DROP_LANDINGS
+from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
 
 from ALttPDoorRandomizer.MultiClient import location_table_misc, location_table_npc, location_table_ow, location_table_uw  # noqa: E402
 from ALttPDoorRandomizer.source.overworld import EntranceShuffle2  # noqa: E402
@@ -52,6 +54,8 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 # The checks of a cave or house are drawn in a row above its entrance: the distance between the centres of two
 # squares next to each other, and how far the row's centre line is above the entrance's position
 CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
+# A medallion's square: its side, and how far its centre is above the centre of the entrance's marker
+MEDALLION_SIDE, MEDALLION_ABOVE_ENTRANCE = 16, 16
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 # The length of each side of the arrowhead on the line of a cave that can only be walked through one way
@@ -344,8 +348,25 @@ CHECKS_BY_INTERIOR = _checks_by_interior()
 # has another
 INTERIORS_THAT_LEAD_ON = frozenset(DUNGEON_WAYS_IN.values()).union(*CAVES_WITH_SEVERAL_INTERIORS)
 
+@dataclass(frozen=True)
+class MedallionSpot:
+    """Where the map shows which medallion opens a dungeon, and where a click sets it: above the dungeon's entrance
+    in the original game, which is where the game tells the player."""
+
+    name: str  # the entrance's
+    in_dark_world: bool
+    x: float  # the entrance's position
+    y: float
+    setting: str  # the seed setting that holds the medallion: a value of seed_settings.MEDALLION_CHOICES
+
+
+MEDALLION_SPOTS = tuple(
+    MedallionSpot(entrance, ENTRANCES[entrance].in_dark_world, ENTRANCES[entrance].x, ENTRANCES[entrance].y, setting)
+    for entrance, setting in (("Misery Mire", "mire_medallion"), ("Turtle Rock", "turtle_rock_medallion"))
+)
+
 # What the mouse can be over on the map
-Spot = Entrance | Check
+Spot = Entrance | Check | MedallionSpot
 
 
 def nearest_entrance(in_dark_world: bool, x: float, y: float, reach: float, is_hole: bool | None = None) -> str | None:
@@ -555,12 +576,16 @@ def fit(view: View) -> Fit:
 
 
 def spot_picture_point(spot: Spot) -> tuple[float, float]:
-    """Where the centre of an entrance's marker or of a check's square is drawn, in picture pixels.
+    """Where the centre of an entrance's marker, of a check's square or of a medallion's square is drawn, in picture
+    pixels.
 
-    An entrance, and a check on the overworld itself, is drawn at its position. A check in a cave or a house is drawn
+    An entrance, and a check on the overworld itself, is drawn at its position. A medallion's square is drawn above
+    the entrance of its dungeon. A check in a cave or a house is drawn
     in its row above its entrance. The row is centred on the entrance, and moved sideways or down as far as it takes
     to keep every square of it inside the picture of the entrance's world."""
     x, y = picture_point(spot.in_dark_world, spot.x, spot.y)
+    if isinstance(spot, MedallionSpot):
+        return x, y - MEDALLION_ABOVE_ENTRANCE
     if isinstance(spot, Entrance) or spot.row_length == 0:
         return x, y
     world_left, world_top = picture_point(spot.in_dark_world, 0, 0)
@@ -694,9 +719,37 @@ def check_squares(overworld: Overworld, under_mouse: Spot | None) -> list[CheckS
             colours = style.CHECK_STYLES[CheckState.UNROUTED]
         else:
             colours = style.CHECK_STYLES[CheckState.OPEN if check.name in reached.locations else CheckState.BLOCKED]
-        hot = check == under_mouse
-        side, outline = (CHECK_SIDE + HOT_CHECK_GROWTH, style.HOT_DOT_OUTLINE) if hot else (CHECK_SIDE, CHECK_OUTLINE)
-        drawn.append(CheckSquare(check.name, *spot_picture_point(check), side, outline, colours))
+        drawn.append(CheckSquare(check.name, *spot_picture_point(check), *_side_and_outline(CHECK_SIDE, check == under_mouse), colours))
+    return drawn
+
+
+def _side_and_outline(side: float, is_under_mouse: bool) -> tuple[float, float]:
+    """A square's side and the width of its outline: both larger while the mouse is over it."""
+    return (side + HOT_CHECK_GROWTH, style.HOT_DOT_OUTLINE) if is_under_mouse else (side, CHECK_OUTLINE)
+
+
+@dataclass(frozen=True)
+class MedallionSquare:
+    """The square at a MedallionSpot. Everything is in picture pixels."""
+
+    x: float  # the square's centre
+    y: float
+    side: float
+    outline: float  # width of the square's outline
+    # The name of the medallion's picture (gui/Doors/items.py). None if the medallion is not known: the square then
+    # has a question mark in it
+    picture: str | None
+    fill: str = style.PLATE
+    edge: str = style.OUTLINE
+
+
+def medallion_squares(overworld: Overworld, under_mouse: Spot | None) -> list[MedallionSquare]:
+    """The square of each of MEDALLION_SPOTS, with the medallion its seed setting holds."""
+    drawn = []
+    for spot in MEDALLION_SPOTS:
+        medallion = overworld.settings[spot.setting]
+        picture = None if medallion == UNKNOWN_MEDALLION else PICTURE_NAMES.get(medallion, medallion)
+        drawn.append(MedallionSquare(*spot_picture_point(spot), *_side_and_outline(MEDALLION_SIDE, spot == under_mouse), picture))
     return drawn
 
 
@@ -706,6 +759,8 @@ def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:
         return ""
     if isinstance(under_mouse, Check):
         return hover.check_text(overworld.progress, under_mouse.name)
+    if isinstance(under_mouse, MedallionSpot):
+        return f"{under_mouse.name} medallion: {dict(MEDALLION_CHOICES)[overworld.settings[under_mouse.setting]]}"
     leads_to = overworld.leads_to(under_mouse.name)
     return under_mouse.name if leads_to is None else f"{under_mouse.name}: leads to {leads_to}"
 
@@ -724,7 +779,7 @@ def spot_at(overworld: Overworld, view_x: float, view_y: float, view: View) -> S
         return None
     mouse_x, mouse_y = fitted.picture_point(view_x, view_y)
     closest, closest_distance = None, float(CLICK_REACH)
-    for spot in (*entrances_drawn(overworld), *checks_drawn(overworld)):
+    for spot in (*entrances_drawn(overworld), *checks_drawn(overworld), *MEDALLION_SPOTS):
         x, y = spot_picture_point(spot)
         distance = math.hypot(mouse_x - x, mouse_y - y)
         if distance <= closest_distance:

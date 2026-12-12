@@ -69,8 +69,6 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     Option("boss_shuffle", "Boss Shuffle", "Off: each boss room has its own boss"),
                     Option("entrance_shuffle", "Entrance Shuffle", "Off: every overworld entrance leads to its original interior"),
                     Option("crystals_gt", "Ganon's Tower Crystals", choices=CRYSTAL_COUNTS),
-                    Option("mire_medallion", "Misery Mire Medallion", "Unknown: getting in takes all three", choices=MEDALLION_CHOICES),
-                    Option("turtle_rock_medallion", "Turtle Rock Medallion", "Unknown: getting in takes all three", choices=MEDALLION_CHOICES),
                     Option("open_pyramid", "Open Pyramid", "Off: the pyramid's hole opens once Agahnim is beaten in Ganon's Tower"),
                     Option("decoupled_doors", "Decoupled Doors"),
                     Option("lobby_shuffle", "Lobby Shuffle", "With Drop Shuffle: a drop into a dungeon from outside can land at any landing in it"),
@@ -153,6 +151,10 @@ TRACKING_BUTTONS = [
 OPTIONS = {
     row.name: row for columns in PANELS.values() for column in columns for _heading, rows in column for row in rows if isinstance(row, Option)
 }
+# setting -> its (value, label) pairs, for each setting that is one of several strings. The medallions have no control
+# in a panel: they are picked on the overworld's map
+CHOICES = {name: option.choices for name, option in OPTIONS.items() if option.choices}
+CHOICES |= dict.fromkeys(("mire_medallion", "turtle_rock_medallion"), MEDALLION_CHOICES)
 # setting -> the GraphModel attribute it sets
 MODEL_OPTIONS = {
     "show_all_doors": "show_all_doors",
@@ -225,7 +227,7 @@ def right_kind(name: str, value: Any) -> bool:
     if isinstance(default, bool):
         return isinstance(value, bool)
     if isinstance(default, str):
-        return value in [choice for choice, _label in OPTIONS[name].choices]
+        return value in dict(CHOICES[name])
     if isinstance(default, float):
         # isfinite rejects .nan and .inf, which yaml parses as floats
         return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)

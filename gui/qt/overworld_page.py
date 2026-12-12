@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QWidget
 from gui.Doors import overworld, pictures
 from gui.Doors.style import BACKGROUND
 from gui.qt.graph_page import draw_dot, draw_player, draw_square, pixmap
+from gui.qt.items_panel import picture
 
 if TYPE_CHECKING:
     from DoorsTracker import MainWindow
@@ -78,6 +79,18 @@ class OverworldPage(QWidget):
             draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)
         for marker in overworld.markers(model, self._spot_under_mouse):
             draw_dot(painter, marker.x, marker.y, marker.look)
+        for square in overworld.medallion_squares(model, self._spot_under_mouse):
+            draw_square(painter, square.x, square.y, square.side, square.fill, square.edge, square.outline)
+            inside = QRectF(square.x - square.side / 2, square.y - square.side / 2, square.side, square.side)
+            if square.picture is None:
+                font = painter.font()
+                font.setPixelSize(round(square.side * 0.8))
+                font.setBold(True)
+                painter.setFont(font)
+                painter.drawText(inside, Qt.AlignmentFlag.AlignCenter, "?")
+            else:
+                medallion = picture(square.picture)
+                painter.drawPixmap(inside, medallion, QRectF(medallion.rect()))
         player = overworld.player_on_picture(model)
         if player is not None:
             draw_player(painter, *player, self.top.player_head())

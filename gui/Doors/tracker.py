@@ -51,6 +51,7 @@ from gui.Doors.options import (
 )
 from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, WHOLE, Node, Tile, door_vector
 from gui.Doors.seed_map import SeedMap
+from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
 from gui.Doors.view import Camera
 
 # Delay in seconds between a change to the map and the autosave that writes it
@@ -520,21 +521,29 @@ class OverworldMap:
     # ---------------------------------------------------------- called by the UIs
 
     async def click(self, spot: overworld.Spot | None) -> None:
-        """Handle a left click on a check's square, on an entrance's marker, or on neither (None). A check is marked
-        as collected, as on a dungeon's map. An entrance gets a picker for what it leads to, in a seed with entrance
-        shuffle."""
+        """Handle a left click on a check's square, on a medallion's square, on an entrance's marker, or on none of
+        them (None). A check is marked as collected, as on a dungeon's map. A medallion's square gets a menu of the
+        medallions. An entrance gets a picker for what it leads to, in a seed with entrance shuffle."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, True)
+        elif isinstance(spot, overworld.MedallionSpot):
+            medallions = {label: medallion for medallion, label in MEDALLION_CHOICES}
+            picked = await self.tracker.ui.menu(*medallions)
+            if picked is not None:
+                self.tracker.set_option(spot.setting, medallions[picked])
         elif spot is not None and self.tracker.settings["entrance_shuffle"]:
             leads_to = await self.tracker.ui.pick_interior(spot.name)
             if leads_to is not None and self.model.record(spot.name, leads_to):
                 self._changed()
 
     async def right_click(self, spot: overworld.Spot | None) -> None:
-        """Handle a right click on a check's square, on an entrance's marker, or on neither (None). A check is marked
-        as not collected, and what is recorded for an entrance is cleared, as on a dungeon's map."""
+        """Handle a right click on a check's square, on a medallion's square, on an entrance's marker, or on none
+        of them (None). A check is marked as not collected, and what is recorded for an entrance is cleared, as on a
+        dungeon's map. A medallion is set back to unknown."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, False)
+        elif isinstance(spot, overworld.MedallionSpot):
+            self.tracker.set_option(spot.setting, UNKNOWN_MEDALLION)
         elif spot is not None and self.model.forget(spot.name):
             self._changed()
 
