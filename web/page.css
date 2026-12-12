@@ -118,6 +118,9 @@ dialog a { color: #8ab8ff; }
 .choices button:disabled { opacity: 0.25; }
 .choices button.faint { color: var(--faint); }
 .choices button.faint img { opacity: 0.25; }
+/* A choice's text across the bottom of its picture */
+.choices button { position: relative; }
+.choices .label { position: absolute; left: 2px; right: 2px; bottom: 2px; padding: 1px; background: #000a; font-size: 9px; line-height: 1.1; white-space: normal; }
 /* Cancel at the right end of the last row of choices: moved up by that row, with no gap below the choices */
 #picker.cancel-in-last-row .choices { margin-bottom: 0; }
 #picker.cancel-in-last-row .answers { position: relative; width: fit-content; margin-left: auto; margin-top: calc(-1 * var(--choice-size)); height: var(--choice-size); align-items: center; }

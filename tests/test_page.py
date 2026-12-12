@@ -185,9 +185,10 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     castle_east = {"value": "Hyrule Castle Entrance (East)", "title": "Hyrule Castle Entrance (East)", "row": 0, "column": 0, "text": "HC\nE", "faint": False}
     assert castle_east in dungeons
     assert [choice["text"] for choice in kinds] == list(overworld.KINDS)
-    # A cave or a house has the picture of its room, and no text
+    # A cave or a house has the picture of its room, and its name
     (blinds_hideout,) = [choice for choice in pictured if choice["value"] == "Blinds Hideout"]
-    assert blinds_hideout["picture"] == "interiors/Blinds Hideout.webp" and "text" not in blinds_hideout
+    assert blinds_hideout["picture"] == "interiors/Blinds Hideout.webp" and blinds_hideout["text"] == "Blinds Hideout"
+    assert not any("picture" in choice for choice in (*dungeons, *kinds))
     assert page.tracker.overworld.model.found == {"Kakariko Shop": "Blinds Hideout"}
     # The picker for another entrance has what was picked as faint, and nothing else
     browser.page.picks = [""]

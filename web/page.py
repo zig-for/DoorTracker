@@ -103,15 +103,16 @@ def icon_choice(name: str, row: int, column: int, taken: bool = False) -> dict:
 def interior_group(interiors: list[InteriorChoice], already_found: Container[str], pictured: bool = False) -> list[dict]:
     """One grid of the picker for what an overworld entrance leads to, in the format menus.js's pickPicture takes.
     already_found: the interiors that an entrance has been found to lead to. Each is drawn faint. pictured: each
-    choice shows the picture of its interior's room in place of its text."""
+    choice shows the picture of its interior's room, with its text over the picture."""
     return [
         {
             "value": choice.leads_to,
             "title": choice.leads_to,
             "row": choice.row,
             "column": choice.column,
+            "text": choice.text,
             "faint": choice.leads_to in already_found,
-            **({"picture": interior_path(choice.leads_to)} if pictured else {"text": choice.text}),
+            **({"picture": interior_path(choice.leads_to)} if pictured else {}),
         }
         for choice in interiors
     ]

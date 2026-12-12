@@ -3,7 +3,7 @@ choice holds what was picked."""
 
 from collections.abc import Container
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QDialog, QGridLayout, QTabWidget, QToolButton, QVBoxLayout, QWidget
 
@@ -94,6 +94,7 @@ class InteriorPicker(Picker):
 
     DUNGEON_BUTTON_SIDE = 40
     GAP_BETWEEN_GRIDS = 8
+    TEXT_ON_PICTURE_PIXELS = 9  # the height of the font of a picture's text
 
     def __init__(self, parent, assets, entrance: str, already_found: Container[str] = ()):
         """already_found: the interiors that an entrance has been found to lead to (Overworld.interiors_found). Their
@@ -108,7 +109,7 @@ class InteriorPicker(Picker):
         for choice in offered.kinds:
             kinds.addWidget(self._button(choice.leads_to, None, 0), choice.row, choice.column)
         for choice in offered.pictured:
-            picture = assets.interior(choice.leads_to, INTERIOR_PICTURE_SIDE)
+            picture = self._with_text(assets.interior(choice.leads_to, INTERIOR_PICTURE_SIDE), choice.text)
             button = self._button(choice.leads_to, picture, INTERIOR_PICTURE_SIDE, faint=choice.leads_to in already_found)
             pictured.addWidget(button, choice.row, choice.column)
         # A grid with no buttons is left out
@@ -118,6 +119,24 @@ class InteriorPicker(Picker):
             self.grid.addLayout(grid, place * 2, 0, Qt.AlignmentFlag.AlignLeft)
             if place:
                 self.grid.setRowMinimumHeight(place * 2 - 1, self.GAP_BETWEEN_GRIDS)
+
+    def _with_text(self, picture: QPixmap, text: str) -> QPixmap:
+        """A square of INTERIOR_PICTURE_SIDE with picture in the middle and text across the bottom, on a dark band."""
+        square = QRect(0, 0, INTERIOR_PICTURE_SIDE, INTERIOR_PICTURE_SIDE)
+        with_text = QPixmap(square.size())
+        with_text.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(with_text)
+        painter.drawPixmap((square.width() - picture.width()) // 2, (square.height() - picture.height()) // 2, picture)
+        font = painter.font()
+        font.setPixelSize(self.TEXT_ON_PICTURE_PIXELS)
+        painter.setFont(font)
+        placing = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap
+        text_top = painter.boundingRect(square, placing, text).top()
+        painter.fillRect(QRect(0, text_top, square.width(), square.height() - text_top), QColor(0, 0, 0, 170))
+        painter.setPen(QColor("white"))
+        painter.drawText(square, placing, text)
+        painter.end()
+        return with_text
 
 
 class BossPicker(Picker):
