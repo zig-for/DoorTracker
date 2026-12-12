@@ -63,7 +63,7 @@ class OverworldPage(QWidget):
         painter.translate(fitted.left, fitted.top)
         painter.scale(fitted.scale, fitted.scale)
         painter.drawPixmap(QRectF(0, 0, overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT), self._picture, QRectF(self._picture.rect()))
-        for line in overworld.cave_lines(model):
+        for line in overworld.cave_lines(model, self._spot_under_mouse):
             ends = QLineF(line.x, line.y, line.other_x, line.other_y)
             arrowhead = QPolygonF([QPointF(*corner) for corner in line.arrowhead])
             # The line and its arrowhead in the colour of their edge, wider, and then in their own colour on top

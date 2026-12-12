@@ -503,7 +503,7 @@ class OverworldMap:
         self.tracker.save_later()
 
     def option_changed(self, name: str) -> None:
-        if name in ("show_checks", *seed_settings.DEFAULTS):  # the seed's settings: what the player can get to
+        if name in ("show_checks", "cave_lines", *seed_settings.DEFAULTS):  # the seed's settings: what the player can get to
             self.tracker.ui.overworld_changed()
 
     def save(self) -> dict[str, Any]:

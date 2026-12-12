@@ -10,7 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QToolButton
 
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import overworld, seed_settings, style
+from gui.Doors import options, overworld, style
 from gui.Doors.choices import interior_choices
 from gui.Doors.graph_model import CheckState
 from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
@@ -25,7 +25,7 @@ VIEW = View(overworld.PICTURE_WIDTH * 2, overworld.PICTURE_HEIGHT * 2)  # a view
 
 
 def new_overworld(entrance_shuffle=True, show_checks=True, mode="open", items=()):
-    settings = {**seed_settings.DEFAULTS, "entrance_shuffle": entrance_shuffle, "show_checks": show_checks, "mode": mode}
+    settings = {**options.DEFAULT_SETTINGS, "entrance_shuffle": entrance_shuffle, "show_checks": show_checks, "mode": mode}
     return Overworld(settings, Progress(items=frozenset(items)))
 
 
@@ -162,7 +162,7 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     # One end of a cave, and a house that is not part of one
     shuffled.record(SHOP, "Old Man Cave (West)")
     shuffled.record("Blinds Hideout", "Chicken House")
-    assert overworld.cave_lines(shuffled) == []
+    assert overworld.cave_lines(shuffled, None) == []
     # The cave's other end, and a hole and the door out of where it lands
     shuffled.record("Library", "Old Man Cave (East)")
     shuffled.record("Bat Cave Drop", WELL_DROP)
@@ -170,7 +170,7 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     def lines_by_ends():
         """(the entrance a line starts at, the entrance it ends at) -> the line."""
         entrance_at = {overworld.spot_picture_point(entrance): entrance.name for entrance in ENTRANCES.values()}
-        return {(entrance_at[line.x, line.y], entrance_at[line.other_x, line.other_y]): line for line in overworld.cave_lines(shuffled)}
+        return {(entrance_at[line.x, line.y], entrance_at[line.other_x, line.other_y]): line for line in overworld.cave_lines(shuffled, None)}
 
     # Both caves can only be walked through one way: from the west end down off a ledge to the east end, and from
     # where the hole lands out by the door. Their lines start where the player goes in
@@ -197,6 +197,22 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     shuffled.record("Snitch Lady (West)", "Spectacle Rock Cave (Bottom)")
     assert {("Tavern North", "Snitch Lady (West)"), ("Snitch Lady (East)", "Snitch Lady (West)")} <= lines_by_ends().keys()
     assert len(lines_by_ends()) == 7
+
+
+def test_the_connector_lines_setting_says_which_caves_lines_are_drawn():
+    shuffled = shuffled_overworld()
+    for entrance, interior in ((SHOP, "Elder House (East)"), ("Library", "Elder House (West)"), ("Sanctuary", "Bumper Cave (Top)"), ("Dam", "Bumper Cave (Bottom)")):
+        shuffled.record(entrance, interior)
+    assert len(overworld.cave_lines(shuffled, None)) == 2
+    shuffled.settings["cave_lines"] = options.CAVE_LINES_ON_HOVER
+    assert overworld.cave_lines(shuffled, None) == []
+    # Only the lines of the cave that the entrance under the mouse leads into
+    (line,) = overworld.cave_lines(shuffled, ENTRANCES["Library"])
+    assert {(line.x, line.y), (line.other_x, line.other_y)} == {overworld.spot_picture_point(ENTRANCES[name]) for name in (SHOP, "Library")}
+    # An entrance that leads into no such cave, and a check
+    assert overworld.cave_lines(shuffled, ENTRANCES["Kings Grave"]) == overworld.cave_lines(shuffled, CHECKS["Chicken House"]) == []
+    shuffled.settings["cave_lines"] = options.CAVE_LINES_NEVER
+    assert overworld.cave_lines(shuffled, ENTRANCES["Library"]) == []
 
 
 def test_an_entrance_found_has_another_colour_while_there_is_something_inside():

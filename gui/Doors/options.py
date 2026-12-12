@@ -47,6 +47,9 @@ Row = Option | Buttons | Dropdown | TickBox
 
 
 REPULSION = (("rooms", "Rooms"), ("circles", "Circles"))
+# When the overworld's map draws the lines between the entrances of a cave (overworld.cave_lines)
+CAVE_LINES_ALWAYS, CAVE_LINES_ON_HOVER, CAVE_LINES_NEVER = "always", "hover", "never"
+CAVE_LINES = ((CAVE_LINES_ALWAYS, "Always"), (CAVE_LINES_ON_HOVER, "Hover"), (CAVE_LINES_NEVER, "Never"))
 SHOW_REPULSION_TIP = (
     "Draw what pushes blocks apart. Two blocks push when the same kind of outline overlaps.\n"
     "Solid: the push between rooms, which reaches as far as the Spacing slider says.\n"
@@ -88,6 +91,7 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                 [
                     Option("show_all_doors", "All Doors"),
                     Option("show_checks", "Checks"),
+                    Option("cave_lines", "Connector Lines", "Hover: only those of the cave that the entrance under the mouse leads into", choices=CAVE_LINES),
                     Option("labels", "Labels"),
                     Option("show_fps", "FPS"),
                     Option("show_repulsion", "Repulsion", SHOW_REPULSION_TIP),
@@ -170,6 +174,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # The View panel
     "show_all_doors": False,
     "show_checks": True,
+    "cave_lines": CAVE_LINES_ALWAYS,
     "labels": True,
     "show_fps": False,
     "trim_rooms": True,

@@ -24,6 +24,7 @@ from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState
 from gui.Doors.logic import Progress
+from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals
 from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE
 from gui.Doors.seed_map import DROP_LANDINGS
@@ -637,14 +638,23 @@ class CaveLine:
     edge_width: float = CAVE_LINE_WIDTH + 2 * CAVE_LINE_EDGE
 
 
-def cave_lines(overworld: Overworld) -> list[CaveLine]:
+def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]:
     """A line between each two entrances in entrances_drawn that are found to lead into the same cave, if the player
     can walk from one to the other inside it: see CAVES_WITH_SEVERAL_INTERIORS. Each cave has its own colour,
-    whichever of its entrances are found."""
+    whichever of its entrances are found.
+
+    The Connector Lines setting says which caves' lines are drawn: every cave's, only those of the cave that the
+    entrance under the mouse leads into, or none."""
+    when_drawn = overworld.settings["cave_lines"]
+    if when_drawn == CAVE_LINES_NEVER:
+        return []
+    interior_under_mouse = overworld.leads_to(under_mouse.name) if isinstance(under_mouse, Entrance) else None
     entrance_found_for = {overworld.leads_to(entrance.name): entrance for entrance in entrances_drawn(overworld)}
     colours = style.link_colours(len(CAVES_WITH_SEVERAL_INTERIORS))
     lines = []
     for walked_to, colour in zip(CAVES_WITH_SEVERAL_INTERIORS, colours, strict=True):
+        if when_drawn == CAVE_LINES_ON_HOVER and interior_under_mouse not in walked_to:
+            continue
         interiors_found = [interior for interior in sorted(walked_to) if interior in entrance_found_for]
         for interior, other in itertools.combinations(interiors_found, 2):
             walked_there, walked_back = other in walked_to[interior], interior in walked_to[other]

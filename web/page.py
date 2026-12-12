@@ -543,7 +543,7 @@ class Page:
                 "background": style.BACKGROUND,
                 "fit": dataclasses.asdict(overworld.fit(overworld.View(*view))),
                 "pictureSize": [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT],
-                "caveLines": [dataclasses.asdict(line) for line in overworld.cave_lines(model)],
+                "caveLines": [dataclasses.asdict(line) for line in overworld.cave_lines(model, self._spot_under_mouse)],
                 "checks": checks,
                 "dots": dots,
                 "player": overworld.player_on_picture(model),
