@@ -54,8 +54,7 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 # The checks of a cave or house are drawn in a row above its entrance: the distance between the centres of two
 # squares next to each other, and how far the row's centre line is above the entrance's position
 CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
-# A medallion's icon: its side, and how far its centre is above the centre of the entrance's marker
-MEDALLION_SIDE, MEDALLION_ABOVE_ENTRANCE = 16, 16
+MEDALLION_SIDE = 16  # of a medallion's icon
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 # The length of each side of the arrowhead on the line of a cave that can only be walked through one way
@@ -350,19 +349,22 @@ INTERIORS_THAT_LEAD_ON = frozenset(DUNGEON_WAYS_IN.values()).union(*CAVES_WITH_S
 
 @dataclass(frozen=True)
 class MedallionSpot:
-    """Where the map shows which medallion opens a dungeon, and where a click sets it: above the dungeon's entrance
-    in the original game, which is where the game tells the player."""
+    """Where the map shows which medallion opens a dungeon, and where a click sets it: near the dungeon's entrance
+    in the original game."""
 
     name: str  # the entrance's
     in_dark_world: bool
     x: float  # the entrance's position
     y: float
     setting: str  # the seed setting that holds the medallion: a value of seed_settings.MEDALLION_CHOICES
+    below_entrance: float  # how far the icon's centre is below the centre of the entrance's marker, in picture pixels
 
 
+# Misery Mire's icon is on the platform in front of the dungeon. Above the entrance it would be in the row of Mire
+# Shed's checks. Turtle Rock's is above the entrance
 MEDALLION_SPOTS = tuple(
-    MedallionSpot(entrance, ENTRANCES[entrance].in_dark_world, ENTRANCES[entrance].x, ENTRANCES[entrance].y, setting)
-    for entrance, setting in (("Misery Mire", "mire_medallion"), ("Turtle Rock", "turtle_rock_medallion"))
+    MedallionSpot(entrance, ENTRANCES[entrance].in_dark_world, ENTRANCES[entrance].x, ENTRANCES[entrance].y, setting, below_entrance)
+    for entrance, setting, below_entrance in (("Misery Mire", "mire_medallion", 18), ("Turtle Rock", "turtle_rock_medallion", -16))
 )
 
 # What the mouse can be over on the map
@@ -580,12 +582,12 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
     pixels.
 
     An entrance, and a check on the overworld itself, is drawn at its position. A medallion's icon is drawn above
-    the entrance of its dungeon. A check in a cave or a house is drawn
+    or below the entrance of its dungeon. A check in a cave or a house is drawn
     in its row above its entrance. The row is centred on the entrance, and moved sideways or down as far as it takes
     to keep every square of it inside the picture of the entrance's world."""
     x, y = picture_point(spot.in_dark_world, spot.x, spot.y)
     if isinstance(spot, MedallionSpot):
-        return x, y - MEDALLION_ABOVE_ENTRANCE
+        return x, y + spot.below_entrance
     if isinstance(spot, Entrance) or spot.row_length == 0:
         return x, y
     world_left, world_top = picture_point(spot.in_dark_world, 0, 0)

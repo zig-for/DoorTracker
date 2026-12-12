@@ -103,10 +103,10 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     tracker = new_tracker(picks=["Ether", None])
     model = tracker.overworld.model
     mire, turtle_rock = overworld.MEDALLION_SPOTS
-    # The icon is above the entrance's marker, and the mouse finds it there
+    # The icon is clear of the entrance's marker, and the mouse finds it there
     x, y = overworld.spot_picture_point(mire)
     entrance_x, entrance_y = overworld.spot_picture_point(ENTRANCES["Misery Mire"])
-    assert x == entrance_x and y < entrance_y
+    assert x == entrance_x and abs(y - entrance_y) > overworld.MEDALLION_SIDE / 2
     assert overworld.spot_at(model, *overworld.fit(VIEW).view_point(x, y), VIEW) == mire
 
     def pictures():
