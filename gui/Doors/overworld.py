@@ -54,9 +54,10 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 # The checks of a cave or house are drawn in a row above its entrance: the distance between the centres of two
 # squares next to each other, and how far the row's centre line is above the entrance's position
 CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
-MAP_ICON_SIDE = 16  # of an item's picture on the map: see MapIcon
-# The circle around a dark room's lamp: how far it is from the sides of the lamp's picture, and its outline's width
-LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE = 2, 2
+MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
+# The circle around a dark room's lamp: its fill, how far it is from the sides of the lamp's picture, and its
+# outline's width
+LAMP_CIRCLE_FILL, LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE = "black", 2, 2
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 # The length of each side of the arrowhead on the line of a cave that can only be walked through one way
@@ -765,18 +766,18 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
     lamp_circle_outline = style.DOOR_OPEN if "Lamp" in overworld.progress.items else style.BLOCKED
     dark_rooms = [entrance for entrance in entrances_drawn(overworld) if overworld.leads_to(entrance.name) == DARK_ROOM]
 
-    def side_of(spot: Spot) -> float:
-        return MAP_ICON_SIDE + (HOT_CHECK_GROWTH if spot == under_mouse else 0)
+    def growth(spot: Spot) -> float:
+        return HOT_CHECK_GROWTH if spot == under_mouse else 0
 
     def lamp(entrance: Entrance) -> MapIcon:
-        side = side_of(entrance)
-        circle = DoorLook(style.PLATE, lamp_circle_outline, side / 2 + LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE)
+        side = LAMP_SIDE + growth(entrance)
+        circle = DoorLook(LAMP_CIRCLE_FILL, lamp_circle_outline, side / 2 + LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE)
         return MapIcon(*spot_picture_point(entrance), side, "Lamp", circle)
 
-    return [
-        *(lamp(entrance) for entrance in dark_rooms),
-        *(MapIcon(*spot_picture_point(spot), side_of(spot), medallion_picture(overworld.settings[spot.setting])) for spot in MEDALLION_SPOTS),
-    ]
+    def medallion(spot: MedallionSpot) -> MapIcon:
+        return MapIcon(*spot_picture_point(spot), MEDALLION_SIDE + growth(spot), medallion_picture(overworld.settings[spot.setting]))
+
+    return [*map(lamp, dark_rooms), *map(medallion, MEDALLION_SPOTS)]
 
 
 def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:
