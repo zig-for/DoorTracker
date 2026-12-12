@@ -124,6 +124,7 @@ DROPS_IN = frozenset(DROP_ENTRANCES.values())
 # The doors a seed can make a dungeon entrance that is walked in by: the randomizer puts those on no other door
 LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if door.portalAble)
 MIRROR_ROUTE = "Sanctuary Mirror Route"  # a door that is only a way into the dungeon, drawn as an entrance with no dot
+MIRROR_ROUTE_ENTRANCE = "Sanctuary_Mirror"  # the name of the entrance a dungeon's map has on MIRROR_ROUTE
 
 MANUAL_REGIONS_ADDED = {
     "Eastern Hint Tile WN": "Eastern Hint Tile Blocked Path",

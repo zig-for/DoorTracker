@@ -76,7 +76,7 @@ def build_pictures() -> None:
         if icon is not None:
             icon.save(DIST / icon_path(name))
     (DIST / "items").mkdir()
-    slots = [*items.SLOTS, *items.DONE]
+    slots = [slot for slot, _place in items.PLACES]
     names = {items.PICTURE_NAMES.get(item, item) for slot in slots for item in slot.items}
     names |= {name for slot in slots for name in (slot.start, slot.empty) if name}
     for name in names | {items.SMALL_KEY_PICTURE, items.BIG_KEY_PICTURE, items.HEART_PICTURE}:

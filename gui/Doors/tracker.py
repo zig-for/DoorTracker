@@ -6,7 +6,8 @@ DoorsTracker.py (desktop) and web/page.py (web) each implement UI and Storage fo
 import argparse
 import asyncio
 import traceback
-from collections.abc import Coroutine, Iterable, Mapping
+from collections.abc import Coroutine, Generator, Iterable, Mapping
+from contextlib import contextmanager
 from typing import Any, Protocol
 
 import yaml
@@ -504,6 +505,7 @@ class OverworldMap:
         self.model = overworld.Overworld(tracker.settings, tracker.progress)
 
     def _changed(self) -> None:
+        self.tracker.find_reach()
         self.tracker.ui.overworld_changed()
         self.tracker.save_later()
 
@@ -617,6 +619,62 @@ class Tracker:
         self.shown: str | None = None  # the tab on screen, a dungeon's name or overworld.TAB; see show
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
         self.overworld = OverworldMap(self)
+        self._finding_reach = False  # True while find_reach runs, and while several_maps_changing holds it off
+        self._find_reach()
+        for dungeon in self.maps.values():
+            dungeon.model.reach_found = self.find_reach
+
+    # ---------------------------------------------------------------------- reach
+
+    def _find_reach(self) -> bool:
+        """Work out what the player can get to from outside the dungeons and through them. Returns True if that
+        changed anything on a map.
+
+        The overworld's map says which dungeon entrances the player can get to. Each dungeon's map, walked from
+        those, says which of its entrances the player can walk to inside it, and those are more places to go
+        out from. That is repeated, from nothing reached through a dungeon, until it reaches no more."""
+        models = [dungeon.model for dungeon in self.maps.values()]
+        outside = self.overworld.model
+
+        def found() -> tuple:
+            return outside.ways_out_of_dungeons, outside.done_in_dungeons, [(model.ways_in_reached, model.done_outside) for model in models]
+
+        before = found()
+        self._finding_reach = True
+        try:
+            outside.set_reached_in_dungeons(frozenset(), frozenset())
+            while True:
+                ways_in, done_outside = outside.dungeon_ways_in_reached(), outside.done_outside()
+                for model in models:
+                    # Only the dungeon's own, so that it is walked again only when they change
+                    own = {entrance.lobby: ways_in[entrance.lobby] for entrance in model.lobby_doors if entrance.lobby in ways_in}
+                    model.set_reached_outside(own, done_outside)
+                ways_out = frozenset(way_out for model in models for way_out in model.ways_out_reached)
+                done = frozenset(event for model in models for event in model.done_inside())
+                if not outside.set_reached_in_dungeons(ways_out, done):
+                    break
+        finally:
+            self._finding_reach = False
+        return found() != before
+
+    def find_reach(self) -> None:
+        """Call after anything changed that the player's reach goes by: a map, the items held, a setting of the
+        seed. Does nothing while it is already running, or held off by several_maps_changing."""
+        if not self._finding_reach and self._find_reach():
+            self.ui.repaint_maps()
+
+    @contextmanager
+    def several_maps_changing(self) -> Generator[None]:
+        """While several maps are changed in a row: find_reach is run once, at the end, and not after each change."""
+        if self._finding_reach:
+            yield
+            return
+        self._finding_reach = True
+        try:
+            yield
+        finally:
+            self._finding_reach = False
+        self.find_reach()
 
     # -------------------------------------------------------------------- settings
 
@@ -650,8 +708,9 @@ class Tracker:
     def set_option(self, name: str, value: bool | float | str) -> None:
         self.set_setting(name, value)
         self.ui.option_changed(name)
-        for dungeon in self.maps.values():
-            dungeon.option_changed(name)
+        with self.several_maps_changing():
+            for dungeon in self.maps.values():
+                dungeon.option_changed(name)
         self.overworld.option_changed(name)
 
     def show(self, tab: str) -> None:
@@ -718,23 +777,25 @@ class Tracker:
             if self.settings[name] != value:
                 self.set_setting(name, value)
                 self.ui.option_changed(name)
-        for name, dungeon in self.maps.items():
-            if name in data:
-                dungeon.load(data[name])
-            else:
-                # The file has no entry for this dungeon: keep its map, and recompute it for the new items and settings
-                dungeon.model.update()
-                dungeon.changed()
-        # A file saved before the overworld map existed has no entry for it. That loads as no entrances found
-        self.overworld.load(data.get(overworld.TAB, {}))
+        with self.several_maps_changing():
+            for name, dungeon in self.maps.items():
+                if name in data:
+                    dungeon.load(data[name])
+                else:
+                    # The file has no entry for this dungeon: keep its map, and recompute it for the new items and settings
+                    dungeon.model.update()
+                    dungeon.changed()
+            # A file saved before the overworld map existed has no entry for it. That loads as no entrances found
+            self.overworld.load(data.get(overworld.TAB, {}))
         self.ui.held_changed()
 
     def _clear_map(self) -> None:
         self.progress.collected = set()
         self._forget_game()
-        for dungeon in self.maps.values():
-            dungeon.clear()
-        self.overworld.clear()
+        with self.several_maps_changing():
+            for dungeon in self.maps.values():
+                dungeon.clear()
+            self.overworld.clear()
 
     def _forget_game(self) -> None:
         """Reset what came from the previous game: cheat_wanted, and the items and small keys."""
@@ -1052,8 +1113,9 @@ class Tracker:
     def set_held(self, items: frozenset[str], small_keys: dict[str, int]) -> None:
         """Set the items and small keys held. Called with the game's reading, and for clicks in the items panel."""
         self.progress.items, self.progress.small_keys = items, dict(small_keys)
-        for dungeon in self.maps.values():
-            dungeon.model.held_changed()
+        with self.several_maps_changing():
+            for dungeon in self.maps.values():
+                dungeon.model.held_changed()
         self.ui.held_changed()
         self.save_later()
 

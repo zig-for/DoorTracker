@@ -8,11 +8,13 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QToolButton
 
+from data.doors_sprite_data import REACHABLE
 from gui.Doors import overworld, seed_settings, style
 from gui.Doors.choices import interior_choices
 from gui.Doors.graph_model import CheckState
-from gui.Doors.logic import BEAT_AGAHNIM, Progress
+from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
+from gui.Doors.rooms import DOORS
 from gui.Doors.tracker import FORGET_ENTRANCE
 from gui.qt.pickers import InteriorPicker
 from support import new_tracker
@@ -351,6 +353,41 @@ def test_what_the_player_can_get_to_goes_by_the_items_they_hold():
     assert "Pyramid" in got_to(new_overworld(entrance_shuffle=False, items={BEAT_AGAHNIM}))[1]
 
 
+def test_what_opens_a_dungeon_goes_by_the_seeds_settings():
+    everything = READABLE | {BEAT_AGAHNIM}
+
+    def entrances(items, **settings):
+        model = new_overworld(entrance_shuffle=False, items=items)
+        model.settings |= settings
+        return got_to(model)[0]
+
+    # A medallion that is not known takes all three
+    assert "Misery Mire" in entrances(everything)
+    assert "Misery Mire" not in entrances(everything - {"Quake"})
+    assert "Misery Mire" in entrances(everything - {"Quake"}, mire_medallion="Ether")
+    assert "Misery Mire" not in entrances(everything - {"Ether"}, mire_medallion="Ether")
+    assert "Turtle Rock" in entrances(everything - {"Ether", "Bombos"}, turtle_rock_medallion="Quake")
+    assert "Turtle Rock" not in entrances(everything - {"Quake"}, turtle_rock_medallion="Quake")
+
+    assert "Ganons Tower" not in entrances(everything | {"Crystal 1", "Crystal 5"}, crystals_gt="3")
+    assert "Ganons Tower" in entrances(everything | {"Crystal 1", "Crystal 5", "Crystal 7"}, crystals_gt="3")
+    assert "Ganons Tower" in entrances(everything, crystals_gt="0")
+
+    assert "Pyramid Hole" not in entrances(everything)
+    assert "Pyramid Hole" in entrances(everything, open_pyramid=True)
+
+
+def test_what_is_done_in_a_dungeon_counts_outside_it(tracker):
+    tower = tracker.maps["Castle_Tower"].model
+    tracker.set_held(frozenset({"Fighter Sword"}), {})
+    assert "Pyramid" not in tracker.overworld.model.reached().locations
+    # Agahnim's room, marked as a place the player can get to
+    tower.add_tile(DOORS["Tower Agahnim 1 SW"].tile, has_been_lit=True)
+    tower.add_lobby_door("Tower Agahnim 1 SW", REACHABLE)
+    tower.update()
+    assert "Pyramid" in tracker.overworld.model.reached().locations
+
+
 def test_a_bunny_walks_about_the_dark_world_and_lifts_no_rock():
     # Through the castle's gate to the pyramid, without the pearl
     without_pearl = {BEAT_AGAHNIM, "Power Glove"}
@@ -393,6 +430,45 @@ def test_in_a_seed_with_entrance_shuffle_only_an_entrance_that_was_found_leads_a
     # The way out of an interior leads to the entrance it was found behind
     shuffled.record(SHOP, "Links House")
     assert "Blinds Hideout" in got_to(shuffled)[0]
+
+
+def test_a_dungeon_is_walked_from_the_entrances_the_player_can_get_to_outside(tracker):
+    desert = tracker.maps["Desert_Palace"].model
+    desert.add_lobby_door("Desert Main Lobby S", "Desert South")
+    desert.update()
+    (entrance,) = desert.lobby_doors
+    # The desert palace opens to the book
+    assert not desert.is_way_in(entrance) and not desert.ways_out_reached
+    tracker.set_held(frozenset({"Book of Mudora"}), {})
+    assert desert.is_way_in(entrance) and desert.ways_out_reached == {"Desert South"}
+    # A place marked as one the player can get to is a way in whatever they hold
+    tracker.set_held(frozenset(), {})
+    desert.annotate("Desert Main Lobby S", REACHABLE, [])
+    assert desert.is_way_in(desert.lobby_doors[0])
+
+
+def test_the_way_through_a_dungeon_leads_on_outside(tracker):
+    castle = tracker.maps["Hyrule_Castle"].model
+    castle.add_lobby_door("Hyrule Castle Lobby S", "Hyrule Castle South")
+    castle.add_lobby_door("Hyrule Castle West Lobby S", "Hyrule Castle West")
+    castle.update()
+    # The castle's west door is on a ledge. Agahnim's tower is entered from the ledge too
+    on_ledge = "Hyrule Castle Entrance (West)"
+
+    def ways_in():
+        return {entrance.lobby for entrance in castle.lobby_doors if castle.is_way_in(entrance)}
+
+    assert on_ledge not in tracker.overworld.model.reached().exits
+    assert ways_in() == {"Hyrule Castle South"}
+    castle.add_link("Hyrule Castle Lobby W", "Hyrule Castle West Lobby E")
+    castle.update()
+    assert on_ledge in tracker.overworld.model.reached().exits
+    assert ways_in() == {"Hyrule Castle South", "Hyrule Castle West"}
+    # Without the link the ledge is no longer reached: it was not reached from anywhere else
+    castle.door_links = []
+    castle.update()
+    assert on_ledge not in tracker.overworld.model.reached().exits
+    assert ways_in() == {"Hyrule Castle South"}
 
 
 def test_every_interior_has_a_name_of_its_own():

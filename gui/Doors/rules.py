@@ -33,13 +33,17 @@ from gui.Doors.logic import (
     EITHER,
     EXPERT_ITEMS,
     FLUTE_ACTIVATED,
+    GANONS_TOWER_CRYSTALS,
     HARD_ITEMS,
     HEARTS,
+    MIRE_MEDALLION,
     OPEN_FLOODGATE,
     ORANGE,
+    PYRAMID_OPEN,
     READABLE,
     SHINING_LIGHT,
     SWORDLESS,
+    TURTLE_ROCK_MEDALLION,
     ZELDA_DELIVERED,
     Rule,
     combine,
@@ -77,7 +81,11 @@ SETTINGS: dict[str, Rule] = {
     "self.world.difficulty_adjustments[player] not in ['hard', 'expert']": ("not", ("any", HARD_ITEMS, EXPERT_ITEMS)),
     # A seed with a goal of its own for the pedestal. The tracker cannot tell one, and reads the usual rule
     "world.custom_goals[player]['pedgoal'] and 'requirements' in world.custom_goals[player]['pedgoal']": False,
+    "world.is_pyramid_open(player)": PYRAMID_OPEN,
 }
+# How many of something a rule asks for, as the randomizer writes the number -> what is held once the player has that
+# many. Any other number is not known, and the rule is met
+ENOUGH = {"world.crystals_needed_for_gt[player]": GANONS_TOWER_CRYSTALS}
 # What the randomizer asks about the overworld's layout, by the name of the method it calls: whether it holds. The
 # tracker only has the layout of a seed that is not inverted and has no part of its overworld swapped
 LAYOUT_TESTS = {"is_tile_swapped": False, "is_atgt_swapped": False}
@@ -88,6 +96,9 @@ TESTS_BY_HAND = {
     "has_bottle": BOTTLES[0],  # counts the bottles: logic.items_held gives the first one for any number of them
     # Not while it rains in a standard seed. The rules that hold then keep the player from where the flute is used
     "can_flute": FLUTE_ACTIVATED,
+    # Which medallion is a setting of the seed
+    "has_misery_mire_medallion": MIRE_MEDALLION,
+    "has_turtle_rock_medallion": TURTLE_ROCK_MEDALLION,
 }
 # Tests of a region, not of what is held: the crystal barriers that are down when it is reached
 COLOURS = {"can_reach_blue": BLUE, "can_reach_orange": ORANGE}
@@ -172,6 +183,9 @@ class Reader:
             return enough_magic(amount.value) if isinstance(amount, ast.Constant) and isinstance(amount.value, int) else True
         if name == "Primitive" and len(node.args) == 2:
             return self.test(str(text(node.args[0])))
+        if name == "Primitive" and text(node.args[0]) == "has_crystals" and len(node.args) == 3:
+            enough = ENOUGH.get(ast.unparse(node.args[1]))
+            return enough if enough in self.events else True
         if name == "Primitive" and text(node.args[0]) == "has_hearts" and len(node.args) == 3:
             count = node.args[2]
             return HEARTS[count.value - 1] if isinstance(count, ast.Constant) and isinstance(count.value, int) else True

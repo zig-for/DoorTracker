@@ -5,12 +5,13 @@ Drawn by gui/qt/items_panel.py and web/items.js.
 from dataclasses import dataclass
 from pathlib import Path
 
-from gui.Doors.logic import BOTTLES, MAGIC_BARS, OPEN_FLOODGATE, SHINING_LIGHT, ZELDA_DELIVERED
+from gui.Doors.logic import BOTTLES, MAGIC_BARS, OPEN_FLOODGATE, PRIZES, SHINING_LIGHT, ZELDA_DELIVERED
 from gui.Doors.randomizer import FOLDER
 
 PICTURES = FOLDER / "data" / "itemgfx"  # the randomizer's item pictures, 32 pixels high
 # Pictures the randomizer does not have: name -> file. From CodeTracker (data/attic/LICENSE)
 OWN_PICTURES = {name: Path(__file__).parent.parent.parent / "data" / "attic" / f"{name}.png" for name in ("attic", "attic-opened")}
+RED_CRYSTALS = ("Crystal 5", "Crystal 6")  # the two that the bomb shop asks for
 # item -> picture name, for the items whose picture is not named after the item
 PICTURE_NAMES = {
     "Blue Boomerang": "Boomerang",
@@ -27,6 +28,7 @@ PICTURE_NAMES = {
     OPEN_FLOODGATE: "Whirlpool",
     ZELDA_DELIVERED: "Zelda (Head)",
     SHINING_LIGHT: "attic-opened",
+    **{prize: "Red Crystal" if prize in RED_CRYSTALS else "Crystal" for prize in PRIZES if prize.startswith("Crystal")},
 }
 SMALL_KEY_PICTURE, BIG_KEY_PICTURE, HEART_PICTURE = "Small Key", "Big Key", "Heart Container"
 
@@ -80,10 +82,19 @@ SLOTS = [slot for row in (*MENU, ABILITIES, EQUIPMENT, UPGRADES) for slot in row
 # Slots for events the player has triggered, which are tracked like items. Not in SLOTS. Drawn below UPGRADES, in the
 # same column
 DONE = [one(OPEN_FLOODGATE), Slot((SHINING_LIGHT,), empty="attic"), one(ZELDA_DELIVERED)]
-# (slot, (row, column)) for every slot in SLOTS and DONE. MENU's rows are on the left. To their right are three columns:
-# ABILITIES, then EQUIPMENT, then UPGRADES followed by DONE
+# Slots for the dungeons' prizes, which are tracked like items. Not in SLOTS. Drawn in a row below MENU. Which crystal
+# is held only matters for the two red ones, so each kind is one slot with the number held
+PRIZE_SLOTS = [
+    one("Green Pendant"),
+    one("Blue Pendant"),
+    one("Red Pendant"),
+    Slot(tuple(prize for prize in PRIZES if prize.startswith("Crystal") and prize not in RED_CRYSTALS), counted=True),
+    Slot(RED_CRYSTALS, counted=True),
+]
+# (slot, (row, column)) for every slot in SLOTS, DONE and PRIZE_SLOTS. MENU's rows are on the left, with PRIZE_SLOTS in a
+# row below them. To their right are three columns: ABILITIES, then EQUIPMENT, then UPGRADES followed by DONE
 PLACES = [
-    *((slot, (row, column)) for row, slots in enumerate(MENU) for column, slot in enumerate(slots)),
+    *((slot, (row, column)) for row, slots in enumerate([*MENU, PRIZE_SLOTS]) for column, slot in enumerate(slots)),
     *((slot, (row, len(MENU[0]) + place)) for place, slots in enumerate((ABILITIES, EQUIPMENT, [*UPGRADES, *DONE])) for row, slot in enumerate(slots)),
 ]
 HEARTS_PLACE = (len(EQUIPMENT), len(MENU[0]) + 1)  # (row, column) of the heart count's cell, below the EQUIPMENT column

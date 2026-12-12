@@ -10,7 +10,7 @@ from gui.Doors import seed_settings
 from gui.Doors.checks import checks
 from gui.Doors.choices import ICON_ROWS
 from gui.Doors.graph_model import CheckState
-from gui.Doors.items import BIG_KEY_PICTURE, DONE, ITEMS, PICTURE_NAMES, PLACES, SHORT_NAMES, SLOTS, clicked, picture_file
+from gui.Doors.items import BIG_KEY_PICTURE, DONE, ITEMS, PICTURE_NAMES, PLACES, PRIZE_SLOTS, SHORT_NAMES, SLOTS, clicked, picture_file
 from gui.Doors.logic import (
     BIG_KEYS,
     BOTTLES,
@@ -19,6 +19,7 @@ from gui.Doors.logic import (
     ITEMS_LENGTH,
     MAGIC_BARS,
     MAPS,
+    PRIZES,
     READABLE,
     STARTING_ITEMS,
     enough_magic,
@@ -34,12 +35,13 @@ from ALttPDoorRandomizer.BaseClasses import CollectionState  # noqa: E402
 
 
 def test_every_item_read_has_a_place_and_a_picture():
-    assert [slot for slot, _place in PLACES if slot not in DONE] == SLOTS
+    assert [slot for slot, _place in PLACES if slot not in (*DONE, *PRIZE_SLOTS)] == SLOTS
     placed = [item for slot in SLOTS for item in slot.items]
     # A dungeon's big key is in its column of keys; its map and compass are read and not shown
     assert sorted(placed) == sorted(READABLE - {*BIG_KEYS.values(), *MAPS.values(), *COMPASSES.values()})
     assert list(SHORT_NAMES) == list(BIG_KEYS)
-    placed += [item for slot in DONE for item in slot.items]
+    placed += [item for slot in (*DONE, *PRIZE_SLOTS) for item in slot.items]
+    assert set(PRIZES) <= set(placed)
     pictures = [PICTURE_NAMES.get(item, item) for item in placed] + [BIG_KEY_PICTURE]
     pictures += [name for slot in (*SLOTS, *DONE) for name in (slot.start, slot.empty) if name]
     for name in pictures:

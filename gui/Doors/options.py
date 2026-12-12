@@ -8,7 +8,7 @@ import yaml
 
 from gui.Doors import seed_settings
 from gui.Doors.layout import REPEL_RANGE
-from gui.Doors.seed_settings import ENEMY_DROPS, ITEM_FUNCTIONALITY, MODES, POTTERY, TRAP_DOOR_MODES
+from gui.Doors.seed_settings import CRYSTAL_COUNTS, ENEMY_DROPS, ITEM_FUNCTIONALITY, MEDALLION_CHOICES, MODES, POTTERY, TRAP_DOOR_MODES
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,10 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     Option("item_functionality", "Item Functionality", choices=ITEM_FUNCTIONALITY),
                     Option("boss_shuffle", "Boss Shuffle", "Off: each boss room has its own boss"),
                     Option("entrance_shuffle", "Entrance Shuffle", "Off: every overworld entrance leads to its original interior"),
+                    Option("crystals_gt", "Ganon's Tower Crystals", choices=CRYSTAL_COUNTS),
+                    Option("mire_medallion", "Misery Mire Medallion", "Unknown: getting in takes all three", choices=MEDALLION_CHOICES),
+                    Option("turtle_rock_medallion", "Turtle Rock Medallion", "Unknown: getting in takes all three", choices=MEDALLION_CHOICES),
+                    Option("open_pyramid", "Open Pyramid", "Off: the pyramid's hole opens once Agahnim is beaten in Ganon's Tower"),
                     Option("decoupled_doors", "Decoupled Doors"),
                     Option("lobby_shuffle", "Lobby Shuffle", "With Drop Shuffle: a drop into a dungeon from outside can land at any landing in it"),
                     Option("drop_shuffle", "Drop Shuffle"),

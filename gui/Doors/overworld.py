@@ -21,7 +21,9 @@ from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState
 from gui.Doors.logic import Progress
-from gui.Doors.randomizer import cave_regions
+from gui.Doors.randomizer import cave_regions, doors_and_portals
+from gui.Doors.rooms import MIRROR_ROUTE_ENTRANCE
+from gui.Doors.seed_map import DROP_LANDINGS
 
 from ALttPDoorRandomizer.MultiClient import location_table_misc, location_table_npc, location_table_ow, location_table_uw  # noqa: E402
 from ALttPDoorRandomizer.source.overworld import EntranceShuffle2  # noqa: E402
@@ -132,6 +134,23 @@ KINDS = ("Fairy", "Shop", "Nothing", "Dark cave")
 # Every value an entrance can be recorded as leading to
 LEADS_TO_NAMES = frozenset(INTERIOR_NAMES.values()) | frozenset(KINDS)
 assert len(LEADS_TO_NAMES) == len(INTERIOR_NAMES) + len(KINDS), "an interior and a kind have the same name"
+
+
+def _dungeon_ways_in() -> dict[str, str]:
+    """Way into a dungeon, by its name on the dungeons' maps (data.doors_sprite_data.dungeon_lobbies) -> the name of
+    the interior it is: an entrance that is walked in by, or a drop from outside."""
+    _doors, portals = doors_and_portals()
+    interiors = {portal.name: portal.ent_offset for portal in portals}
+    interiors |= {drop: entrance_number for drop, (entrance_number, _landing) in DROP_LANDINGS.items()}
+    return {way_in: INTERIOR_NAMES[interior] for way_in, interior in interiors.items()}
+
+
+DUNGEON_WAYS_IN = _dungeon_ways_in()
+# Way into a dungeon -> the randomizer's region the player is in once they have come in by it. An entrance that is
+# walked in by has a region of its own, with the exit that leads back out
+DUNGEON_WAY_IN_REGIONS = {
+    way_in: overworld_reach.entrance_connections(interior, UNSHUFFLED_TARGETS[interior])[0][1] for way_in, interior in DUNGEON_WAYS_IN.items()
+}
 # The entrance of the house the player starts in, which is also the house's name as an interior
 STARTING_HOUSE = "Links House"
 assert STARTING_HOUSE in SINGLE_INTERIORS
@@ -273,6 +292,11 @@ class Overworld:
         # shuffle
         self.found: dict[str, str] = {}
         self.player: PlayerOutside | None = None  # None while the player is inside, or is not tracked
+        # What the dungeons' maps add to where the player can get to: the dungeon entrances they can walk to from
+        # inside a dungeon, by their names in DUNGEON_WAYS_IN, and what they can do in the dungeons that a rule
+        # asks for. Set by set_reached_in_dungeons
+        self.ways_out_of_dungeons: frozenset[str] = frozenset()
+        self.done_in_dungeons: frozenset[str] = frozenset()
 
     def leads_to(self, entrance: str) -> str | None:
         """What an entrance leads to: the name of an interior, or one of KINDS. None if entrance shuffle is on and
@@ -329,7 +353,42 @@ class Overworld:
         else:
             targets = UNSHUFFLED_TARGETS
         connections = [connection for entrance, target in targets.items() for connection in overworld_reach.entrance_connections(entrance, target)]
-        return overworld_reach.reached(self.progress.items | seed_settings.facts(self.settings), frozenset(connections))
+        if not self.settings["lobby_shuffle"]:
+            # In a seed that shuffles the lobbies, the way out of the sanctuary is whatever the castle's map shows
+            connections.append(overworld_reach.SANCTUARY_DOOR)
+        held = self.progress.items | seed_settings.facts(self.settings) | seed_settings.opened(self.settings, self.progress.items) | self.done_in_dungeons
+        inside_dungeon_entrances = frozenset(DUNGEON_WAY_IN_REGIONS[way_in] for way_in in self.ways_out_of_dungeons if way_in in DUNGEON_WAY_IN_REGIONS)
+        return overworld_reach.reached(held, frozenset(connections), inside_dungeon_entrances)
+
+    def set_reached_in_dungeons(self, ways_out: frozenset[str], done: frozenset[str]) -> bool:
+        """Set ways_out_of_dungeons and done_in_dungeons. Returns True if either changed."""
+        changed = (ways_out, done) != (self.ways_out_of_dungeons, self.done_in_dungeons)
+        self.ways_out_of_dungeons, self.done_in_dungeons = ways_out, done
+        return changed
+
+    def done_outside(self) -> frozenset[str]:
+        """What the player can do outside the dungeons that a rule can ask for, like opening the floodgate."""
+        reached = self.reached()
+        return frozenset() if reached is None else reached.done
+
+    def dungeon_ways_in_reached(self) -> dict[str, bool]:
+        """Way into a dungeon, by its name on the dungeons' maps -> whether the player can get to it.
+
+        A way in that this map cannot tell that of is left out: every one where reached() is None, and in a seed
+        with entrance shuffle one whose entrance has not been found."""
+        reached = self.reached()
+        if reached is None:
+            return {}
+        entrances_are_known = not self.settings["entrance_shuffle"]
+        interiors_found = set(self.found.values())
+        ways_in = {
+            way_in: region in reached.regions
+            for way_in, region in DUNGEON_WAY_IN_REGIONS.items()
+            if entrances_are_known or region in reached.regions or DUNGEON_WAYS_IN[way_in] in interiors_found
+        }
+        # The mirror route is on the map of the dungeon the sanctuary is in, for starting the game in the sanctuary
+        ways_in[MIRROR_ROUTE_ENTRANCE] = overworld_reach.SANCTUARY_START in reached.exits
+        return ways_in
 
     def reset(self) -> None:
         self.found = {}

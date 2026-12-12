@@ -395,7 +395,8 @@ def test_a_door_on_screen_changes_colour_when_the_items_held_do(window, app):
     window.select_dungeon("Turtle_Rock")
     page = window.pages["Turtle_Rock"]
     page.model.add_tile(DOORS[door].tile, has_been_lit=True)
-    page.model.add_lobby_door("TR Hub SW", "Turtle Rock Main")
+    # Marked as a place the player can get to: getting to one of Turtle Rock's entrances takes a lot more
+    page.model.add_lobby_door("TR Hub SW", REACHABLE)
     page.model.update()
     page.rebuild()
     page.fit_view()

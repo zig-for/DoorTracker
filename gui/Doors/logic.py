@@ -38,6 +38,13 @@ OPEN_FLOODGATE = "Open Floodgate"
 FLOODGATE_AT, FLOODGATE_BIT = 0x051, 0x01
 # Not an item: the randomizer's name for Agahnim having been beaten in his tower. The game's progress is 3 from then on
 BEAT_AGAHNIM = "Beat Agahnim 1"
+# Not items: what the overworld's rules ask for that goes by a setting of the seed. PYRAMID_OPEN holds in a seed that
+# starts with the pyramid's hole open. The others hold once the player has what the seed asks for: the medallion
+# that opens the dungeon, and the crystals that open Ganon's Tower. See seed_settings.facts and seed_settings.opened
+PYRAMID_OPEN = "pyramid open"
+MIRE_MEDALLION = "medallion for Misery Mire"
+TURTLE_ROCK_MEDALLION = "medallion for Turtle Rock"
+GANONS_TOWER_CRYSTALS = "crystals for Ganons Tower"
 # The randomizer's name for the flute once the bird has been freed in Kakariko. The game marks it in the flute's bits:
 # 0x02 for a flute that is not working yet, 0x01 for one that is
 FLUTE_ACTIVATED = "Ocarina (Activated)"
@@ -106,8 +113,8 @@ BOTTLES_AT = range(0x35C, 0x360)  # what is in each of the four bottles; 0 for n
 # Bottles are held as these, one for each the player has, so a rule that asks for two asks for the second
 BOTTLES = ["Bottle", "2 Bottles", "3 Bottles", "4 Bottles"]
 READABLE = frozenset(AT_LEAST) | frozenset(BITS) | frozenset(BOTTLES)
-# The pendants and crystals: prize -> (address, bit). They are read from the game, and the items panel has no slot
-# for them, so they are not in READABLE
+# The pendants and crystals: prize -> (address, bit). They are not in READABLE: the items panel has them in slots of
+# their own, items.PRIZE_SLOTS
 PRIZES = {item: where for item, where in _FLAGS.items() if item.endswith(" Pendant") or item.startswith("Crystal ")}
 SWORD = 0x359
 NO_SWORDS = 0xFF  # what a swordless seed puts in the sword's byte

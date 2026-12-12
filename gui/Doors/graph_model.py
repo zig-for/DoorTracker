@@ -9,7 +9,7 @@ Save format is compatible with the original grid tracker.
 import math
 import random
 from collections import defaultdict, deque
-from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
@@ -66,6 +66,7 @@ from gui.Doors.rooms import (
     MANUAL_DROPS,
     MANUAL_REGIONS_ADDED,
     MIRROR_ROUTE,
+    MIRROR_ROUTE_ENTRANCE,
     ONE_WAY,
     OUTSIDE,
     ROOM_LINKS,
@@ -267,6 +268,14 @@ class GraphModel:
         self.leaf_pull = 2.5  # pull boost for blocks linked to a single other block
         self.repulsion = "rooms"  # "circles": each block repels as one enclosing circle
         self._shown_rooms = rooms.Rooms(True, whole=self.is_hidden_dark)
+        # Entrance, by its name in lobby_doors -> whether the player can get to it from outside. One that the
+        # overworld's map does not say that of is not in it. See set_reached_outside and is_way_in
+        self.ways_in_reached: dict[str, bool] = {}
+        self.done_outside: frozenset[str] = frozenset()  # what the player can do outside that a rule can ask for
+        # The entrances the player's items let them walk to inside the dungeon, by the same names: see _find_reach
+        self.ways_out_reached: frozenset[str] = frozenset()
+        # Called whenever _find_reach has run. The tracker sets it, to work out what that changes outside the dungeon
+        self.reach_found: Callable[[], None] | None = None
         self.reset()
 
     @property
@@ -567,15 +576,27 @@ class GraphModel:
         if self.assumed(door):
             self._use_entrance(door)
 
+    def is_way_in(self, entrance: LobbyDoor) -> bool:
+        """Whether the player can come into the dungeon by an entrance.
+
+        One marked as used is. Otherwise it is one if the overworld's map says the player can get to it from
+        outside. Where the overworld's map does not say, any entrance is one but a drop or the mirror route: see
+        assumed. It does not say of a place marked as one the player can get to."""
+        if entrance.door in self.used_entrances:
+            return True
+        reached_outside = self.ways_in_reached.get(entrance.lobby)
+        return not self.entrance_only(entrance.door) if reached_outside is None else reached_outside
+
     def assumed(self, door: str) -> bool:
-        """Whether a door is an entrance the map has without the player having used it.
+        """Whether a door is an entrance the map has without the player being able to come in by it.
 
         The drops into a dungeon and the mirror route into the sanctuary are put on the map as entrances because
-        they are always there. That does not say the player can get to them, so one counts as a way in only once
-        the player has come in by it, or has clicked it to say they can. Being seen in its room is not enough:
-        the room may have a part that the entrance's part cannot be reached from.
+        they are always there. That does not say the player can get to them, so one counts as a way in only if the
+        overworld's map says the player can get to it, once the player has come in by it, or once they have clicked
+        it to say they can. Being seen in its room is not enough: the room may have a part that the entrance's part
+        cannot be reached from.
         """
-        return self.entrance_only(door) and door not in self.used_entrances
+        return self.entrance_only(door) and not any(self.is_way_in(entrance) for entrance in self.lobby_doors if entrance.door == door)
 
     def set_entrance_used(self, door: str, used: bool) -> None:
         """Say that the player can use one of those entrances, or take that back."""
@@ -585,6 +606,16 @@ class GraphModel:
             self.used_entrances.discard(door)
         self.edited = True
         self.update()
+
+    def set_reached_outside(self, ways_in: dict[str, bool], done: frozenset[str]) -> None:
+        """Set what the overworld's map says of the player outside the dungeon, and work out again what they can walk
+        to inside it.
+
+        ways_in: entrance, by its name in lobby_doors -> whether they can get to it. See ways_in_reached.
+        done: what they can do outside that a rule can ask for, like opening the floodgate."""
+        if (ways_in, done) != (self.ways_in_reached, self.done_outside):
+            self.ways_in_reached, self.done_outside = ways_in, done
+            self._find_reach()
 
     def dropped_in(self, tile: Tile, x: float, y: float, drop: str | None = None) -> bool:
         """The player fell into the dungeon from outside and landed at (x, y) of a supertile, in game pixels.
@@ -1132,7 +1163,7 @@ class GraphModel:
                 if door.startswith("Sanctuary") and not self.sanc_dungeon:
                     self.sanc_dungeon = True
                     if MIRROR_ROUTE in DOORS:
-                        self.add_lobby_door(MIRROR_ROUTE, "Sanctuary_Mirror")
+                        self.add_lobby_door(MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE)
                 if door in self.drops_in() and self.entrance_only(door) and door not in lobby_doors:
                     self.add_lobby_door(door, door)
 
@@ -1333,14 +1364,24 @@ class GraphModel:
     def _find_reach(self) -> None:
         """Work out which regions the map leads to, and which of them the player's items let them walk to."""
         # Only an entrance is a place to start from: a room nothing leads to has no way to it yet
-        starts = [door for door in self.lobby_door_names() if not self.assumed(door)]
+        starts = [entrance.door for entrance in self.lobby_doors if self.is_way_in(entrance)]
         self._routed, _, self._routed_doors = self._walk(starts, None)
-        # The rules ask for what holds in the seed as they ask for items
-        self._reachable, self._held, self._passable_doors = self._walk(starts, self.progress.items | seed_settings.facts(self.settings))
+        # The rules ask for what holds in the seed, and for what is done outside the dungeon, as they ask for items
+        held = self.progress.items | seed_settings.facts(self.settings) | self.done_outside
+        self._reachable, self._held, self._passable_doors = self._walk(starts, held)
+        self.ways_out_reached = frozenset(
+            entrance.lobby for entrance in self.lobby_doors if any(region in self._reachable for region in regions_at(entrance.door))
+        )
         # For a check the map does not lead to, what gets done on the way to it is not known: only items are asked
         self._held_unrouted = self._held | EVENTS
         self._unkilled = {room: self._unkillable(room) for room in KILL_ROOMS}
         self._kill_locked = {way for way, room in self._kill_ways().items() if self._unkilled[room]}
+        if self.reach_found is not None:
+            self.reach_found()
+
+    def done_inside(self) -> frozenset[str]:
+        """What the player can do in the dungeon that a rule can ask for, like draining the swamp."""
+        return self._held & EVENTS
 
     def held_changed(self) -> None:
         """Recompute reach after progress.items changed."""

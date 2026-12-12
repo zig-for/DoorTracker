@@ -17,7 +17,19 @@ from dataclasses import dataclass
 from functools import cache, lru_cache
 
 from gui.Doors import rules
-from gui.Doors.logic import BEAT_AGAHNIM, FLUTE_ACTIVATED, OPEN_FLOODGATE, PRIZES, ZELDA_DELIVERED, Rule, combine, holds
+from gui.Doors.logic import (
+    BEAT_AGAHNIM,
+    FLUTE_ACTIVATED,
+    GANONS_TOWER_CRYSTALS,
+    MIRE_MEDALLION,
+    OPEN_FLOODGATE,
+    PRIZES,
+    TURTLE_ROCK_MEDALLION,
+    ZELDA_DELIVERED,
+    Rule,
+    combine,
+    holds,
+)
 from gui.Doors.randomizer import overworld_edges, regions_by_name, tables_in
 
 # After gui.Doors.randomizer, which makes the randomizer importable
@@ -34,9 +46,13 @@ FLUTE_SKY = "Flute Sky"
 # The regions the randomizer gives no mirror exit and no flute exit
 NO_MIRROR_OR_FLUTE = ("Zoras Domain", "Master Sword Meadow", "Hobo Bridge")
 # Start menu exit -> the region it leads to, for the ones OverworldShuffle.mandatory_connections does not have. They
-# are set in link_overworld. The sanctuary is a dungeon room, and the search does not go through dungeons, so its
-# exit leads to the region the sanctuary's door is in
-START_CONNECTIONS = {"Links House S&Q": "Links House", "Sanctuary S&Q": "Sanctuary Portal", "Other World S&Q": "Pyramid Area"}
+# are set in link_overworld
+START_CONNECTIONS = {"Links House S&Q": "Links House", "Other World S&Q": "Pyramid Area"}
+# Starting in the sanctuary puts the player in the sanctuary's room, which is in a dungeon. The search does not go
+# through dungeons, so where that leads is for the caller of reached() to say. SANCTUARY_DOOR is the connection in a
+# seed where the room's own door is the sanctuary's entrance
+SANCTUARY_START = "Sanctuary S&Q"
+SANCTUARY_DOOR = (SANCTUARY_START, "Sanctuary Portal")
 # Where the player starts in a standard seed until Zelda is delivered: (exit, region, rule). Rules.standard_rules
 # adds the exit to the start menu
 UNCLE_START = ("Uncle S&Q", "Hyrule Castle Secret Entrance", ("not", ZELDA_DELIVERED))
@@ -101,9 +117,11 @@ def layout() -> dict[str, Region]:
     outside_dungeons = {name for name, region in randomizer_regions.items() if region.type != RegionType.Dungeon}
     locations_outside = {location.name for name in outside_dungeons for location in randomizer_regions[name].locations}
     # What a rule can ask for besides items. An event of a location outside the dungeons is held once the search
-    # gets to the location. The others are read from the game
+    # gets to the location. The others are held by whoever calls reached(): the ones done in a dungeon, the ones
+    # read from the game, and the ones that go by the seed's settings
     events = {event for location, event in location_events.items() if location in locations_outside}
-    events |= {FLUTE_ACTIVATED, BEAT_AGAHNIM, ZELDA_DELIVERED, OPEN_FLOODGATE, *PRIZES}
+    events |= {FLUTE_ACTIVATED, BEAT_AGAHNIM, ZELDA_DELIVERED, OPEN_FLOODGATE, *PRIZES, *rules.events}
+    events |= {MIRE_MEDALLION, TURTLE_ROCK_MEDALLION, GANONS_TOWER_CRYSTALS}
     read_rules, _rules_by_condition = rules.read_rules(rules.Reader(events, randomizer_regions))
     exit_rules = {name: rule for (kind, name), rule in read_rules.items() if kind == "get_entrance"}
     location_rules = {name: rule for (kind, name), rule in read_rules.items() if kind == "get_location"}
@@ -182,21 +200,27 @@ def entrance_connections(entrance: str, target: str) -> list[tuple[str, str]]:
 class Reached:
     """What the player can get to, by the randomizer's names."""
 
+    regions: frozenset[str]  # the regions the player can get to
     exits: frozenset[str]  # the exits the player can go out by
     locations: frozenset[str]  # the locations whose item the player can collect
+    done: frozenset[str]  # what the player can do at those locations that a rule can ask for, like opening the floodgate
     # The exits and locations of the regions the connections lead to at all, whatever the player holds
     connected_exits: frozenset[str]
     connected_locations: frozenset[str]
 
 
 @lru_cache(maxsize=8)
-def reached(held: frozenset[str], connections: frozenset[tuple[str, str]]) -> Reached:
+def reached(held: frozenset[str], connections: frozenset[tuple[str, str]], also_from: frozenset[str] = frozenset()) -> Reached:
     """What the player can get to from the places they can start at.
 
     held: the items the player holds, with what is read from the game of the things the randomizer counts as held.
-    connections: (exit, the region it leads to) for the exits a seed connects; see entrance_connections."""
+    connections: (exit, the region it leads to) for the exits a seed connects; see entrance_connections.
+    also_from: regions the player can get to by ways the search does not follow: through a dungeon."""
     regions = layout()
     seed_connections = dict(connections)
+    # Whether the player is a bunny in one of also_from does not matter: each is inside a dungeon's entrance, and
+    # what they are once outside goes by where they come out
+    first_states = {(START, False), *((name, False) for name in also_from)}
 
     def search(holding: frozenset[str] | None, regions_reached: dict[str, int]) -> tuple[set[tuple[str, bool]], set[str]]:
         """({(region, whether the player is a bunny there)}, the exits the player can go out by).
@@ -204,7 +228,7 @@ def reached(held: frozenset[str], connections: frozenset[tuple[str, str]]) -> Re
         holding: what the player holds. None to follow every exit, whatever its rule.
         regions_reached: the regions a rule that asks about a region takes as reached, as logic.holds wants them."""
         has_pearl = holding is None or "Moon Pearl" in holding
-        states = {(START, False)}
+        states = set(first_states)
         to_visit = list(states)
         exits_used = set()
         while to_visit:
@@ -256,8 +280,10 @@ def reached(held: frozenset[str], connections: frozenset[tuple[str, str]]) -> Re
 
     connected_states, connected_exits = search(None, {})
     return Reached(
+        frozenset(regions_reached),
         frozenset(exits_used),
         frozenset(location.name for location in collectable),
+        events,
         frozenset(connected_exits),
         frozenset(location.name for location in locations_in(connected_states, None, {})),
     )

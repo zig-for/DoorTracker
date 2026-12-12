@@ -8,7 +8,23 @@ the map. What changes as the seed is played, like the items held or Zelda being 
 from collections.abc import Mapping
 from typing import Any
 
-from gui.Doors.logic import EXPERT_ITEMS, HARD_ITEMS, ITEMS_AT, NO_SWORDS, PROGRESS_AT, SWORD, SWORDLESS, ZELDA_DELIVERED
+from gui.Doors.logic import (
+    EXPERT_ITEMS,
+    GANONS_TOWER_CRYSTALS,
+    HARD_ITEMS,
+    ITEMS_AT,
+    MIRE_MEDALLION,
+    NO_SWORDS,
+    PRIZES,
+    PROGRESS_AT,
+    PYRAMID_OPEN,
+    SWORD,
+    SWORDLESS,
+    TURTLE_ROCK_MEDALLION,
+    ZELDA_DELIVERED,
+)
+
+CRYSTALS = frozenset(prize for prize in PRIZES if prize.startswith("Crystal"))
 
 # The randomizer's values for the settings that have more than two, each with its name for it
 MODES = (("open", "Open"), ("standard", "Standard"), ("inverted", "Inverted"))
@@ -25,6 +41,11 @@ POTTERY = (
     ("lottery", "Lottery"),
 )
 ENEMY_DROPS = (("none", "None"), ("keys", "Keys"), ("underworld", "Underworld"))
+CRYSTAL_COUNTS = tuple((str(count), str(count)) for count in range(8))
+# Which medallion opens a dungeon is picked for each seed, and the game only says at the dungeon
+UNKNOWN_MEDALLION = "unknown"
+MEDALLIONS = ("Bombos", "Ether", "Quake")
+MEDALLION_CHOICES = ((UNKNOWN_MEDALLION, "Unknown"), *((medallion, medallion) for medallion in MEDALLIONS))
 TRAP_DOOR_MODES = (
     ("vanilla", "No Removal"),
     ("optional", "Removed If Blocking Path"),
@@ -55,6 +76,10 @@ DEFAULTS: dict[str, Any] = {
     "trap_door_mode": "optional",  # one of TRAP_DOOR_MODES
     "pottery_mode": "none",  # one of POTTERY
     "enemy_drop_mode": "none",  # one of ENEMY_DROPS
+    "crystals_gt": "7",  # how many crystals open Ganon's Tower: one of CRYSTAL_COUNTS
+    "mire_medallion": UNKNOWN_MEDALLION,  # one of MEDALLION_CHOICES
+    "turtle_rock_medallion": UNKNOWN_MEDALLION,
+    "open_pyramid": False,  # the pyramid's hole is open from the start, and not only once Agahnim is beaten in Ganon's Tower
 }
 # What the tracker has no setting for, and so takes as the randomizer's default wherever it is asked: the bow's
 # mode, which in a retro seed has arrows to buy, and enemies' health, which a seed can shuffle
@@ -73,6 +98,21 @@ def facts(seed: Mapping[str, Any]) -> frozenset[str]:
     # Only a standard seed starts with Zelda still to deliver (init_open_mode_sram in the randomizer's Rom.py)
     if seed["mode"] != "standard":
         found.add(ZELDA_DELIVERED)
+    if seed["open_pyramid"]:
+        found.add(PYRAMID_OPEN)
+    return frozenset(found)
+
+
+def opened(seed: Mapping[str, Any], items: frozenset[str]) -> frozenset[str]:
+    """What the player's items open in a seed with these settings, by the names the overworld's rules ask for it by:
+    the dungeons a medallion opens, and Ganon's Tower. A dungeon whose medallion is not known takes all three."""
+    found = set()
+    for setting, name in (("mire_medallion", MIRE_MEDALLION), ("turtle_rock_medallion", TURTLE_ROCK_MEDALLION)):
+        needed = MEDALLIONS if seed[setting] == UNKNOWN_MEDALLION else (seed[setting],)
+        if items.issuperset(needed):
+            found.add(name)
+    if len(items & CRYSTALS) >= int(seed["crystals_gt"]):
+        found.add(GANONS_TOWER_CRYSTALS)
     return frozenset(found)
 
 

@@ -9,9 +9,7 @@ from data.doors_sprite_data import CHICKEN, REACHABLE, dungeon_lobbies
 from data.vanilla_data import vanilla_layout_optimized
 from data.worlds_data import World
 from gui.Doors import overworld
-from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import SUPERTILES, Tile
-from gui.Doors.seed_map import DROP_LANDINGS
 
 Place = tuple[int, int]  # (row, column)
 
@@ -112,14 +110,12 @@ def interior_choices(is_hole: bool) -> InteriorChoices:
     player falls into, and a door to one of the others.
 
     is_hole: True for the choices of a hole, False for those of a door."""
-    _doors, portals = doors_and_portals()
     # The interior behind each of WAY_IN_TEXTS's ways in: an entrance of a dungeon, or a drop into one
-    dungeon_interiors = {portal.name: portal.ent_offset for portal in portals}
-    dungeon_interiors |= {drop: entrance_number for drop, (entrance_number, _landing) in DROP_LANDINGS.items()}
+    dungeon_interiors = overworld.DUNGEON_WAYS_IN
     dungeon_texts = {
-        overworld.INTERIOR_NAMES[dungeon_interiors[way_in]]: text
+        dungeon_interiors[way_in]: text
         for way_in, text in WAY_IN_TEXTS.items()
-        if way_in in dungeon_interiors and (dungeon_interiors[way_in] in overworld.HOLE_INTERIORS) == is_hole
+        if way_in in dungeon_interiors and overworld.ENTRANCES[dungeon_interiors[way_in]].is_hole == is_hole
     }
     other_names = sorted(
         name
