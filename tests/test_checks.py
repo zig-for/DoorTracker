@@ -141,6 +141,22 @@ def test_the_switch_rooms_door_takes_the_cane_or_the_block_dropped_from_above():
     assert model.door_state(door) is DoorState.OPEN
 
 
+def test_a_hole_that_is_not_a_door_colours_the_dot_of_its_groups_door():
+    # The crystal room's pit is fallen into from the room's right side, past a blue barrier, or from the corner the
+    # block is pushed in from. Its dot is the second one's
+    pit = "Ice Crystal Block Hole"
+    model = new_model("Ice_Palace", drop_shuffle=True)
+    for name in (pit, "Ice Refill WS"):
+        model.add_tile(DOORS[name].tile, has_been_lit=True)
+    model.add_lobby_door("Ice Crystal Right ES", "Ice_Palace")
+    model.update()
+    hold(model, frozenset({"Hookshot"}))
+    assert model.door_state(pit) is DoorState.BLOCKED
+    # A way from the right side to a crystal switch and back. The block's corner is still not reached
+    model.add_link("Ice Backwards Room Down Stairs", "Ice Refill WS")
+    assert model.door_state(pit) is DoorState.OPEN and "Ice Crystal Block" not in model._reachable
+
+
 def test_the_sanctuarys_north_door_is_only_come_in_by():
     link = ("Sanctuary N", "Sewers Pull Switch S")
     # From the sanctuary: no way out north, linked or not
