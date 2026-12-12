@@ -130,21 +130,27 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     assert model.found == {} and turtle_rock.setting == "turtle_rock_medallion"
 
 
-def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_whose_border_says_whether_the_player_has_one():
+def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_whether_the_player_has_one():
     model = new_overworld()
     model.record(SHOP, "Dark room")
 
-    def lamp():
-        (icon,) = [icon for icon in overworld.map_icons(model, None) if icon.picture == "Lamp"]
-        return icon
+    def lamp(under_mouse=None):
+        (icon,) = [icon for icon in overworld.map_icons(model, under_mouse) if icon.picture == "Lamp"]
+        assert icon.disc is not None
+        return icon, icon.disc
 
-    # The lamp is in place of the entrance's marker
-    assert (lamp().x, lamp().y) == overworld.spot_picture_point(ENTRANCES[SHOP])
+    # The lamp is in place of the entrance's marker, and its picture is inside the circle
+    icon, circle = lamp()
+    assert (icon.x, icon.y) == overworld.spot_picture_point(ENTRANCES[SHOP])
     assert SHOP not in [marker.entrance for marker in overworld.markers(model, None)]
-    assert lamp().border == style.BLOCKED
+    assert circle.radius > icon.side / 2 and circle.edge == style.BLOCKED
     model.progress.items |= {"Lamp"}
-    assert lamp().border == style.DOOR_OPEN
-    assert overworld.map_icons(model, ENTRANCES[SHOP])[0].side > lamp().side
+    assert lamp()[1].edge == style.DOOR_OPEN
+    # Both are larger while the mouse is over the entrance
+    icon_under_mouse, circle_under_mouse = lamp(ENTRANCES[SHOP])
+    assert icon_under_mouse.side > icon.side and circle_under_mouse.radius > circle.radius
+    # A medallion has no circle
+    assert [icon.disc for icon in overworld.map_icons(model, None) if icon.picture != "Lamp"] == [None, None]
 
 
 def test_a_click_on_an_entrance_records_what_is_picked_for_it():

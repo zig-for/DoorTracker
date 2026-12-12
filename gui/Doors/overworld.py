@@ -55,6 +55,8 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 # squares next to each other, and how far the row's centre line is above the entrance's position
 CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
 MAP_ICON_SIDE = 16  # of an item's picture on the map: see MapIcon
+# The circle around a dark room's lamp: how far it is from the sides of the lamp's picture, and its outline's width
+LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE = 2, 2
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 # The length of each side of the arrowhead on the line of a cave that can only be walked through one way
@@ -747,10 +749,7 @@ class MapIcon:
     y: float
     side: float  # of the picture, which is square
     picture: str  # the picture's name (gui/Doors/items.py)
-    # The colour of the outline of the square plate drawn behind the picture. None: the picture has no plate
-    border: str | None = None
-    border_width: float = 2
-    plate: str = style.PLATE  # the plate's fill
+    disc: DoorLook | None = None  # a circle drawn behind the picture, with the same centre. None: there is none
 
 
 def medallion_picture(medallion: str) -> str:
@@ -762,15 +761,20 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
     """The icons on the map. Each is larger while the mouse is over it.
 
     Each of MEDALLION_SPOTS has the medallion its seed setting holds. Each entrance found to be a dark room has a
-    lamp in place of its marker, on a plate whose outline says whether the player has the lamp to go and look."""
-    has_lamp = "Lamp" in overworld.progress.items
+    lamp in place of its marker, in a circle whose outline says whether the player has the lamp to go and look."""
+    lamp_circle_outline = style.DOOR_OPEN if "Lamp" in overworld.progress.items else style.BLOCKED
     dark_rooms = [entrance for entrance in entrances_drawn(overworld) if overworld.leads_to(entrance.name) == DARK_ROOM]
 
     def side_of(spot: Spot) -> float:
         return MAP_ICON_SIDE + (HOT_CHECK_GROWTH if spot == under_mouse else 0)
 
+    def lamp(entrance: Entrance) -> MapIcon:
+        side = side_of(entrance)
+        circle = DoorLook(style.PLATE, lamp_circle_outline, side / 2 + LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE)
+        return MapIcon(*spot_picture_point(entrance), side, "Lamp", circle)
+
     return [
-        *(MapIcon(*spot_picture_point(entrance), side_of(entrance), "Lamp", style.DOOR_OPEN if has_lamp else style.BLOCKED) for entrance in dark_rooms),
+        *(lamp(entrance) for entrance in dark_rooms),
         *(MapIcon(*spot_picture_point(spot), side_of(spot), medallion_picture(overworld.settings[spot.setting])) for spot in MEDALLION_SPOTS),
     ]
 

@@ -632,8 +632,7 @@ function drawOverworld() {
   for (const check of view.checks) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
   for (const dot of view.dots) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
   for (const icon of view.icons) {
-    // An icon with a border has a plate behind its picture
-    if (icon.border) drawSquare(icon.x, icon.y, icon.side, icon.plate, icon.border, icon.border_width);
+    if (icon.disc) drawDot(icon.x, icon.y, icon.disc, icon.disc.radius, icon.disc.outline);
     const item = picture(icon.picture);
     if (item) context.drawImage(item, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
   }
