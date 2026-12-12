@@ -107,6 +107,7 @@ dialog a { color: #8ab8ff; }
 .answers { display: flex; gap: 6px; justify-content: flex-end; }
 #picker { max-width: 90vw; }
 .picker-tabs { margin-bottom: 8px; }
+#picker:focus { outline: none; }
 .choices { max-height: 70vh; overflow: auto; margin-bottom: 10px; }
 /* menus.js sets the size of each group's columns and rows */
 .group { display: grid; gap: 3px; }

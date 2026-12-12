@@ -223,5 +223,7 @@ function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLas
   showPage(first);
   dialog.querySelector(".answers button").onclick = () => dialog.close();
   dialog.showModal();
+  // showModal focuses the first choice, which the browser can draw a focus ring around: no choice is picked yet
+  dialog.focus();
   return new Promise((resolve) => { dialog.onclose = () => resolve(picked); });
 }
