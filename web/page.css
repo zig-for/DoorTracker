@@ -47,8 +47,9 @@ header { display: flex; align-items: center; }
 main { flex: 1; min-height: 0; position: relative; }
 canvas { position: absolute; width: 100%; height: 100%; touch-action: none; }
 
-/* The Seed, View and Tracking panels, over the top right corner of the map */
-#panels { position: absolute; top: 0; right: 0; max-height: 100%; overflow: auto; background: var(--panel); border-bottom-left-radius: 6px; }
+/* The Seed, View and Tracking panels, over the top right corner of the map. z-index: an open panel that reaches the
+   items panel is drawn over it */
+#panels { position: absolute; top: 0; right: 0; z-index: 1; max-height: 100%; overflow: auto; background: var(--panel); border-bottom-left-radius: 6px; }
 #panel-tabs { display: flex; justify-content: flex-end; }
 #panel-tabs button { background: none; border: none; border-bottom: 2px solid transparent; padding: 5px 12px 3px; color: var(--faint); }
 #panel-tabs button:hover, #panel-tabs button[aria-expanded="true"] { color: var(--text); }
