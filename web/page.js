@@ -607,6 +607,19 @@ function drawOverworld() {
   context.imageSmoothingQuality = "high"; // the picture has more pixels than a small window shows
   const image = overworldPicture();
   if (image) context.drawImage(image, 0, 0, ...view.pictureSize);
+  context.lineCap = "round";
+  for (const line of view.caveLines) {
+    // The line, on a wider one in the colour of its edge
+    for (const [colour, width] of [[line.edge, line.edge_width], [line.colour, line.width]]) {
+      context.strokeStyle = colour;
+      context.lineWidth = width;
+      context.beginPath();
+      context.moveTo(line.x, line.y);
+      context.lineTo(line.other_x, line.other_y);
+      context.stroke();
+    }
+  }
+  context.lineCap = "butt";
   for (const check of view.checks) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
   for (const dot of view.dots) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
   drawPlayer(view.player, view.playerHead);

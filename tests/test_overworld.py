@@ -156,6 +156,29 @@ def test_the_picture_is_fitted_clear_of_the_panels_over_the_views_corners():
     assert overworld.fit(VIEW) == overworld.Fit(2, 0, 0)
 
 
+def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
+    shuffled = shuffled_overworld()
+    # One end of a cave, and a house that is not part of one
+    shuffled.record(SHOP, "Old Man Cave (West)")
+    shuffled.record("Blinds Hideout", "Chicken House")
+    assert overworld.cave_lines(shuffled) == []
+    # The cave's other end, and a hole and the door out of where it lands
+    shuffled.record("Library", "Old Man Cave (East)")
+    shuffled.record("Bat Cave Drop", WELL_DROP)
+    shuffled.record("Sanctuary", WELL_CAVE)
+    lines = overworld.cave_lines(shuffled)
+    ends = {frozenset({(line.x, line.y), (line.other_x, line.other_y)}) for line in lines}
+    assert ends == {
+        frozenset(overworld.spot_picture_point(ENTRANCES[name]) for name in pair)
+        for pair in ((SHOP, "Library"), ("Bat Cave Drop", "Sanctuary"))
+    }
+    assert lines[0].colour != lines[1].colour
+    # A cave with three entrances has a line between each two of them
+    for entrance, end in zip(("Chicken House", "Bush Covered House", "Light World Bomb Hut"), ("Top", "Middle", "Bottom")):
+        shuffled.record(entrance, f"Paradox Cave ({end})")
+    assert len(overworld.cave_lines(shuffled)) == 5
+
+
 def test_the_markers_and_the_status_line_show_what_is_known():
     shuffled = shuffled_overworld()
     shuffled.record(SHOP, WELL_CAVE)

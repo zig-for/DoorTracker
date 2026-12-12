@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from gui.Doors import overworld, pictures
@@ -63,6 +63,11 @@ class OverworldPage(QWidget):
         painter.translate(fitted.left, fitted.top)
         painter.scale(fitted.scale, fitted.scale)
         painter.drawPixmap(QRectF(0, 0, overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT), self._picture, QRectF(self._picture.rect()))
+        for line in overworld.cave_lines(model):
+            ends = QLineF(line.x, line.y, line.other_x, line.other_y)
+            for colour, width in ((line.edge, line.edge_width), (line.colour, line.width)):
+                painter.setPen(QPen(QColor(colour), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                painter.drawLine(ends)
         for square in overworld.check_squares(model, self._spot_under_mouse):
             draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)
         for marker in overworld.markers(model, self._spot_under_mouse):
