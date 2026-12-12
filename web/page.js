@@ -57,9 +57,13 @@ globalThis.page = {
     return tile && JSON.stringify(tile);
   },
   // groups: the picker's two grids. The second has names, so its buttons are wide and one line high
-  pickInterior(entrance, groups) {
-    const [dungeons, named] = JSON.parse(groups);
-    return pickPicture(`${entrance} leads to`, [{ groups: [dungeons, { choices: named, columnWidth: 230, rowHeight: 26 }] }], 40);
+  // pictureSide: of the square that the picture of a choice of the last group is fitted in
+  pickInterior(entrance, groups, pictureSide) {
+    const [dungeons, kinds, pictured] = JSON.parse(groups);
+    // A pictured choice has the picture, its padding and its border
+    const pictureButton = pictureSide + 6;
+    const page = { groups: [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }, { choices: pictured, columnWidth: pictureButton, rowHeight: pictureButton }] };
+    return pickPicture(`${entrance} leads to`, [page], 40, { pixels: false });
   },
   showMenu(entries, pictures) { return showContextMenu(...menuAt, JSON.parse(entries), JSON.parse(pictures)); },
   highlightDungeon(name) { for (const tab of $("tabs").children) tab.classList.toggle("player", tab.dataset.name === name); },

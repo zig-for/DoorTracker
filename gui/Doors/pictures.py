@@ -8,12 +8,16 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from data.doors_sprite_data import CHICKEN, ITEM_SHEET_PATH, POT, POT_PATH, all_icons
+from data.interior_rooms import interior_rooms
 from data.room_bounds import room_bounds
 from gui.Doors import bosses, items, kill_rooms
+from gui.Doors.overworld import INTERIOR_NAMES
 from gui.Doors.randomizer import FOLDER
-from gui.Doors.rooms import SUPERTILE, Tile, has_dead_rooms
+from gui.Doors.rooms import SUPERTILE, Tile, has_dead_rooms, tile_of
 
 ICON = 16  # side of a door icon, in pixels
+# Interior, by its name -> (its supertile's room number, the box of its room in that supertile's picture)
+INTERIOR_ROOMS = {INTERIOR_NAMES[interior]: place for interior, place in interior_rooms.items()}
 # The randomizer's picture of each world, the light world first. Each is of the whole world, and they are the same size
 WORLD_PICTURE_FILES = tuple(FOLDER / "data" / "overworld" / name for name in ("lightworld.png", "darkworld.png"))
 
@@ -35,6 +39,17 @@ def room(whole: Image.Image, tile: Tile, trimmed: bool = False) -> Image.Image:
         draw = ImageDraw.Draw(picture)
         for left, top, right, bottom in bounds["dead"]:
             draw.rectangle((left - 2, top - 2, right + 1, bottom + 1), fill=tuple(bounds["background"]))
+    return picture
+
+
+def interior(whole: Image.Image, name: str, side: int) -> Image.Image:
+    """The picture of the room of one of INTERIOR_ROOMS, cropped from whole, the EG map picture, and scaled down to
+    fit in a square of side pixels."""
+    room_number, (left, top, right, bottom) = INTERIOR_ROOMS[name]
+    column, row = tile_of(room_number)
+    tile_left, tile_top = column * SUPERTILE, row * SUPERTILE
+    picture = whole.crop((tile_left + left, tile_top + top, tile_left + right, tile_top + bottom)).convert("RGB")
+    picture.thumbnail((side, side), Image.Resampling.BILINEAR, reducing_gap=2.0)
     return picture
 
 

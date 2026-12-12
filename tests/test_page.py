@@ -42,7 +42,7 @@ class JsPage:
         self.calls.append(("showMenu", json.loads(entries)))
         return self.picks.pop(0)
 
-    async def pickInterior(self, entrance, groups):
+    async def pickInterior(self, entrance, groups, picture_side):
         self.calls.append(("pickInterior", (entrance, json.loads(groups))))
         return self.picks.pop(0)
 
@@ -180,11 +180,14 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     # A click on an entrance opens the picker for what it leads to, and records the pick
     browser.page.picks = ["Blinds Hideout"]
     asyncio.run(page.overworld_click(0, *view_point_of("Kakariko Shop"), *canvas))
-    (entrance, (dungeons, named)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][0]
+    (entrance, (dungeons, kinds, pictured)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][0]
     assert entrance == "Kakariko Shop"
     castle_east = {"value": "Hyrule Castle Entrance (East)", "title": "Hyrule Castle Entrance (East)", "row": 0, "column": 0, "text": "HC\nE", "faint": False}
     assert castle_east in dungeons
-    assert "Blinds Hideout" in [choice["value"] for choice in named]
+    assert [choice["text"] for choice in kinds] == list(overworld.KINDS)
+    # A cave or a house has the picture of its room, and no text
+    (blinds_hideout,) = [choice for choice in pictured if choice["value"] == "Blinds Hideout"]
+    assert blinds_hideout["picture"] == "interiors/Blinds Hideout.webp" and "text" not in blinds_hideout
     assert page.tracker.overworld.model.found == {"Kakariko Shop": "Blinds Hideout"}
     # The picker for another entrance has what was picked as faint, and nothing else
     browser.page.picks = [""]

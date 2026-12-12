@@ -19,7 +19,7 @@ from pyodide.ffi import JsException
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
+from gui.Doors.choices import ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge, GraphModel
 from gui.Doors.kill_rooms import NA, PICKS
 from gui.Doors.mouse import Hit
@@ -27,7 +27,7 @@ from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
-from pictures import WORLD_PATHS, boss_path, enemy_path, icon_path, item_path, room_path
+from pictures import WORLD_PATHS, boss_path, enemy_path, icon_path, interior_path, item_path, room_path
 
 SNI_PORT = 8190  # SNI's gRPC-web port
 LEFT_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON = 0, 1, 2  # MouseEvent.button values
@@ -100,17 +100,18 @@ def icon_choice(name: str, row: int, column: int, taken: bool = False) -> dict:
     return {"value": name, "title": name.replace("_", " "), "row": row, "column": column, "taken": taken, **look}
 
 
-def interior_group(interiors: list[InteriorChoice], already_found: Container[str]) -> list[dict]:
+def interior_group(interiors: list[InteriorChoice], already_found: Container[str], pictured: bool = False) -> list[dict]:
     """One grid of the picker for what an overworld entrance leads to, in the format menus.js's pickPicture takes.
-    already_found: the interiors that an entrance has been found to lead to. Each is drawn faint."""
+    already_found: the interiors that an entrance has been found to lead to. Each is drawn faint. pictured: each
+    choice shows the picture of its interior's room in place of its text."""
     return [
         {
             "value": choice.leads_to,
             "title": choice.leads_to,
             "row": choice.row,
             "column": choice.column,
-            "text": choice.text,
             "faint": choice.leads_to in already_found,
+            **({"picture": interior_path(choice.leads_to)} if pictured else {"text": choice.text}),
         }
         for choice in interiors
     ]
@@ -177,8 +178,12 @@ class Page:
     async def pick_interior(self, entrance: str) -> str | None:
         offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
         already_found = self.tracker.overworld.model.interiors_found()
-        groups = [interior_group(offered.dungeons, already_found), interior_group(offered.named, already_found)]
-        return await js_page.pickInterior(entrance, json.dumps(groups)) or None
+        groups = [
+            interior_group(offered.dungeons, already_found),
+            interior_group(offered.kinds, already_found),
+            interior_group(offered.pictured, already_found, pictured=True),
+        ]
+        return await js_page.pickInterior(entrance, json.dumps(groups), INTERIOR_PICTURE_SIDE) or None
 
     async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:
         picture_paths = {entry: item_path(name) for entry, name in (pictures or {}).items()}

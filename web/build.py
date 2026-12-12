@@ -34,7 +34,8 @@ import gui.Doors.view  # noqa: E402, F401
 from data.doors_sprite_data import CHICKEN, POT, all_icons  # noqa: E402
 from gui.Doors import bosses, items, kill_rooms, overworld, pictures  # noqa: E402
 from gui.Doors.rooms import SUPERTILES, has_dead_rooms  # noqa: E402
-from pictures import WORLD_PATHS, boss_path, icon_path, item_path, room_path  # noqa: E402
+from gui.Doors.choices import INTERIOR_PICTURE_SIDE  # noqa: E402
+from pictures import WORLD_PATHS, boss_path, icon_path, interior_path, item_path, room_path  # noqa: E402
 
 
 def build_python() -> None:
@@ -70,6 +71,10 @@ def build_pictures() -> None:
             pictures.room(whole, tile).save(DIST / room_path(tile), lossless=True)
             if has_dead_rooms(tile):
                 pictures.room(whole, tile, trimmed=True).save(DIST / room_path(tile, trimmed=True), lossless=True)
+        (DIST / "interiors").mkdir()
+        for name in pictures.INTERIOR_ROOMS:
+            # Twice the size it is shown at, for a screen with two device pixels to a CSS pixel
+            pictures.interior(whole, name, INTERIOR_PICTURE_SIDE * 2).save(DIST / interior_path(name), lossless=True)
     (DIST / "icons").mkdir()
     for name in {*all_icons, *items.ITEMS, CHICKEN, POT}:
         icon = pictures.icon(name)

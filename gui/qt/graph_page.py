@@ -166,7 +166,15 @@ class Assets:
         self.eg_img = eg_img  # the whole EG map
         self._tiles: dict[tuple[Tile, bool], dict[int, QPixmap]] = {}
         self._thumbnails: dict[tuple[Tile, int], QPixmap] = {}
+        self._interiors: dict[tuple[str, int], QPixmap] = {}
         self._pixmaps: dict[drawing.Picture, QPixmap | None] = {}
+
+    def interior(self, name: str, side: int) -> QPixmap:
+        """The picture of an interior's room (pictures.interior), for the overworld's entrance picker."""
+        key = (name, side)
+        if key not in self._interiors:
+            self._interiors[key] = QPixmap.fromImage(rgb_image(pictures.interior(self.eg_img, name, side)))
+        return self._interiors[key]
 
     def thumbnail(self, tile: Tile, size: int) -> QPixmap:
         """Supertile picture at an exact size, for the supertile picker."""

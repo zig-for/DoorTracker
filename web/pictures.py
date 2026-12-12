@@ -22,6 +22,11 @@ def enemy_path(kind: str) -> str:
     return f"enemies/{kind}.png"
 
 
+def interior_path(name: str) -> str:
+    """The picture of an interior's room, for the overworld's entrance picker."""
+    return f"interiors/{name}.webp"
+
+
 def room_path(tile: tuple[int, int], trimmed: bool = False) -> str:
     """A supertile's picture. trimmed: with its dead rooms painted over, for View -> Trim Rooms."""
     x, y = tile

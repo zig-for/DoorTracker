@@ -81,27 +81,33 @@ class InteriorChoice:
     """A button of the picker for what an overworld entrance leads to."""
 
     leads_to: str  # what overworld.Overworld.record is given: an interior's name, or one of overworld.KINDS
-    text: str  # the button's text
+    text: str  # the button's text. A button of InteriorChoices.pictured does not show it
     row: int  # the button's place in its grid
     column: int
 
 
 @dataclass(frozen=True)
 class InteriorChoices:
-    """The picker for what an overworld entrance leads to. It has two grids."""
+    """The picker for what an overworld entrance leads to. It has three grids."""
 
     # The ways into the dungeons, each by its WAY_IN_TEXTS text
     dungeons: list[InteriorChoice]
-    # overworld.KINDS in the first row, and under them the caves and houses, each by its name
-    named: list[InteriorChoice]
+    # overworld.KINDS, each by its name. A hole has none
+    kinds: list[InteriorChoice]
+    # The caves and houses, each by the picture of its room: pictures.interior
+    pictured: list[InteriorChoice]
+
+    def all(self) -> list[InteriorChoice]:
+        return [*self.dungeons, *self.kinds, *self.pictured]
 
 
-DUNGEON_CHOICES_ACROSS, NAMED_CHOICES_ACROSS = 10, 4
+DUNGEON_CHOICES_ACROSS, KIND_CHOICES_ACROSS, PICTURED_CHOICES_ACROSS = 10, 4, 12
+INTERIOR_PICTURE_SIDE = 72  # of the square a pictured choice's picture is scaled to fit in, in the picker
 
 
-def _in_rows(texts: dict[str, str], across: int, first_row: int = 0) -> list[InteriorChoice]:
-    """A choice for each of texts (leads_to -> text), in that order, row by row from first_row."""
-    return [InteriorChoice(leads_to, text, first_row + place // across, place % across) for place, (leads_to, text) in enumerate(texts.items())]
+def _in_rows(texts: dict[str, str], across: int) -> list[InteriorChoice]:
+    """A choice for each of texts (leads_to -> text), in that order, row by row."""
+    return [InteriorChoice(leads_to, text, place // across, place % across) for place, (leads_to, text) in enumerate(texts.items())]
 
 
 @cache
@@ -123,9 +129,12 @@ def interior_choices(is_hole: bool) -> InteriorChoices:
         if name not in dungeon_texts and (interior in overworld.HOLE_INTERIORS) == is_hole
     )
     # No hole leads to an interior that the user cannot tell from another
-    kinds = [] if is_hole else _in_rows({kind: kind for kind in overworld.KINDS}, NAMED_CHOICES_ACROSS)
-    names = _in_rows({name: name for name in other_names}, NAMED_CHOICES_ACROSS, first_row=1 if kinds else 0)
-    return InteriorChoices(_in_rows(dungeon_texts, DUNGEON_CHOICES_ACROSS), [*kinds, *names])
+    kinds = {} if is_hole else {kind: kind for kind in overworld.KINDS}
+    return InteriorChoices(
+        _in_rows(dungeon_texts, DUNGEON_CHOICES_ACROSS),
+        _in_rows(kinds, KIND_CHOICES_ACROSS),
+        _in_rows({name: name for name in other_names}, PICTURED_CHOICES_ACROSS),
+    )
 
 
 @dataclass(frozen=True)

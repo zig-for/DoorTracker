@@ -5,11 +5,11 @@ from collections.abc import Container
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import QDialog, QGridLayout, QSizePolicy, QTabWidget, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QGridLayout, QTabWidget, QToolButton, QVBoxLayout, QWidget
 
 from gui.Doors import overworld, rooms
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, WAY_IN_TEXTS, interior_choices, tile_pages
+from gui.Doors.choices import ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, interior_choices, tile_pages
 from gui.Doors.kill_rooms import NA, PICKS
 
 
@@ -27,23 +27,33 @@ class Picker(QDialog):
         self.choice = self.sender().objectName()
         self.accept()
 
-    def _button(self, name: str, picture: QPixmap | None, side: int, taken: bool = False, text: str | None = None) -> QToolButton:
+    def _button(
+        self, name: str, picture: QPixmap | None, side: int, taken: bool = False, text: str | None = None, faint: bool = False
+    ) -> QToolButton:
         """A button for name. It shows picture scaled to side pixels without smoothing. If picture is None it shows
-        text, or the name if no text is given. taken: the button is disabled and darkened."""
+        text, or the name if no text is given. taken: the button is disabled and darkened. faint: the button is
+        darkened like a disabled one, and can still be clicked."""
         button = QToolButton()
         if picture is None:
             button.setText(text or name)
             if text:
                 button.setToolTip(name.replace("_", " "))
+            if faint:
+                # The colour is read from the dialog: the button has no parent yet, so its own palette is not the
+                # one it will be drawn with
+                palette = button.palette()
+                palette.setColor(QPalette.ColorRole.ButtonText, self.palette().color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText))
+                button.setPalette(palette)
         else:
             picture = picture.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
-            icon = QIcon(picture)
+            darkened = QPixmap(picture)
+            painter = QPainter(darkened)
+            painter.fillRect(darkened.rect(), QColor(0, 0, 0, 190))
+            painter.end()
+            icon = QIcon(darkened if faint else picture)
             if taken:
-                # Qt's default disabled icon is too pale, so use a darkened picture for the disabled state
-                painter = QPainter(picture)
-                painter.fillRect(picture.rect(), QColor(0, 0, 0, 190))
-                painter.end()
-                icon.addPixmap(picture, QIcon.Mode.Disabled)
+                # Qt's default disabled icon is too pale, so use the darkened picture for the disabled state
+                icon.addPixmap(darkened, QIcon.Mode.Disabled)
             button.setIcon(icon)
             button.setIconSize(QSize(side, side))
             button.setToolTip(name.replace("_", " "))
@@ -83,32 +93,31 @@ class InteriorPicker(Picker):
     """Picks what an entrance of the overworld leads to."""
 
     DUNGEON_BUTTON_SIDE = 40
+    GAP_BETWEEN_GRIDS = 8
 
-    def __init__(self, parent, entrance: str, already_found: Container[str] = ()):
+    def __init__(self, parent, assets, entrance: str, already_found: Container[str] = ()):
         """already_found: the interiors that an entrance has been found to lead to (Overworld.interiors_found). Their
-        buttons have the text colour of a disabled button, and can still be clicked."""
+        buttons are darkened like a disabled button, and can still be clicked."""
         super().__init__(parent, f"{entrance} leads to")
         offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
-        dungeons, named = QGridLayout(), QGridLayout()
-        for grid in (dungeons, named):
-            grid.setSpacing(2)
+        dungeons, kinds, pictured = QGridLayout(), QGridLayout(), QGridLayout()
         for choice in offered.dungeons:
-            button = self._button(choice.leads_to, None, 0, text=choice.text)
+            button = self._button(choice.leads_to, None, 0, text=choice.text, faint=choice.leads_to in already_found)
             button.setFixedSize(self.DUNGEON_BUTTON_SIDE, self.DUNGEON_BUTTON_SIDE)
             dungeons.addWidget(button, choice.row, choice.column)
-        for choice in offered.named:
-            button = self._button(choice.leads_to, None, 0)
-            # As wide as its column
-            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            named.addWidget(button, choice.row, choice.column)
-        self.grid.addLayout(dungeons, 0, 0, Qt.AlignmentFlag.AlignLeft)
-        self.grid.setRowMinimumHeight(1, 8)  # a gap between the two grids
-        self.grid.addLayout(named, 2, 0)
-        for button in self.findChildren(QToolButton):
-            if button.objectName() in already_found:
-                palette = button.palette()
-                palette.setColor(QPalette.ColorRole.ButtonText, palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText))
-                button.setPalette(palette)
+        for choice in offered.kinds:
+            kinds.addWidget(self._button(choice.leads_to, None, 0), choice.row, choice.column)
+        for choice in offered.pictured:
+            picture = assets.interior(choice.leads_to, INTERIOR_PICTURE_SIDE)
+            button = self._button(choice.leads_to, picture, INTERIOR_PICTURE_SIDE, faint=choice.leads_to in already_found)
+            pictured.addWidget(button, choice.row, choice.column)
+        # A grid with no buttons is left out
+        shown = [grid for grid in (dungeons, kinds, pictured) if grid.count()]
+        for place, grid in enumerate(shown):
+            grid.setSpacing(2)
+            self.grid.addLayout(grid, place * 2, 0, Qt.AlignmentFlag.AlignLeft)
+            if place:
+                self.grid.setRowMinimumHeight(place * 2 - 1, self.GAP_BETWEEN_GRIDS)
 
 
 class BossPicker(Picker):

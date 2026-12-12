@@ -11,13 +11,13 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QToolButton
 
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import options, overworld, style
+from gui.Doors import options, overworld, pictures, style
 from gui.Doors.choices import interior_choices
 from gui.Doors.graph_model import CheckState
 from gui.Doors.items import UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
-from gui.Doors.rooms import DOORS, MIRROR_ROUTE_ENTRANCE
+from gui.Doors.rooms import DOORS, MIRROR_ROUTE_ENTRANCE, SUPERTILE
 from gui.qt.pickers import InteriorPicker
 from support import new_tracker
 from test_tracker import play, reading
@@ -169,13 +169,18 @@ def test_a_click_on_an_entrance_records_what_is_picked_for_it():
 def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_interior_fallen_into():
     for_door, for_hole = interior_choices(is_hole=False), interior_choices(is_hole=True)
     for offered in (for_door, for_hole):
-        for grid in (offered.dungeons, offered.named):
+        for grid in (offered.dungeons, offered.kinds, offered.pictured):
             assert len({(choice.row, choice.column) for choice in grid}) == len(grid)  # no two buttons in one place
-    offered_to_door = [choice.leads_to for choice in (*for_door.dungeons, *for_door.named)]
-    offered_to_hole = [choice.leads_to for choice in (*for_hole.dungeons, *for_hole.named)]
+    offered_to_door = [choice.leads_to for choice in for_door.all()]
+    offered_to_hole = [choice.leads_to for choice in for_hole.all()]
     assert sorted(offered_to_door + offered_to_hole) == sorted([*INTERIOR_NAMES.values(), *overworld.KINDS])
-    assert set(overworld.KINDS) <= set(offered_to_door)
+    assert [choice.leads_to for choice in for_door.kinds] == list(overworld.KINDS) and not for_hole.kinds
     assert {INTERIOR_NAMES[interior] for interior in overworld.HOLE_INTERIORS} == set(offered_to_hole)
+    # Each cave and house has a picture of its room, which is inside its supertile's picture
+    pictured = {choice.leads_to for choice in (*for_door.pictured, *for_hole.pictured)}
+    assert pictured == set(pictures.INTERIOR_ROOMS)
+    for _room, (left, top, right, bottom) in pictures.INTERIOR_ROOMS.values():
+        assert 0 <= left < right <= SUPERTILE and 0 <= top < bottom <= SUPERTILE
     # A way into a dungeon is offered by the text players name it by
     texts = {choice.leads_to: choice.text for choice in (*for_door.dungeons, *for_hole.dungeons)}
     assert texts["Hyrule Castle Entrance (East)"] == "HC\nE" and texts["Sanctuary Grave"] == "HC\n▼"
@@ -459,26 +464,41 @@ def test_the_desktop_tab_passes_the_mouse_to_the_marker_under_it(window, app, mo
 def test_the_desktop_picker_has_a_button_for_each_choice(window):
     for entrance in (SHOP, "Pyramid Hole"):
         offered = interior_choices(ENTRANCES[entrance].is_hole)
-        picker = InteriorPicker(window, entrance)
+        picker = InteriorPicker(window, window.assets, entrance)
         buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
-        assert set(buttons) == {choice.leads_to for choice in (*offered.dungeons, *offered.named)}
-        buttons[offered.named[0].leads_to].click()
-        assert picker.choice == offered.named[0].leads_to
+        assert set(buttons) == {choice.leads_to for choice in offered.all()}
+        # A cave or a house has a picture and no text
+        assert not buttons[offered.pictured[0].leads_to].text() and not buttons[offered.pictured[0].leads_to].icon().isNull()
+        buttons[offered.pictured[0].leads_to].click()
+        assert picker.choice == offered.pictured[0].leads_to
 
-    # An interior that an entrance has been found to lead to has a disabled button's text colour, and can be picked
+    # An interior that an entrance has been found to lead to is darkened, and can be picked
+    castle_east, castle_west = "Hyrule Castle Entrance (East)", "Hyrule Castle Entrance (West)"
     model = window.tracker.overworld.model
     model.settings["entrance_shuffle"] = True
     model.record("Lumberjack House", "Fairy")
     model.record(SHOP, WELL_CAVE)
-    assert model.interiors_found() == {WELL_CAVE}
-    picker = InteriorPicker(window, "Lumberjack House", model.interiors_found())
-    buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
+    model.record("Links House", castle_east)
+    assert model.interiors_found() == {WELL_CAVE, castle_east}
 
-    def text_colour(leads_to):
-        return buttons[leads_to].palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.ButtonText)
+    def buttons_of(already_found):
+        picker = InteriorPicker(window, window.assets, "Lumberjack House", already_found)
+        return picker, {button.objectName(): button for button in picker.findChildren(QToolButton)}
 
-    assert text_colour(WELL_CAVE) == picker.palette().color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText)
-    assert text_colour(WELL_CAVE) != text_colour("Fairy")
+    def text_colour(button):
+        return button.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.ButtonText)
+
+    def picture(button):
+        return button.icon().pixmap(button.iconSize()).toImage()
+
+    picker, buttons = buttons_of(model.interiors_found())
+    _plain_picker, plain_buttons = buttons_of(())
+    # A way into a dungeon has a disabled button's text colour
+    assert text_colour(buttons[castle_east]) == picker.palette().color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText)
+    assert text_colour(buttons[castle_east]) != text_colour(buttons[castle_west])
+    # A cave has a darker picture
+    assert picture(buttons[WELL_CAVE]) != picture(plain_buttons[WELL_CAVE])
+    assert picture(buttons["Blinds Hideout"]) == picture(plain_buttons["Blinds Hideout"])
     buttons[WELL_CAVE].click()
     assert picker.choice == WELL_CAVE
 
