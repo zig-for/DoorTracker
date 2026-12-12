@@ -14,7 +14,7 @@ from gui.Doors.choices import interior_choices
 from gui.Doors.graph_model import CheckState
 from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
-from gui.Doors.rooms import DOORS
+from gui.Doors.rooms import DOORS, MIRROR_ROUTE_ENTRANCE
 from gui.Doors.tracker import FORGET_ENTRANCE
 from gui.qt.pickers import InteriorPicker
 from support import new_tracker
@@ -351,6 +351,18 @@ def test_what_the_player_can_get_to_goes_by_the_items_they_hold():
     assert "Kings Grave" in entrances and "King's Tomb" in checks
     # Agahnim's defeat, read from the game, opens the gate in front of the castle
     assert "Pyramid" in got_to(new_overworld(entrance_shuffle=False, items={BEAT_AGAHNIM}))[1]
+
+
+def test_starting_in_the_sanctuary_leads_out_by_its_door_unless_the_lobbies_are_shuffled():
+    # With entrance shuffle and nothing found, no entrance outside leads to the sanctuary
+    ways_in = new_overworld().dungeon_ways_in_reached()
+    assert ways_in[MIRROR_ROUTE_ENTRANCE] and ways_in["Sanctuary"]
+    with_lobbies_shuffled = new_overworld()
+    with_lobbies_shuffled.settings["lobby_shuffle"] = True
+    ways_in = with_lobbies_shuffled.dungeon_ways_in_reached()
+    assert ways_in[MIRROR_ROUTE_ENTRANCE] and "Sanctuary" not in ways_in
+    # A standard seed does not start there until Zelda is delivered
+    assert not new_overworld(mode="standard").dungeon_ways_in_reached()[MIRROR_ROUTE_ENTRANCE]
 
 
 def test_what_opens_a_dungeon_goes_by_the_seeds_settings():

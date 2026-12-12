@@ -8,8 +8,9 @@ The randomizer works out what a bunny can do while it builds a seed, from that s
 cannot be read. Here the search keeps track of whether the player is a bunny in each region instead, and applies the
 randomizer's lists of what a bunny cannot do.
 
-Not covered: an inverted seed, a seed with overworld shuffle, and going through a dungeon from one of its entrances
-to another.
+The search does not go through the dungeons. The regions the player can get to through one are passed in.
+
+Not covered: an inverted seed, and a seed with overworld shuffle.
 """
 
 from collections.abc import Iterable
@@ -41,23 +42,9 @@ from ALttPDoorRandomizer.source.overworld.FluteShuffle import default_flute_conn
 
 # The randomizer's region for the game's start menu. Its exits lead to the places the player can start at
 START = "Menu"
-# The randomizer's region for flying with the flute. Its exits lead to the places the bird sets the player down at
-FLUTE_SKY = "Flute Sky"
-# The regions the randomizer gives no mirror exit and no flute exit
-NO_MIRROR_OR_FLUTE = ("Zoras Domain", "Master Sword Meadow", "Hobo Bridge")
-# Start menu exit -> the region it leads to, for the ones OverworldShuffle.mandatory_connections does not have. They
-# are set in link_overworld
-START_CONNECTIONS = {"Links House S&Q": "Links House", "Other World S&Q": "Pyramid Area"}
-# Starting in the sanctuary puts the player in the sanctuary's room, which is in a dungeon. The search does not go
-# through dungeons, so where that leads is for the caller of reached() to say. SANCTUARY_DOOR is the connection in a
-# seed where the room's own door is the sanctuary's entrance
-SANCTUARY_START = "Sanctuary S&Q"
-SANCTUARY_DOOR = (SANCTUARY_START, "Sanctuary Portal")
-# Where the player starts in a standard seed until Zelda is delivered: (exit, region, rule). Rules.standard_rules
-# adds the exit to the start menu
-UNCLE_START = ("Uncle S&Q", "Hyrule Castle Secret Entrance", ("not", ZELDA_DELIVERED))
-# The location ItemList.py adds for freeing the bird, which makes the flute work: (location, region, rule, event)
-FLUTE_ACTIVATION = ("Flute Activation", "Kakariko Village", "Ocarina", FLUTE_ACTIVATED)
+# The location ItemList.py adds for freeing the bird, which makes the flute work: (location, region, event). Its
+# rule is set in Rules.py
+FLUTE_ACTIVATION = ("Flute Activation", "Kakariko Village", FLUTE_ACTIVATED)
 
 
 @dataclass(frozen=True)
@@ -93,7 +80,10 @@ def _fixed_connections(region_of_exit: dict[str, str]) -> dict[str, str]:
     """Exit -> the region it leads to in every seed whose overworld is not shuffled."""
     leads_to = dict(OverworldShuffle.mandatory_connections)
     leads_to |= dict(EntranceShuffle2.mandatory_connections)  # from one region of a cave to another
-    leads_to |= START_CONNECTIONS
+    # The start menu's exits, which lead to the places the player can start at. Starting in the sanctuary puts the
+    # player in the sanctuary's room, which is in a dungeon: where they can go from there is for whoever calls
+    # reached() to say
+    leads_to |= rules.connections_made(OverworldShuffle.link_overworld)
     for connections, _connections_if_swapped in OverworldShuffle.ow_connections.values():
         leads_to |= dict(connections)
     # Two screen edges that meet: each leads to the region the other is an exit of
@@ -111,8 +101,10 @@ def _fixed_connections(region_of_exit: dict[str, str]) -> dict[str, str]:
 def layout() -> dict[str, Region]:
     """Every region of the randomizer, by name, with its exits and locations and their rules."""
     randomizer_regions = regions_by_name()
-    region_of_exit = {way_out.name: name for name, region in randomizer_regions.items() for way_out in region.exits}
-    leads_to = _fixed_connections(region_of_exit)
+    ways_out = [(way_out, name) for name, region in randomizer_regions.items() for way_out in region.exits]
+    leads_to = _fixed_connections({way_out.name: name for way_out, name in ways_out})
+    # The exits for the mirror and the flute come connected: see randomizer.regions_by_name
+    leads_to |= {way_out.name: way_out.connected_region.name for way_out, _name in ways_out if way_out.connected_region is not None}
 
     outside_dungeons = {name for name, region in randomizer_regions.items() if region.type != RegionType.Dungeon}
     locations_outside = {location.name for name in outside_dungeons for location in randomizer_regions[name].locations}
@@ -122,7 +114,11 @@ def layout() -> dict[str, Region]:
     events = {event for location, event in location_events.items() if location in locations_outside}
     events |= {FLUTE_ACTIVATED, BEAT_AGAHNIM, ZELDA_DELIVERED, OPEN_FLOODGATE, *PRIZES, *rules.events}
     events |= {MIRE_MEDALLION, TURTLE_ROCK_MEDALLION, GANONS_TOWER_CRYSTALS}
-    read_rules, _rules_by_condition = rules.read_rules(rules.Reader(events, randomizer_regions))
+    reader = rules.Reader(events, randomizer_regions)
+    # A mirror's exit comes with its rule
+    rules_of_made_exits = {("get_entrance", way_out.name): reader.rule_set(way_out.verbose_rule) for way_out, _name in ways_out}
+    rules_of_made_exits = {spot: rule for spot, rule in rules_of_made_exits.items() if rule is not True}
+    read_rules, _rules_by_condition = rules.read_rules(reader, rules_of_made_exits)
     exit_rules = {name: rule for (kind, name), rule in read_rules.items() if kind == "get_entrance"}
     location_rules = {name: rule for (kind, name), rule in read_rules.items() if kind == "get_location"}
     # Going from land into water takes the flippers (Rules.ow_terrain_rules)
@@ -155,24 +151,12 @@ def layout() -> dict[str, Region]:
     passages = {name: [passage(way_out.name, name) for way_out in region.exits] for name, region in randomizer_regions.items()}
     locations = {name: [location(found.name) for found in region.locations] for name, region in randomizer_regions.items()}
 
-    start_exit, start_region, start_rule = UNCLE_START
-    passages[START].append(Passage(start_exit, start_region, start_rule, True))
-    activation, activation_region, activation_rule, activation_event = FLUTE_ACTIVATION
-    locations[activation_region].append(Location(activation, activation_rule, True, activation_event))
-    for name, region in randomizer_regions.items():
-        if name in NO_MIRROR_OR_FLUTE:
-            continue
-        # The mirror takes the player from the dark world to the same place in the light world, and a bunny can
-        # use it (OverworldShuffle.create_dynamic_mirror_exits)
-        if region.type == RegionType.DarkWorld:
-            for light_world_region in OverworldShuffle.mirror_connections.get(name, []):
-                in_water = Terrain.Water in (region.terrain, randomizer_regions[light_world_region].terrain)
-                rule: Rule = ("all", "Flippers", "Moon Pearl", "Magic Mirror") if in_water else "Magic Mirror"
-                passages[name].append(Passage(f"Mirror From {name} To {light_world_region}", light_world_region, rule, True))
-        # The flute is played on land in the light world. The rule for flying is on the exits of FLUTE_SKY
-        # (FluteShuffle.create_dynamic_flute_exits)
-        if region.type == RegionType.LightWorld and region.terrain == Terrain.Land:
-            passages[name].append(Passage(f"Flute From {name}", FLUTE_SKY, True, True))
+    # The exits Rules.py adds: where the player starts in a standard seed until Zelda is delivered
+    for way_out, region_added_to, region_led_to, holds_in_seeds_with_it in rules.connections_added():
+        passages[region_added_to].append(Passage(way_out, region_led_to, holds_in_seeds_with_it, True))
+    activation, activation_region, activation_event = FLUTE_ACTIVATION
+    # Kakariko is in the light world, where the player is no bunny
+    locations[activation_region].append(Location(activation, location_rules[activation], True, activation_event))
 
     return {
         name: Region(name, region.type, region.terrain == Terrain.Water, tuple(passages[name]), tuple(locations[name]))
@@ -183,6 +167,11 @@ def layout() -> dict[str, Region]:
 @cache
 def _region_of_exit() -> dict[str, str]:
     return {passage.name: name for name, region in layout().items() for passage in region.passages}
+
+
+def region_with_exit(way_out: str) -> str:
+    """The region an exit is a way out of."""
+    return _region_of_exit()[way_out]
 
 
 def entrance_connections(entrance: str, target: str) -> list[tuple[str, str]]:

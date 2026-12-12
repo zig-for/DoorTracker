@@ -48,7 +48,6 @@ GANONS_TOWER_CRYSTALS = "crystals for Ganons Tower"
 # The randomizer's name for the flute once the bird has been freed in Kakariko. The game marks it in the flute's bits:
 # 0x02 for a flute that is not working yet, 0x01 for one that is
 FLUTE_ACTIVATED = "Ocarina (Activated)"
-FLUTE_AT, FLUTE_ACTIVATED_BIT = 0x38C, 0x01
 # The rest are not items either: each holds in a seed with one of the seed's settings, and is held along with the
 # items in such a seed (gui/Doors/seed_settings.py)
 SWORDLESS = "swordless"
@@ -59,6 +58,9 @@ HARD_ITEMS, EXPERT_ITEMS = "hard items", "expert items"
 # its own, item -> (address, bit) for the big keys among others, and small key -> the addresses its count is kept
 # at
 _SLOTS, _FLAGS, _COUNTS = tables_in(InitialSram.set_starting_equipment, "set_table", "or_table", "keys")
+# An item that has both a slot and a bit -> (address, value, address of its bit, bit)
+(_SLOTS_WITH_BITS,) = tables_in(InitialSram.set_starting_equipment, "set_or_table")
+_FLUTE_SLOT, _FLUTE_SLOT_VALUE, FLUTE_AT, FLUTE_ACTIVATED_BIT = _SLOTS_WITH_BITS[FLUTE_ACTIVATED]
 # The tracker's names for the dungeons
 DUNGEONS = [tab for tab in dungeon_worlds if dungeon_name(tab) in dungeon_bigs]
 

@@ -59,6 +59,7 @@ from ALttPDoorRandomizer.Bosses import boss_table  # noqa: E402
 from ALttPDoorRandomizer.DoorShuffle import exclude_boss_traps, trap_door_exceptions  # noqa: E402
 from ALttPDoorRandomizer.DungeonGenerator import special_big_key_doors  # noqa: E402
 from ALttPDoorRandomizer.Regions import location_events  # noqa: E402  location -> the event it gives
+from ALttPDoorRandomizer.source.logic import AccessRule  # noqa: E402
 
 # The randomizer's functions whose rules are read, in the order set_rules gets to them: a later rule can add to an
 # earlier one, or take its place. With each, what holds in the seeds its rules are set in: True for every seed
@@ -82,13 +83,17 @@ SETTINGS: dict[str, Rule] = {
     # A seed with a goal of its own for the pedestal. The tracker cannot tell one, and reads the usual rule
     "world.custom_goals[player]['pedgoal'] and 'requirements' in world.custom_goals[player]['pedgoal']": False,
     "world.is_pyramid_open(player)": PYRAMID_OPEN,
+    # A seed whose flute has to be activated, and whose overworld has Kakariko where the bird is freed. The tracker
+    # has no setting for the flute's mode, and takes the randomizer's default
+    "world.flute_mode[player] not in ['active', 'pseudo'] and (not world.is_tile_swapped(24, player)) and "
+    "('Ocarina (Activated)' not in list(map(str, [i for i in world.precollected_items if i.player == player])))": True,
 }
 # How many of something a rule asks for, as the randomizer writes the number -> what is held once the player has that
 # many. Any other number is not known, and the rule is met
 ENOUGH = {"world.crystals_needed_for_gt[player]": GANONS_TOWER_CRYSTALS}
 # What the randomizer asks about the overworld's layout, by the name of the method it calls: whether it holds. The
 # tracker only has the layout of a seed that is not inverted and has no part of its overworld swapped
-LAYOUT_TESTS = {"is_tile_swapped": False, "is_atgt_swapped": False}
+LAYOUT_TESTS = {"is_tile_swapped": False, "is_atgt_swapped": False, "is_bombshop_start": False, "is_dark_chapel_start": False}
 # Tests whose definition asks about the seed's settings: the item that stands for them
 TESTS_BY_HAND = {
     "can_use_bombs": "Bombs",  # needs the bomb bag where there is one: read as room for bombs
@@ -143,6 +148,21 @@ class Reader:
             return self.rule(body[0].value)
         return True
 
+    def item(self, name: str | None) -> Rule:
+        """An item a rule asks for. One the tracker can neither read nor work out counts as held."""
+        return name if name is not None and (name in READABLE or name in self.events) else True
+
+    def rule_set(self, rule: AccessRule.AccessRule) -> Rule:
+        """A rule the randomizer has set, as the object it sets: what an exit has that one of the randomizer's
+        functions was called to make. Whatever is not understood is met."""
+        if isinstance(rule, AccessRule.FalseRule):
+            return False
+        if isinstance(rule, AccessRule.Has):
+            return self.item(rule.item) if rule.count == 1 else True
+        if isinstance(rule, AccessRule.AndRule | AccessRule.OrRule):
+            return combine("all" if isinstance(rule, AccessRule.AndRule) else "any", [self.rule_set(inner) for inner in rule.rules])
+        return True
+
     def rule(self, node: ast.AST) -> Rule:
         """A rule as Rules.py writes it, or an expression inside a test. Whatever is not understood is met."""
         if isinstance(node, ast.Name) and node.id in ("TRUE", "FALSE"):
@@ -157,9 +177,8 @@ class Reader:
         if not isinstance(node, ast.Call) or name is None:
             return True
         if name in ("Has", "has"):
-            item = text(node.args[0])
-            # An item the tracker can neither read nor work out, or more than one of it, counts as held
-            return item if item is not None and (item in READABLE or item in self.events) and len(node.args) == 2 else True
+            # More than one of an item counts as held
+            return self.item(text(node.args[0])) if len(node.args) == 2 else True
         if name in ("and_rule", "or_rule"):
             return combine("all" if name == "and_rule" else "any", [self.rule(a) for a in node.args])
         if name == "not_rule":
@@ -265,10 +284,14 @@ def told(test: ast.expr) -> Rule | None:
     return SETTINGS.get(ast.unparse(test))
 
 
-def read_rules(reader: Reader) ->tuple[dict[tuple[str, str], Rule], dict[tuple[str, str], dict[Condition, Rule]]]:
+def read_rules(
+    reader: Reader, set_before: Mapping[tuple[str, str], Rule] | None = None
+) -> tuple[dict[tuple[str, str], Rule], dict[tuple[str, str], dict[Condition, Rule]]]:
     """The rules the randomizer sets, by (kind, name): the rule set outright or in a loop over a list of names, and
-    the rules set under an "if" the map can tell, by its condition."""
-    found: dict[tuple[str, str], Rule] = {}
+    the rules set under an "if" the map can tell, by its condition.
+
+    set_before: the rules that are set before Rules.py's functions run, which those add to or replace."""
+    found: dict[tuple[str, str], Rule] = dict(set_before or {})
     sometimes: dict[tuple[str, str], dict[Condition, Rule]] = {}
     in_place: set[tuple[str, str]] = set()  # the ones a set_rule under an "if" is for
     lists: dict[str, list[str]] = {}
@@ -322,6 +345,42 @@ def read_rules(reader: Reader) ->tuple[dict[tuple[str, str], Rule], dict[tuple[s
     # A rule under an "if" is kept as adding to the one set outright. None is set in place of one
     assert not in_place & set(found), in_place & set(found)
     return found, sometimes
+
+
+def connections_made(function: types.FunctionType) -> dict[str, str]:
+    """Exit -> the region one of the randomizer's functions connects it to, for the connections it writes out by
+    name: connect_simple(world, exit, region, player). Where it picks one by the overworld's layout, this has the
+    one for the layout the tracker has (LAYOUT_TESTS). What is under any other "if" is left out."""
+    found: dict[str, str] = {}
+
+    def statement(node: ast.stmt) -> None:
+        if isinstance(node, ast.If):
+            holds = told(node.test)
+            if isinstance(holds, bool):
+                for inner in node.body if holds else node.orelse:
+                    statement(inner)
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and called(node.value) == "connect_simple":
+            way_out, region = (text(argument) for argument in node.value.args[1:3])
+            if way_out and region:
+                found[way_out] = region
+
+    for node in syntax(function).body:
+        statement(node)
+    return found
+
+
+def connections_added() -> list[tuple[str, str, str, Rule]]:
+    """The exits that the functions which set the rules add to a region: (exit, the region it is added to, the
+    region it leads to, what holds in the seeds it is added in), for each add_connection(region, leads to, exit,
+    world, player)."""
+    found = []
+    for function, given in FUNCTIONS:
+        for node in syntax(function).body:
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and called(node.value) == "add_connection":
+                region, leads_to, way_out = (text(argument) for argument in node.value.args[:3])
+                if region and leads_to and way_out:
+                    found.append((way_out, region, leads_to, given))
+    return found
 
 
 def spots_passed_to(function: types.FunctionType, helper: str) -> set[tuple[str, str]]:

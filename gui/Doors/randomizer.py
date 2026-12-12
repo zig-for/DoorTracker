@@ -34,6 +34,18 @@ def syntax(thing: types.FunctionType | type) -> ast.FunctionDef | ast.ClassDef:
     return definition
 
 
+class _BitsJoined(ast.NodeTransformer):
+    """Replaces each "a | b" of two whole numbers by the number it comes to. ast.literal_eval reads no operators."""
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
+        self.generic_visit(node)
+        left, right = node.left, node.right
+        if isinstance(node.op, ast.BitOr) and isinstance(left, ast.Constant) and isinstance(right, ast.Constant):
+            if isinstance(left.value, int) and isinstance(right.value, int):
+                return ast.copy_location(ast.Constant(left.value | right.value), node)
+        return node
+
+
 def tables_in(function: types.FunctionType, *wanted: str) -> list:
     """The lists and dicts one of its functions assigns to these names. They are the function's own, made and
     dropped each time it runs, so they are read from how it is written."""
@@ -46,7 +58,7 @@ def tables_in(function: types.FunctionType, *wanted: str) -> list:
         ]
         if len(places) != 1:
             raise LookupError(f"{function.__qualname__} assigns {target} in {len(places)} places")
-        found.append(ast.literal_eval(places[0].value))
+        found.append(ast.literal_eval(_BitsJoined().visit(places[0].value)))
     return found
 
 
@@ -65,6 +77,7 @@ class _World:
         self._portal_cache: dict = {}
         self._doors: dict[str, object] = {}
         self.owedges: list = []
+        self.customitemarray: dict = {}  # no item pool of the seed's own, so the flute is in it
 
     def initialize_regions(self) -> None:
         pass
@@ -94,12 +107,19 @@ class _World:
 @cache
 def _regions() -> tuple:
     """Every region of the randomizer, built by its own code. Each has a name and a type, and its exits and locations
-    have names."""
-    from ALttPDoorRandomizer import Regions
+    have names.
+
+    The exits for using the mirror and for playing the flute are not made with the regions: the randomizer adds them
+    as it lays out the overworld. They are added here by the same functions. Each of those exits is connected to the
+    region it leads to, and a mirror's has its rule. No other exit is connected."""
+    from ALttPDoorRandomizer import OverworldShuffle, Regions
+    from ALttPDoorRandomizer.source.overworld import FluteShuffle
 
     world = _World()
     Regions.create_regions(world, 1)
     Regions.create_dungeon_regions(world, 1)
+    OverworldShuffle.create_dynamic_mirror_exits(world, 1)
+    FluteShuffle.create_dynamic_flute_exits(world, 1)
     return tuple(world.regions)
 
 

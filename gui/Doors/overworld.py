@@ -22,7 +22,7 @@ from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState
 from gui.Doors.logic import Progress
 from gui.Doors.randomizer import cave_regions, doors_and_portals
-from gui.Doors.rooms import MIRROR_ROUTE_ENTRANCE
+from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE
 from gui.Doors.seed_map import DROP_LANDINGS
 
 from ALttPDoorRandomizer.MultiClient import location_table_misc, location_table_npc, location_table_ow, location_table_uw  # noqa: E402
@@ -151,6 +151,16 @@ DUNGEON_WAYS_IN = _dungeon_ways_in()
 DUNGEON_WAY_IN_REGIONS = {
     way_in: overworld_reach.entrance_connections(interior, UNSHUFFLED_TARGETS[interior])[0][1] for way_in, interior in DUNGEON_WAYS_IN.items()
 }
+# The room the player is in when they start in the sanctuary: the one the mirror route's entrance is in
+SANCTUARY_ROOM = overworld_reach.region_with_exit(MIRROR_ROUTE)
+# In a seed that does not shuffle the lobbies, the sanctuary's entrance is on a door of that room: (the door, the
+# region the player is in once they have come in by the entrance), a connection as overworld_reach.reached takes one
+SANCTUARY_WAY_IN = "Sanctuary"
+SANCTUARY_DOOR = (
+    next(portal.door.name for portal in doors_and_portals()[1] if portal.name == SANCTUARY_WAY_IN),
+    DUNGEON_WAY_IN_REGIONS[SANCTUARY_WAY_IN],
+)
+assert overworld_reach.region_with_exit(SANCTUARY_DOOR[0]) == SANCTUARY_ROOM
 # The entrance of the house the player starts in, which is also the house's name as an interior
 STARTING_HOUSE = "Links House"
 assert STARTING_HOUSE in SINGLE_INTERIORS
@@ -355,7 +365,7 @@ class Overworld:
         connections = [connection for entrance, target in targets.items() for connection in overworld_reach.entrance_connections(entrance, target)]
         if not self.settings["lobby_shuffle"]:
             # In a seed that shuffles the lobbies, the way out of the sanctuary is whatever the castle's map shows
-            connections.append(overworld_reach.SANCTUARY_DOOR)
+            connections.append(SANCTUARY_DOOR)
         held = self.progress.items | seed_settings.facts(self.settings) | seed_settings.opened(self.settings, self.progress.items) | self.done_in_dungeons
         inside_dungeon_entrances = frozenset(DUNGEON_WAY_IN_REGIONS[way_in] for way_in in self.ways_out_of_dungeons if way_in in DUNGEON_WAY_IN_REGIONS)
         return overworld_reach.reached(held, frozenset(connections), inside_dungeon_entrances)
@@ -387,7 +397,7 @@ class Overworld:
             if entrances_are_known or region in reached.regions or DUNGEON_WAYS_IN[way_in] in interiors_found
         }
         # The mirror route is on the map of the dungeon the sanctuary is in, for starting the game in the sanctuary
-        ways_in[MIRROR_ROUTE_ENTRANCE] = overworld_reach.SANCTUARY_START in reached.exits
+        ways_in[MIRROR_ROUTE_ENTRANCE] = SANCTUARY_ROOM in reached.regions
         return ways_in
 
     def reset(self) -> None:
