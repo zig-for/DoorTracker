@@ -529,22 +529,23 @@ class Page:
     # overworld.View in order, in CSS pixels. A mouse position is in CSS pixels from the canvas's top left corner
 
     def overworld_scene(self, *view: float) -> str:
-        """As JSON: everything page.js needs to draw the overworld's map. Positions are in CSS pixels from the
-        canvas's top left corner."""
+        """As JSON: everything page.js needs to draw the overworld's map. fit is where the picture is drawn: its
+        scale, and its top left corner in CSS pixels from the canvas's. Every other position and size is in picture
+        pixels."""
         model, head = self.tracker.overworld.model, self.tracker.player_head
-        fitted = overworld.fit(overworld.View(*view))
         checks = [
             {"x": square.x, "y": square.y, "side": square.side, "outline": square.outline, "fill": square.colours.fill, "edge": square.colours.outline}
-            for square in overworld.check_squares(model, self._spot_under_mouse, fitted)
+            for square in overworld.check_squares(model, self._spot_under_mouse)
         ]
-        dots = [{"x": marker.x, "y": marker.y, **dataclasses.asdict(marker.look)} for marker in overworld.markers(model, self._spot_under_mouse, fitted)]
+        dots = [{"x": marker.x, "y": marker.y, **dataclasses.asdict(marker.look)} for marker in overworld.markers(model, self._spot_under_mouse)]
         return json.dumps(
             {
                 "background": style.BACKGROUND,
-                "picture": [fitted.left, fitted.top, overworld.PICTURE_WIDTH * fitted.scale, overworld.PICTURE_HEIGHT * fitted.scale],
+                "fit": dataclasses.asdict(overworld.fit(overworld.View(*view))),
+                "pictureSize": [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT],
                 "checks": checks,
                 "dots": dots,
-                "player": overworld.player_view_point(model, fitted),
+                "player": overworld.player_on_picture(model),
                 "playerHead": None if head is None else base64.b64encode(head).decode(),
                 "status": overworld.status_text(model, self._spot_under_mouse),
             }

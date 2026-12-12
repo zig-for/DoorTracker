@@ -64,9 +64,16 @@ class _World:
         self.shuffle = {1: "vanilla"}
         self._portal_cache: dict = {}
         self._doors: dict[str, object] = {}
+        self.owedges: list = []
 
     def initialize_regions(self) -> None:
         pass
+
+    def initialize_owedges(self, edges: list) -> None:
+        pass
+
+    def get_owedge(self, name: str, player: int):
+        return next(edge for edge in self.owedges if edge.name == name)
 
     def get_region(self, name: str, player: int):
         return next(region for region in self.regions if region.name == name)
@@ -94,6 +101,23 @@ def _regions() -> tuple:
     Regions.create_regions(world, 1)
     Regions.create_dungeon_regions(world, 1)
     return tuple(world.regions)
+
+
+@cache
+def regions_by_name() -> dict:
+    """Every region of the randomizer, by its name. Not to be changed."""
+    return {region.name: region for region in _regions()}
+
+
+@cache
+def overworld_edges() -> tuple:
+    """The randomizer's edges of the overworld's screens, built by its own code. Each is an exit of a region, by
+    the same name, and has a terrain: land or water."""
+    from ALttPDoorRandomizer import OWEdges
+
+    world = _World()
+    OWEdges.create_owedges(world, 1)
+    return tuple(world.owedges)
 
 
 @cache

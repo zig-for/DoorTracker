@@ -36,6 +36,12 @@ ATTIC_AT, ATTIC_BIT = 0x0CB, 0x01
 # come in with the water still there; the tracker does not, as it goes by the mark as it is read
 OPEN_FLOODGATE = "Open Floodgate"
 FLOODGATE_AT, FLOODGATE_BIT = 0x051, 0x01
+# Not an item: the randomizer's name for Agahnim having been beaten in his tower. The game's progress is 3 from then on
+BEAT_AGAHNIM = "Beat Agahnim 1"
+# The randomizer's name for the flute once the bird has been freed in Kakariko. The game marks it in the flute's bits:
+# 0x02 for a flute that is not working yet, 0x01 for one that is
+FLUTE_ACTIVATED = "Ocarina (Activated)"
+FLUTE_AT, FLUTE_ACTIVATED_BIT = 0x38C, 0x01
 # The rest are not items either: each holds in a seed with one of the seed's settings, and is held along with the
 # items in such a seed (gui/Doors/seed_settings.py)
 SWORDLESS = "swordless"
@@ -100,6 +106,9 @@ BOTTLES_AT = range(0x35C, 0x360)  # what is in each of the four bottles; 0 for n
 # Bottles are held as these, one for each the player has, so a rule that asks for two asks for the second
 BOTTLES = ["Bottle", "2 Bottles", "3 Bottles", "4 Bottles"]
 READABLE = frozenset(AT_LEAST) | frozenset(BITS) | frozenset(BOTTLES)
+# The pendants and crystals: prize -> (address, bit). They are read from the game, and the items panel has no slot
+# for them, so they are not in READABLE
+PRIZES = {item: where for item, where in _FLAGS.items() if item.endswith(" Pendant") or item.startswith("Crystal ")}
 SWORD = 0x359
 NO_SWORDS = 0xFF  # what a swordless seed puts in the sword's byte
 HEALTH_AT = 0x36C  # the most health the player can have, in eighths of a heart
@@ -140,8 +149,13 @@ def items_held(save: bytes) -> frozenset[str]:
     held = {item for item, (address, least) in AT_LEAST.items() if at(address) >= least}
     held |= {item for item, (address, bit) in BITS.items() if at(address) & bit}
     held |= set(BOTTLES[: sum(1 for address in BOTTLES_AT if at(address))])
+    held |= {prize for prize, (address, bit) in PRIZES.items() if at(address) & bit}
+    if at(FLUTE_AT) & FLUTE_ACTIVATED_BIT:
+        held.add(FLUTE_ACTIVATED)
     if at(PROGRESS_AT) >= 2:
         held.add(ZELDA_DELIVERED)
+    if at(PROGRESS_AT) >= 3:
+        held.add(BEAT_AGAHNIM)
     return with_hearts(frozenset(held), at(HEALTH_AT) // 8)
 
 

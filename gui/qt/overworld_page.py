@@ -59,13 +59,15 @@ class OverworldPage(QWidget):
         painter.fillRect(self.rect(), QColor(BACKGROUND))
         fitted = overworld.fit(self.view())
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-        drawn_in = QRectF(fitted.left, fitted.top, overworld.PICTURE_WIDTH * fitted.scale, overworld.PICTURE_HEIGHT * fitted.scale)
-        painter.drawPixmap(drawn_in, self._picture, QRectF(self._picture.rect()))
-        for square in overworld.check_squares(model, self._spot_under_mouse, fitted):
+        # Everything is drawn in picture pixels, scaled to the fit
+        painter.translate(fitted.left, fitted.top)
+        painter.scale(fitted.scale, fitted.scale)
+        painter.drawPixmap(QRectF(0, 0, overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT), self._picture, QRectF(self._picture.rect()))
+        for square in overworld.check_squares(model, self._spot_under_mouse):
             draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)
-        for marker in overworld.markers(model, self._spot_under_mouse, fitted):
+        for marker in overworld.markers(model, self._spot_under_mouse):
             draw_dot(painter, marker.x, marker.y, marker.look)
-        player = overworld.player_view_point(model, fitted)
+        player = overworld.player_on_picture(model)
         if player is not None:
             draw_player(painter, *player, self.top.player_head())
 

@@ -22,15 +22,17 @@ taken as no-glitches.
 
 import ast
 import types
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from data.doors_data import regions_to_doors
 from gui.Doors.checks import checks
 from gui.Doors.logic import (
     BLUE,
+    BOTTLES,
     EITHER,
     EXPERT_ITEMS,
+    FLUTE_ACTIVATED,
     HARD_ITEMS,
     HEARTS,
     OPEN_FLOODGATE,
@@ -58,7 +60,9 @@ from ALttPDoorRandomizer.Regions import location_events  # noqa: E402  location 
 # earlier one, or take its place. With each, what holds in the seeds its rules are set in: True for every seed
 FUNCTIONS: tuple[tuple[types.FunctionType, Rule], ...] = (
     (Rules.global_rules, True),
+    (Rules.ow_inverted_rules, True),  # despite its name, it sets the rules of every seed's portals
     (Rules.swordless_rules, SWORDLESS),
+    (Rules.no_glitches_rules, True),
     (Rules.forbid_bomb_jump_requirements, True),  # set in no-glitches
     (Rules.standard_rules, ("not", ZELDA_DELIVERED)),
     (Rules.bomb_rules, True),
@@ -71,11 +75,19 @@ SETTINGS: dict[str, Rule] = {
     # Item Functionality, as a boss's rule asks about it and as one of CollectionState's tests does
     "state.world.difficulty_adjustments[player] not in ['hard', 'expert']": ("not", ("any", HARD_ITEMS, EXPERT_ITEMS)),
     "self.world.difficulty_adjustments[player] not in ['hard', 'expert']": ("not", ("any", HARD_ITEMS, EXPERT_ITEMS)),
+    # A seed with a goal of its own for the pedestal. The tracker cannot tell one, and reads the usual rule
+    "world.custom_goals[player]['pedgoal'] and 'requirements' in world.custom_goals[player]['pedgoal']": False,
 }
+# What the randomizer asks about the overworld's layout, by the name of the method it calls: whether it holds. The
+# tracker only has the layout of a seed that is not inverted and has no part of its overworld swapped
+LAYOUT_TESTS = {"is_tile_swapped": False, "is_atgt_swapped": False}
 # Tests whose definition asks about the seed's settings: the item that stands for them
 TESTS_BY_HAND = {
     "can_use_bombs": "Bombs",  # needs the bomb bag where there is one: read as room for bombs
     "can_shoot_arrows": "Bow",  # also needs arrows to buy, in retro
+    "has_bottle": BOTTLES[0],  # counts the bottles: logic.items_held gives the first one for any number of them
+    # Not while it rains in a standard seed. The rules that hold then keep the player from where the flute is used
+    "can_flute": FLUTE_ACTIVATED,
 }
 # Tests of a region, not of what is held: the crystal barriers that are down when it is reached
 COLOURS = {"can_reach_blue": BLUE, "can_reach_orange": ORANGE}
@@ -101,10 +113,11 @@ def text(node: ast.AST) -> str | None:
 class Reader:
     """Turns what the randomizer writes for a rule into a Rule."""
 
-    def __init__(self, events: set[str]) -> None:
-        """events: what the randomizer counts as items that the tracker works out for itself; see read()."""
+    def __init__(self, events: set[str], regions: Iterable[str] | None = None) -> None:
+        """events: what the randomizer counts as items that the tracker works out for itself; see read().
+        regions: the regions a rule can ask about. Every dungeon region if not given."""
         self.events = events
-        self.regions = {region.name for region in dungeon_regions()}  # the ones a rule can ask about
+        self.regions = {region.name for region in dungeon_regions()} if regions is None else set(regions)
         # The tests of CollectionState, by name
         self.tests = {f.name: f for f in syntax(CollectionState).body if isinstance(f, ast.FunctionDef)}
         self.named: dict[str, Rule] = {}  # the rules the function being read keeps under a name, to set later
@@ -112,8 +125,9 @@ class Reader:
     def test(self, name: str) -> Rule:
         """A test as a rule: its body, when that is one expression."""
         if name in TESTS_BY_HAND:
-            return TESTS_BY_HAND[name]
-        body = [s for s in self.tests[name].body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+            stands_for = TESTS_BY_HAND[name]
+            return stands_for if stands_for in READABLE or stands_for in self.events else True
+        body =[s for s in self.tests[name].body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
         if len(body) == 1 and isinstance(body[0], ast.Return) and body[0].value is not None:
             return self.rule(body[0].value)
         return True
@@ -227,11 +241,13 @@ def spot(node: ast.AST, loop: dict[str, list[str]]) -> list[tuple[str, str]]:
 
 
 def told(test: ast.expr) -> Rule | None:
-    """What holds where an "if" about one of SETTINGS does, or where one that asks for the lack of it does. None
-    for any other "if"."""
+    """What holds where an "if" about one of SETTINGS or of LAYOUT_TESTS does, or where one that asks for the lack
+    of it does. None for any other "if"."""
     if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
-        setting = SETTINGS.get(ast.unparse(test.operand))
+        setting = told(test.operand)
         return None if setting is None else negated(setting)
+    if called(test) in LAYOUT_TESTS:
+        return LAYOUT_TESTS[str(called(test))]
     return SETTINGS.get(ast.unparse(test))
 
 
@@ -253,12 +269,14 @@ def read_rules(reader: Reader) ->tuple[dict[tuple[str, str], Rule], dict[tuple[s
             names = lists.get(over.id, []) if isinstance(over, ast.Name) else [n for n in map(text, over.elts) if n] if isinstance(over, ast.List) else []
             for inner in node.body:
                 statement(inner, {node.target.id: names}, under, given)
-        elif isinstance(node, ast.If) and not node.orelse:
+        elif isinstance(node, ast.If):
             setting = told(node.test)
-            condition = reader.condition(node.test) if under is None else None
+            condition = reader.condition(node.test) if under is None and not node.orelse else None
             if setting is not None:
                 for inner in node.body:
                     statement(inner, loop, under, combine("all", [given, setting]))
+                for inner in node.orelse:
+                    statement(inner, loop, under, combine("all", [given, negated(setting)]))
             elif condition is not None:
                 for inner in node.body:
                     statement(inner, loop, condition, given)
@@ -290,6 +308,13 @@ def read_rules(reader: Reader) ->tuple[dict[tuple[str, str], Rule], dict[tuple[s
     # A rule under an "if" is kept as adding to the one set outright. None is set in place of one
     assert not in_place & set(found), in_place & set(found)
     return found, sometimes
+
+
+def spots_passed_to(function: types.FunctionType, helper: str) -> set[tuple[str, str]]:
+    """The (kind, name) of every exit and location that one of the randomizer's functions passes to a helper, as
+    the helper's first argument."""
+    calls = [node for node in ast.walk(syntax(function)) if isinstance(node, ast.Call) and called(node) == helper]
+    return {key for call in calls for key in spot(call.args[0], {})}
 
 
 def read() -> tuple[dict[str, Rule], dict[str, dict[Condition, Rule]], dict[str, Rule], dict[str, str], dict[str, tuple[str, Rule]]]:

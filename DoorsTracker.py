@@ -367,6 +367,7 @@ class MainWindow(QMainWindow):
     def held_changed(self) -> None:
         for page in self.pages.values():
             page.held_changed()
+        self.overworld_page.map_changed()  # what the player can get to on the overworld goes by the items held
 
     def repaint_maps(self) -> None:
         for page in self.pages.values():

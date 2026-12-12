@@ -66,6 +66,11 @@ def test_items_are_read_from_the_save_data():
     save[0x3C5 - ITEMS_AT] = 2
     assert "Zelda Delivered" in items_held(bytes(save))
     assert seed_settings.read(bytes(save)) == {"swordless": True}
+    # The green pendant, the first crystal, a flute that works, and the progress once Agahnim is beaten
+    for address, value in {0x374: 0x04, 0x37A: 0x02, 0x38C: 0x01, 0x3C5: 3}.items():
+        save[address - ITEMS_AT] = value
+    assert {"Green Pendant", "Crystal 1", "Ocarina", "Ocarina (Activated)", "Beat Agahnim 1"} <= items_held(bytes(save))
+    assert "Red Pendant" not in items_held(bytes(save))
 
 
 def test_a_check_is_blocked_until_the_item_its_rule_names_is_held():

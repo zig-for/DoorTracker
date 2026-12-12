@@ -156,14 +156,15 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     page.tracker.set_option("entrance_shuffle", True)
     page.tracker.show(overworld.TAB)
     view = json.loads(page.overworld_scene(*canvas))
-    left, top, wide, tall = view["picture"]
     # The whole picture, in the middle
-    assert (left, wide) == (0, 800) and tall == 400 and top == 100
-    assert len(view["dots"]) == len(overworld.ENTRANCES) and all(top <= dot["y"] <= top + tall for dot in view["dots"])
+    assert view["fit"] == {"scale": 800 / overworld.PICTURE_WIDTH, "left": 0, "top": 100}
+    assert view["pictureSize"] == [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT]
+    assert len(view["dots"]) == len(overworld.ENTRANCES) and all(0 <= dot["y"] <= overworld.PICTURE_HEIGHT for dot in view["dots"])
     assert len(view["checks"]) == len(overworld.CHECKS)
 
     def view_point_of(name):
-        return overworld.spot_view_point(overworld.ENTRANCES.get(name) or overworld.CHECKS[name], overworld.fit(overworld.View(*canvas)))
+        spot = overworld.ENTRANCES.get(name) or overworld.CHECKS[name]
+        return overworld.fit(overworld.View(*canvas)).view_point(*overworld.spot_picture_point(spot))
 
     # A click on a check's square collects it, and the page is told to draw again
     asyncio.run(page.overworld_click(0, *view_point_of("Maze Race"), *canvas))

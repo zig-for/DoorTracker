@@ -581,11 +581,12 @@ function overworldView() {
 function drawOverworld() {
   const view = JSON.parse(ui.overworld_scene(...overworldView()));
   clearCanvas(view.background);
-  // Positions are in CSS pixels
-  context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  // Everything is drawn in picture pixels, scaled to the fit
+  const { scale, left, top } = view.fit, ratio = devicePixelRatio;
+  context.setTransform(scale * ratio, 0, 0, scale * ratio, left * ratio, top * ratio);
   context.imageSmoothingEnabled = true;
   const image = picture(contents.overworld.picture);
-  if (image) context.drawImage(image, ...view.picture);
+  if (image) context.drawImage(image, 0, 0, ...view.pictureSize);
   for (const check of view.checks) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
   for (const dot of view.dots) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
   drawPlayer(view.player, view.playerHead);

@@ -8,9 +8,10 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QToolButton
 
-from gui.Doors import overworld
+from gui.Doors import overworld, seed_settings, style
 from gui.Doors.choices import interior_choices
-from gui.Doors.logic import Progress
+from gui.Doors.graph_model import CheckState
+from gui.Doors.logic import BEAT_AGAHNIM, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
 from gui.Doors.tracker import FORGET_ENTRANCE
 from gui.qt.pickers import InteriorPicker
@@ -21,8 +22,9 @@ SHOP, WELL_CAVE, WELL_DROP = "Kakariko Shop", "Kakariko Well Cave", "Kakariko We
 VIEW = View(overworld.PICTURE_WIDTH * 2, overworld.PICTURE_HEIGHT * 2)  # a view the picture is drawn in at twice its size
 
 
-def new_overworld(entrance_shuffle=True, show_checks=True):
-    return Overworld({"entrance_shuffle": entrance_shuffle, "show_checks": show_checks}, Progress())
+def new_overworld(entrance_shuffle=True, show_checks=True, mode="open", items=()):
+    settings = {**seed_settings.DEFAULTS, "entrance_shuffle": entrance_shuffle, "show_checks": show_checks, "mode": mode}
+    return Overworld(settings, Progress(items=frozenset(items)))
 
 
 def shuffled_overworld():
@@ -37,7 +39,7 @@ def standing_at(entrance):
 
 def view_point_of(spot, view=VIEW):
     """Where an entrance's marker or a check's square is drawn in a view."""
-    return overworld.spot_view_point(spot, overworld.fit(view))
+    return overworld.fit(view).view_point(*overworld.spot_picture_point(spot))
 
 
 def test_every_entrance_leads_to_its_own_interior_in_a_seed_that_shuffles_nothing():
@@ -48,7 +50,7 @@ def test_every_entrance_leads_to_its_own_interior_in_a_seed_that_shuffles_nothin
     assert not unshuffled.record(SHOP, WELL_CAVE)
     assert unshuffled.found == {}
     # No entrance has a marker, so the mouse is over none
-    assert overworld.markers(unshuffled, None, overworld.fit(VIEW)) == []
+    assert overworld.markers(unshuffled, None) == []
     assert overworld.spot_at(unshuffled, *view_point_of(ENTRANCES[SHOP]), VIEW) is None
 
 
@@ -128,8 +130,11 @@ def test_the_spot_at_a_point_of_the_view_is_the_entrance_or_check_drawn_there():
     spots = [ENTRANCES[name] for name in (SHOP, "Pyramid Hole", "Paradox Cave (Bottom)", "Hookshot Fairy")] + [CHECKS["Maze Race"], CHECKS["Catfish"]]
     for spot in spots:
         assert overworld.spot_at(shuffled, *view_point_of(spot), VIEW) == spot
+    # The reach of a click grows with the picture, which VIEW draws at twice its size
+    x, y = view_point_of(ENTRANCES["Hookshot Fairy"])
+    assert overworld.spot_at(shuffled, x, y + overworld.CLICK_REACH * 2 - 1, VIEW) == ENTRANCES["Hookshot Fairy"]
+    assert overworld.spot_at(shuffled, x, y + overworld.CLICK_REACH * 2 + 1, VIEW) is None
     x, y = view_point_of(ENTRANCES[SHOP])
-    assert overworld.spot_at(shuffled, x, y + overworld.CLICK_REACH + 1, VIEW) is None
     # The light world is the left half of the picture and the dark world the right half
     assert x < VIEW.width / 2 < view_point_of(ENTRANCES["Pyramid Hole"])[0]
 
@@ -153,8 +158,10 @@ def test_the_picture_is_fitted_clear_of_the_panels_over_the_views_corners():
 def test_the_markers_and_the_status_line_show_what_is_known():
     shuffled = shuffled_overworld()
     shuffled.record(SHOP, WELL_CAVE)
-    looks = {marker.entrance: marker.look for marker in overworld.markers(shuffled, None, overworld.fit(VIEW))}
+    looks = {marker.entrance: marker.look for marker in overworld.markers(shuffled, None)}
     assert looks[SHOP].fill != looks["Blinds Hideout"].fill  # found, not found
+    # Not found: one the player can go in by, and one behind a rock they cannot lift
+    assert looks["Blinds Hideout"].fill != looks["Kings Grave"].fill
     # A hole's marker is a triangle and a door's is a circle
     assert looks["Pyramid Hole"].corners and not looks[SHOP].corners
     assert overworld.status_text(shuffled, ENTRANCES[SHOP]) == f"{SHOP}: leads to {WELL_CAVE}"
@@ -167,7 +174,7 @@ def test_a_check_on_the_overworld_is_collected_by_a_click_and_uncollected_by_a_r
     model = tracker.overworld.model
 
     def colours_of(check):
-        return {square.check: square.colours for square in overworld.check_squares(model, None, overworld.fit(VIEW))}[check.name]
+        return {square.check: square.colours for square in overworld.check_squares(model, None)}[check.name]
 
     before = colours_of(maze_race)
     asyncio.run(tracker.overworld.click(maze_race))
@@ -178,7 +185,7 @@ def test_a_check_on_the_overworld_is_collected_by_a_click_and_uncollected_by_a_r
     assert tracker.progress.collected == set()
     # The Checks setting hides the squares, and then the mouse is over none
     tracker.set_option("show_checks", False)
-    assert overworld.check_squares(model, None, overworld.fit(VIEW)) == []
+    assert overworld.check_squares(model, None) == []
     assert overworld.spot_at(model, *view_point_of(maze_race), VIEW) is None
 
 
@@ -186,14 +193,14 @@ def test_the_checks_of_a_cave_are_drawn_in_a_row_above_its_entrance_in_the_origi
     hideout = ENTRANCES["Blinds Hideout"]
     in_hideout = [check for check in CHECKS.values() if check.name.startswith("Blind's Hideout")]
     assert len(in_hideout) == 5
-    entrance_x, entrance_y = view_point_of(hideout)
-    points = sorted(view_point_of(check) for check in in_hideout)
+    entrance_x, entrance_y = overworld.spot_picture_point(hideout)
+    points = sorted(overworld.spot_picture_point(check) for check in in_hideout)
     # One row, above the entrance and centred on it, with no two squares touching
     assert {y for _x, y in points} == {entrance_y - overworld.CHECK_ROW_ABOVE_ENTRANCE}
     assert points[2][0] == pytest.approx(entrance_x)
     assert all(right - left > overworld.CHECK_SIDE for (left, _), (right, _) in zip(points, points[1:]))
     # Kakariko Well's drop is beside the picture's left edge. Its row is moved to keep every square on the picture
-    well_x = sorted(view_point_of(check)[0] for check in CHECKS.values() if check.name.startswith("Kakariko Well"))
+    well_x = sorted(overworld.spot_picture_point(check)[0] for check in CHECKS.values() if check.name.startswith("Kakariko Well"))
     assert len(well_x) == 5 and well_x[0] >= overworld.CHECK_SIDE / 2
     # A cave with more than one entrance has its checks above one of them
     paradox = {(check.x, check.y) for check in CHECKS.values() if check.name.startswith("Paradox Cave")}
@@ -325,6 +332,67 @@ def test_the_desktop_picker_has_a_button_for_each_choice(window):
         assert set(buttons) == {choice.leads_to for choice in (*offered.dungeons, *offered.named)}
         buttons[offered.named[0].leads_to].click()
         assert picker.choice == offered.named[0].leads_to
+
+
+def got_to(model):
+    """(the entrances the player can go in by, the checks they can collect)."""
+    reached = model.reached()
+    return {name for name in ENTRANCES if name in reached.exits}, {name for name in CHECKS if name in reached.locations}
+
+
+def test_what_the_player_can_get_to_goes_by_the_items_they_hold():
+    entrances, checks = got_to(new_overworld(entrance_shuffle=False))
+    assert "Link's House" in checks and "Kakariko Well Cave" in entrances
+    # The king's grave is behind a dark rock, and opens to a dash
+    assert "Kings Grave" not in entrances and "King's Tomb" not in checks
+    entrances, checks = got_to(new_overworld(entrance_shuffle=False, items={"Pegasus Boots", "Power Glove", "Titans Mitts"}))
+    assert "Kings Grave" in entrances and "King's Tomb" in checks
+    # Agahnim's defeat, read from the game, opens the gate in front of the castle
+    assert "Pyramid" in got_to(new_overworld(entrance_shuffle=False, items={BEAT_AGAHNIM}))[1]
+
+
+def test_a_bunny_walks_about_the_dark_world_and_lifts_no_rock():
+    # Through the castle's gate to the pyramid, without the pearl
+    without_pearl = {BEAT_AGAHNIM, "Power Glove"}
+    entrances, checks = got_to(new_overworld(entrance_shuffle=False, items=without_pearl))
+    assert "Palace of Darkness Hint" in entrances and "Pyramid" in checks
+    # The catfish is behind a rock
+    assert "Catfish" not in checks
+    assert "Catfish" in got_to(new_overworld(entrance_shuffle=False, items=without_pearl | {"Moon Pearl"}))[1]
+
+
+def test_what_is_done_at_a_place_counts_as_done_once_the_player_can_get_there():
+    # The old man is found in a dark cave and led to his house, and gives his item once he is there
+    assert "Old Man" not in got_to(new_overworld(entrance_shuffle=False, items={"Power Glove"}))[1]
+    assert "Old Man" in got_to(new_overworld(entrance_shuffle=False, items={"Power Glove", "Lamp"}))[1]
+
+
+def test_a_standard_seed_starts_in_the_castle_until_zelda_is_delivered():
+    entrances, checks = got_to(new_overworld(entrance_shuffle=False, mode="standard"))
+    assert checks == {"Link's Uncle", "Secret Passage"} and "Links House" not in entrances
+    assert "Link's House" in got_to(new_overworld(entrance_shuffle=False, mode="standard", items={"Zelda Delivered"}))[1]
+    # An inverted seed's overworld is not worked out
+    assert new_overworld(mode="inverted").reached() is None
+
+
+def test_in_a_seed_with_entrance_shuffle_only_an_entrance_that_was_found_leads_anywhere():
+    shuffled = shuffled_overworld()
+
+    def colours_of(check):
+        return {square.check: square.colours for square in overworld.check_squares(shuffled, None)}[check]
+
+    assert "Blinds Hideout" in got_to(shuffled)[0]
+    assert colours_of("Link's House") == style.CHECK_STYLES[CheckState.OPEN]
+    assert colours_of("Zora's Ledge") == style.CHECK_STYLES[CheckState.BLOCKED]  # takes the flippers
+    assert colours_of("Blind's Hideout - Left") == style.CHECK_STYLES[CheckState.UNROUTED]  # behind no entrance yet
+    shuffled.record(SHOP, "Blinds Hideout")
+    assert colours_of("Blind's Hideout - Left") == style.CHECK_STYLES[CheckState.OPEN]
+    # The player's house is taken to be behind its own entrance, until that entrance is found to lead elsewhere
+    shuffled.record("Links House", "Fairy")
+    assert got_to(shuffled) == (set(), {"Link's House"})
+    # The way out of an interior leads to the entrance it was found behind
+    shuffled.record(SHOP, "Links House")
+    assert "Blinds Hideout" in got_to(shuffled)[0]
 
 
 def test_every_interior_has_a_name_of_its_own():

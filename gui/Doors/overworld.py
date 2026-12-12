@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
-from gui.Doors import drawing, hover, style
+from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState
 from gui.Doors.logic import Progress
@@ -37,13 +37,15 @@ FIRST_DARK_WORLD_AREA = 0x40  # overworld area numbers from this one up are in t
 # The player entered an entrance if they were within this many game pixels of its position when they went inside.
 # A door's position is at most 40 pixels from its door tile, and the two closest doors are 48 pixels apart
 ENTRANCE_REACH = 64
-# A click within this many view pixels of the centre of an entrance's marker or of a check's square is a click on it
+# The sizes below are in picture pixels. The markers and squares are drawn scaled with the picture, as a dungeon's map
+# is drawn scaled by its zoom, and they have the sizes of a dungeon map's dots and squares in its world units
+
+# A click within this distance of the centre of an entrance's marker or of a check's square is a click on it
 CLICK_REACH = 8
-# A check's square on the overworld map, in view pixels: its side, how much longer the side is while the mouse is over
-# it, and the width of its outline
+# A check's square: its side, how much longer the side is while the mouse is over it, and the width of its outline
 CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
-# The checks of a cave or house are drawn in a row above its entrance, in view pixels: the distance between the
-# centres of two squares next to each other, and how far the row's centre line is above the entrance's position
+# The checks of a cave or house are drawn in a row above its entrance: the distance between the centres of two
+# squares next to each other, and how far the row's centre line is above the entrance's position
 CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
 
 # The parts of the game's save data that hold the flags of the checks on the overworld itself. Table -> (offset in
@@ -130,6 +132,9 @@ KINDS = ("Fairy", "Shop", "Nothing", "Dark cave")
 # Every value an entrance can be recorded as leading to
 LEADS_TO_NAMES = frozenset(INTERIOR_NAMES.values()) | frozenset(KINDS)
 assert len(LEADS_TO_NAMES) == len(INTERIOR_NAMES) + len(KINDS), "an interior and a kind have the same name"
+# The entrance of the house the player starts in, which is also the house's name as an interior
+STARTING_HOUSE = "Links House"
+assert STARTING_HOUSE in SINGLE_INTERIORS
 # Interiors the player falls into. The randomizer connects every hole to one of these and no door to any of them, so
 # the interior the player entered tells whether they used a hole or a door
 HOLE_INTERIORS = {entrance.own_interior for entrance in ENTRANCES.values() if entrance.is_hole}
@@ -262,7 +267,7 @@ class Overworld:
     """Which interior each entrance leads to in the seed being played, where that is known."""
 
     def __init__(self, settings: Mapping[str, Any], progress: Progress):
-        self.settings = settings  # the tracker's settings. "entrance_shuffle" and "show_checks" are read
+        self.settings = settings  # the tracker's settings. "entrance_shuffle", "show_checks" and the seed's are read
         self.progress = progress  # the tracker's. Its collected checks include the overworld's, by Check.name
         # Entrance -> what it leads to: the name of an interior, or one of KINDS. Only used in a seed with entrance
         # shuffle
@@ -307,6 +312,24 @@ class Overworld:
             return False
         entrance = nearest_entrance(came_from.in_dark_world, came_from.x, came_from.y, ENTRANCE_REACH, interior in HOLE_INTERIORS)
         return entrance is not None and self.record(entrance, INTERIOR_NAMES[interior])
+
+    def reached(self) -> overworld_reach.Reached | None:
+        """What the player can get to with the items they hold, starting from where the game lets them start. None
+        in an inverted seed, which overworld_reach does not cover.
+
+        In a seed with entrance shuffle only the entrances that have been found lead anywhere. The player's house
+        is taken to be behind its own entrance until either of the two is found."""
+        if self.settings["mode"] == "inverted":
+            return None
+        if self.settings["entrance_shuffle"]:
+            # A kind, or an interior that several entrances lead to, has no way on and no check
+            targets = {entrance: UNSHUFFLED_TARGETS[leads_to] for entrance, leads_to in self.found.items() if leads_to in UNSHUFFLED_TARGETS}
+            if STARTING_HOUSE not in self.found and STARTING_HOUSE not in self.found.values():
+                targets[STARTING_HOUSE] = UNSHUFFLED_TARGETS[STARTING_HOUSE]
+        else:
+            targets = UNSHUFFLED_TARGETS
+        connections = [connection for entrance, target in targets.items() for connection in overworld_reach.entrance_connections(entrance, target)]
+        return overworld_reach.reached(self.progress.items | seed_settings.facts(self.settings), frozenset(connections))
 
     def reset(self) -> None:
         self.found = {}
@@ -362,6 +385,10 @@ class Fit:
         """Convert picture pixels to view pixels."""
         return self.left + x * self.scale, self.top + y * self.scale
 
+    def picture_point(self, view_x: float, view_y: float) -> tuple[float, float]:
+        """Convert view pixels to picture pixels. Not to be called if scale is 0."""
+        return (view_x - self.left) / self.scale, (view_y - self.top) / self.scale
+
 
 def fit(view: View) -> Fit:
     """Fit the picture in the part of the view that neither panel covers, so that nothing on the map is under a
@@ -379,17 +406,17 @@ def fit(view: View) -> Fit:
     return Fit(scale, left + (width - PICTURE_WIDTH * scale) / 2, top + (height - PICTURE_HEIGHT * scale) / 2)
 
 
-def spot_view_point(spot: Spot, fitted: Fit) -> tuple[float, float]:
-    """Where the centre of an entrance's marker or of a check's square is drawn, in view pixels.
+def spot_picture_point(spot: Spot) -> tuple[float, float]:
+    """Where the centre of an entrance's marker or of a check's square is drawn, in picture pixels.
 
     An entrance, and a check on the overworld itself, is drawn at its position. A check in a cave or a house is drawn
     in its row above its entrance. The row is centred on the entrance, and moved sideways or down as far as it takes
     to keep every square of it inside the picture of the entrance's world."""
-    x, y = fitted.view_point(*picture_point(spot.in_dark_world, spot.x, spot.y))
+    x, y = picture_point(spot.in_dark_world, spot.x, spot.y)
     if isinstance(spot, Entrance) or spot.row_length == 0:
         return x, y
-    world_left, world_top = fitted.view_point(*picture_point(spot.in_dark_world, 0, 0))
-    world_right, _world_bottom = fitted.view_point(*picture_point(spot.in_dark_world, WORLD_SIDE, WORLD_SIDE))
+    world_left, world_top = picture_point(spot.in_dark_world, 0, 0)
+    world_right = world_left + PICTURE_WORLD_SIDE
     half_square = CHECK_SIDE / 2
     # From the row's centre to the centre of the square at either end of it
     half_row = (spot.row_length - 1) / 2 * CHECK_ROW_PITCH
@@ -399,7 +426,7 @@ def spot_view_point(spot: Spot, fitted: Fit) -> tuple[float, float]:
 
 @dataclass(frozen=True)
 class Marker:
-    """An entrance's dot on the map. Everything is in view pixels."""
+    """An entrance's dot on the map. Everything is in picture pixels."""
 
     entrance: str
     x: float  # the dot's centre
@@ -418,25 +445,32 @@ def checks_drawn(overworld: Overworld) -> list[Check]:
     return list(CHECKS.values()) if overworld.settings["show_checks"] else []
 
 
-def markers(overworld: Overworld, under_mouse: Spot | None, fitted: Fit) -> list[Marker]:
+def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     """The marker of each entrance in entrances_drawn.
 
     A hole's marker is the triangle of a hole in a dungeon. An entrance that has been found is drawn like a linked
-    door. Any other is drawn like a door the map has no route to, because whether the player can reach an entrance
-    is not worked out yet."""
+    door. Any other is drawn like a door of a dungeon that is not linked yet: one the player can go in by, one
+    their items do not let them go in by, or one nothing found so far leads to. In an inverted seed, where that
+    is not worked out, it is drawn as the last of those."""
+    reached = overworld.reached()
     drawn = []
     for entrance in entrances_drawn(overworld):
-        state = DoorState.UNROUTED if overworld.leads_to(entrance.name) is None else DoorState.LINKED
+        if overworld.leads_to(entrance.name) is not None:
+            state = DoorState.LINKED
+        elif reached is None or entrance.name not in reached.connected_exits:
+            state = DoorState.UNROUTED
+        else:
+            state = DoorState.OPEN if entrance.name in reached.exits else DoorState.BLOCKED
         look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else ())
         if entrance == under_mouse:
             look = drawing.under_mouse(look)
-        drawn.append(Marker(entrance.name, *spot_view_point(entrance, fitted), look))
+        drawn.append(Marker(entrance.name, *spot_picture_point(entrance), look))
     return drawn
 
 
 @dataclass(frozen=True)
 class CheckSquare:
-    """A check's square on the map. Everything is in view pixels."""
+    """A check's square on the map. Everything is in picture pixels."""
 
     check: str
     x: float  # the square's centre
@@ -446,16 +480,22 @@ class CheckSquare:
     colours: style.CheckStyle
 
 
-def check_squares(overworld: Overworld, under_mouse: Spot | None, fitted: Fit) -> list[CheckSquare]:
-    """The square of each check in checks_drawn. A collected check is drawn like a collected dungeon check. Any
-    other is drawn like a dungeon check the map has no route to, for the reason given in markers."""
+def check_squares(overworld: Overworld, under_mouse: Spot | None) -> list[CheckSquare]:
+    """The square of each check in checks_drawn, drawn like a dungeon's check: collected, one the player can
+    collect, one their items do not let them collect, or one nothing found so far leads to. In an inverted seed,
+    where that is not worked out, it is drawn as the last of those."""
+    reached = overworld.reached()
     drawn = []
     for check in checks_drawn(overworld):
-        collected = check.name in overworld.progress.collected
-        colours = style.CHECK_COLLECTED if collected else style.CHECK_STYLES[CheckState.UNROUTED]
+        if check.name in overworld.progress.collected:
+            colours = style.CHECK_COLLECTED
+        elif reached is None or check.name not in reached.connected_locations:
+            colours = style.CHECK_STYLES[CheckState.UNROUTED]
+        else:
+            colours = style.CHECK_STYLES[CheckState.OPEN if check.name in reached.locations else CheckState.BLOCKED]
         hot = check == under_mouse
         side, outline = (CHECK_SIDE + HOT_CHECK_GROWTH, style.HOT_DOT_OUTLINE) if hot else (CHECK_SIDE, CHECK_OUTLINE)
-        drawn.append(CheckSquare(check.name, *spot_view_point(check, fitted), side, outline, colours))
+        drawn.append(CheckSquare(check.name, *spot_picture_point(check), side, outline, colours))
     return drawn
 
 
@@ -469,20 +509,23 @@ def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:
     return under_mouse.name if leads_to is None else f"{under_mouse.name}: leads to {leads_to}"
 
 
-def player_view_point(overworld: Overworld, fitted: Fit) -> tuple[float, float] | None:
-    """Where the player is drawn, in view pixels. None if the player is not on the overworld."""
+def player_on_picture(overworld: Overworld) -> tuple[float, float] | None:
+    """The player's position in picture pixels. None if the player is not on the overworld."""
     player = overworld.player
-    return None if player is None else fitted.view_point(*picture_point(player.in_dark_world, player.x, player.y))
+    return None if player is None else picture_point(player.in_dark_world, player.x, player.y)
 
 
 def spot_at(overworld: Overworld, view_x: float, view_y: float, view: View) -> Spot | None:
     """The entrance or check drawn at a point of the view, or None. If several are within CLICK_REACH of the point,
     the closest one."""
     fitted = fit(view)
+    if fitted.scale == 0:
+        return None
+    mouse_x, mouse_y = fitted.picture_point(view_x, view_y)
     closest, closest_distance = None, float(CLICK_REACH)
     for spot in (*entrances_drawn(overworld), *checks_drawn(overworld)):
-        x, y = spot_view_point(spot, fitted)
-        distance = math.hypot(view_x - x, view_y - y)
+        x, y = spot_picture_point(spot)
+        distance = math.hypot(mouse_x - x, mouse_y - y)
         if distance <= closest_distance:
             closest, closest_distance = spot, distance
     return closest
