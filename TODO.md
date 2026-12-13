@@ -6,3 +6,4 @@
 - Show MM/HC/etc above the dungeons' entrances on the overworld
 - Style the white background better
 - Consider telling apart an entrance with something inside that can't be got to right now from one with things to do right away
+- Handle different entrance shuffle settings
