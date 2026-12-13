@@ -266,6 +266,9 @@ class Page:
             slots.append(
                 {
                     "pictures": [item_path(name) for name in contents.pictures],
+                    # True for a picture whose file is larger than the cell: the browser smooths it as it scales it
+                    # down. The other pictures are pixel art, which the page scales with hard edges
+                    "smooth": any(name in items.OWN_PICTURES for name in contents.pictures),
                     "lit": contents.lit,
                     "countPicture": number_path(contents.count) if contents.count else None,
                     "tip": contents.tip,
