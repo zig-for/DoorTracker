@@ -100,14 +100,18 @@ def main():
         with Image.open(PICTURES / f"{sword}.gif") as file:
             swords[sword] = file.convert("RGBA")
     size = next(iter(swords.values())).size
+    tiles = [tile_pixels(sheet, FIRST_DIGIT + number) for number in range(10)]
+    # The rightmost column of each digit. The "1" is narrower than the others and ends a column before them, so each
+    # digit is moved right until it ends at the same column as the widest
+    last_columns = [max(x for row in tile for x, index in enumerate(row) if index == DIGIT) for tile in tiles]
     numbers = []
-    for number in range(10):
+    for tile, last_column in zip(tiles, last_columns):
         left, top = size[0] - TILE * 2, size[1] - TILE * 2
         digit = Image.new("RGBA", size)
         edge = Image.new("RGBA", size)
         draw_digit, draw_edge = ImageDraw.Draw(digit), ImageDraw.Draw(edge)
-        for y, row in enumerate(tile_pixels(sheet, FIRST_DIGIT + number)):
-            for x, index in enumerate(row):
+        for y, row in enumerate(tile):
+            for x, index in enumerate(row, start=max(last_columns) - last_column):
                 if index == DIGIT:
                     pixel = (left + x * 2, top + y * 2, left + x * 2 + 1, top + y * 2 + 1)
                     draw_digit.rectangle(pixel, fill=colours[DIGIT])
