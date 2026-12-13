@@ -1,7 +1,7 @@
 """Generate data/numbers: a picture of each number from 0 to 9, in the digits of the game's HUD. The items panel draws
 one over the picture of a counted slot. Each picture is the size of an item picture and is transparent except for the
 number, which is in its bottom right corner at twice the game's size, as the item pictures are. The number has a dark
-edge of the same width on every side, in place of the game's shadow.
+grey edge of the same width on every side, in place of the game's shadow.
 
     uv run tools/make_numbers.py <the game's ROM, Japanese version 1.0>
 """
@@ -24,11 +24,11 @@ TILE = 8  # side of a tile, in pixels
 HUD_PALETTES = 0xDD660  # the HUD's palettes: four colours each, two bytes per colour
 DIGIT_PALETTE = 1  # the palette the HUD draws its counters with: white digits with a black shadow
 DIGIT = 2  # the colour index of a digit's own pixels
-# The colour index of a digit's shadow. The game draws the shadow only to the right of the digit and below it, and a
-# digit with only that shadow cannot be read over the white lines of an item picture. So the pictures leave the
-# game's shadow out and have an edge of EDGE pixels in the shadow's colour on every side of the digit
-SHADOW = 3
+# The game draws a black shadow to the right of a digit and below it, and a digit with only that shadow cannot be read
+# over the white lines of an item picture. So the pictures leave the game's shadow out and have an edge of EDGE pixels
+# on every side of the digit
 EDGE = 2  # one of the game's pixels
+EDGE_COLOUR = (40, 40, 40, 255)  # the dark grey that the randomizer's item pictures are outlined and filled with
 
 
 def decompress(rom: bytes, start: int) -> bytes:
@@ -102,7 +102,7 @@ def main():
                 if index == DIGIT:
                     pixel = (left + x * 2, top + y * 2, left + x * 2 + 1, top + y * 2 + 1)
                     draw_digit.rectangle(pixel, fill=colours[DIGIT])
-                    draw_edge.rectangle((pixel[0] - EDGE, pixel[1] - EDGE, pixel[2] + EDGE, pixel[3] + EDGE), fill=colours[SHADOW])
+                    draw_edge.rectangle((pixel[0] - EDGE, pixel[1] - EDGE, pixel[2] + EDGE, pixel[3] + EDGE), fill=EDGE_COLOUR)
         Image.alpha_composite(edge, digit).save(number_file(number))
 
 
