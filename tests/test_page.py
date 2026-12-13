@@ -182,7 +182,7 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     asyncio.run(page.overworld_click(0, *view_point_of("Kakariko Shop"), *canvas))
     (entrance, (dungeons, kinds, *pictured_groups)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][0]
     pictured = [choice for group in pictured_groups for choice in group["choices"]]
-    assert entrance == "Kakariko Shop" and [group["heading"] for group in pictured_groups] == ["Houses", "Caves", "Other"]
+    assert entrance == "Kakariko Shop" and [group["heading"] for group in pictured_groups] == ["Indoors", "Caves", "Other"]
     castle_east = {"value": "Hyrule Castle Entrance (East)", "title": "Hyrule Castle Entrance (East)", "row": 0, "column": 0, "text": "HC\nE", "faint": False}
     assert castle_east in dungeons
     assert [choice["text"] for choice in kinds] == list(overworld.KINDS)

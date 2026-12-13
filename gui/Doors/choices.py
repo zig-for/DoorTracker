@@ -119,7 +119,7 @@ INTERIOR_PICTURE_SIDE = 72  # of the square a pictured choice's picture is scale
 # others. A room with any other set is drawn with the tiles of a dungeon
 TILE_SET_BYTE, HOUSE_TILE_SETS, CAVE_TILE_SETS = 2, (0x03, 0x11), (0x06, 0x14)
 # The heading of each grid of InteriorChoices.pictured, in the order of _pictured_grid's numbers
-PICTURED_GRID_HEADINGS = ("Houses", "Caves", "Other")
+PICTURED_GRID_HEADINGS = ("Indoors", "Caves", "Other")
 
 
 def _in_rows(texts: dict[str, str], across: int) -> list[InteriorChoice]:
