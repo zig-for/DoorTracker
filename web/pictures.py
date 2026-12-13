@@ -11,9 +11,9 @@ def item_path(picture: str) -> str:
     return f"items/{picture}.png"
 
 
-def count_path(count: int) -> str:
-    """The number drawn over a counted slot's picture in the items panel: gui/Doors/pictures.py's count_number."""
-    return f"items/count-{count}.png"
+def number_path(number: int) -> str:
+    """The picture of a number from 0 to 9: gui/Doors/items.py's number_file."""
+    return f"numbers/{number}.png"
 
 
 def boss_path(name: str) -> str:

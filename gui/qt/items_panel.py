@@ -8,7 +8,6 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPalette, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLayout, QVBoxLayout, QWidget
 
-from gui.Doors import pictures
 from gui.Doors.items import (
     BIG_KEY_PICTURE,
     HEART_PICTURE,
@@ -18,6 +17,7 @@ from gui.Doors.items import (
     SHORT_NAMES,
     Slot,
     is_shown,
+    number_file,
     picture_file,
     slot_contents,
 )
@@ -117,9 +117,7 @@ def draw_single_picture_cell(name: str, count: int, screen_ratio: float) -> QPix
 
 @cache
 def number(count: int) -> QPixmap:
-    """pictures.count_number(count) as a pixmap."""
-    drawn = pictures.count_number(count)
-    return QPixmap.fromImage(QImage(drawn.tobytes(), drawn.width, drawn.height, drawn.width * 4, QImage.Format.Format_RGBA8888).copy())
+    return QPixmap(str(number_file(count)))
 
 
 def hearts_picture(count: int) -> QPixmap:

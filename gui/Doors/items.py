@@ -11,6 +11,7 @@ from gui.Doors.randomizer import FOLDER
 PICTURES = FOLDER / "data" / "itemgfx"  # the randomizer's item pictures, 32 pixels high
 # Pictures the randomizer does not have: name -> file. From CodeTracker (data/attic/LICENSE)
 OWN_PICTURES = {name: Path(__file__).parent.parent.parent / "data" / "attic" / f"{name}.png" for name in ("attic", "attic-opened")}
+NUMBERS = Path(__file__).parent.parent.parent / "data" / "numbers"  # the pictures made by tools/make_numbers.py
 # item -> picture name, for the items whose picture is not named after the item
 PICTURE_NAMES = {
     "Blue Boomerang": "Boomerang",
@@ -111,6 +112,12 @@ SHORT_NAMES = {
 def picture_file(name: str) -> Path:
     """The file for a picture name: one of OWN_PICTURES, otherwise a randomizer item picture."""
     return OWN_PICTURES.get(name) or PICTURES / f"{name}.gif"
+
+
+def number_file(number: int) -> Path:
+    """The picture of a number from 0 to 9, which is drawn over the picture of a counted slot. It is the size of an
+    item picture, with the number in its bottom right corner."""
+    return NUMBERS / f"{number}.png"
 
 
 def is_shown(slot: Slot, mode: str) -> bool:
