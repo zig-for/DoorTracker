@@ -10,7 +10,7 @@ from gui.Doors import seed_settings
 from gui.Doors.checks import checks
 from gui.Doors.choices import ICON_ROWS
 from gui.Doors.graph_model import CheckState
-from gui.Doors.items import BIG_KEY_PICTURE, DONE, ITEMS, PICTURE_NAMES, PLACES, SHORT_NAMES, SLOTS, clicked, picture_file
+from gui.Doors.items import BIG_KEY_PICTURE, DONE, ITEMS, PICTURE_NAMES, PLACES, SHORT_NAMES, SLOTS, clicked, number_file, picture_file
 from gui.Doors.logic import (
     BIG_KEYS,
     BOTTLES,
@@ -108,6 +108,11 @@ def test_enough_magic_is_what_the_randomizer_says_in_every_item_functionality():
     assert enough_magic(8) is True
     # The biggest bar and four bottles hold 160
     assert enough_magic(161) is False
+
+
+def test_every_count_a_slot_can_show_has_a_picture_of_its_number():
+    most = max(len(slot.items) for slot, _place in PLACES if slot.counted)
+    assert all(number_file(count).is_file() for count in range(1, most + 1))
 
 
 def test_the_bottles_cell_counts_them(app):

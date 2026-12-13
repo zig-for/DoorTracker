@@ -27,7 +27,7 @@ from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
-from pictures import boss_path, enemy_path, icon_path, item_path, room_path
+from pictures import boss_path, enemy_path, icon_path, item_path, number_path, room_path
 
 SNI_PORT = 8190  # SNI's gRPC-web port
 LEFT_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON = 0, 1, 2  # MouseEvent.button values
@@ -266,8 +266,11 @@ class Page:
             slots.append(
                 {
                     "pictures": [item_path(name) for name in contents.pictures],
+                    # True for a picture whose file is larger than the cell: the browser smooths it as it scales it
+                    # down. The other pictures are pixel art, which the page scales with hard edges
+                    "smooth": any(name in items.OWN_PICTURES for name in contents.pictures),
                     "lit": contents.lit,
-                    "count": contents.count,
+                    "countPicture": number_path(contents.count) if contents.count else None,
                     "tip": contents.tip,
                     "hidden": not items.is_shown(slot, mode),
                 }

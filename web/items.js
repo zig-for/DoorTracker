@@ -41,9 +41,10 @@ function showHeld(held) {
     // Skip unchanged slots: replacing the img elements would load the pictures again
     if (JSON.stringify(slot) === shownSlots[number]) return;
     shownSlots[number] = JSON.stringify(slot);
-    const { pictures, lit, count, tip, hidden } = slot, cell = itemCells.slots[number];
-    cell.replaceChildren(...pictures.map(picture), ...(count ? [element("span", { className: "count", textContent: count })] : []));
+    const { pictures, smooth, lit, countPicture, tip, hidden } = slot, cell = itemCells.slots[number];
+    cell.replaceChildren(...pictures.map(picture), ...(countPicture ? [Object.assign(picture(countPicture), { className: "count" })] : []));
     cell.classList.toggle("two", pictures.length === 2);
+    cell.classList.toggle("smooth", smooth);
     cell.classList.toggle("unlit", !lit);
     cell.title = cell.ariaLabel = tip;
     cell.hidden = hidden;
