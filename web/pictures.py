@@ -14,6 +14,11 @@ def item_path(picture: str) -> str:
     return f"items/{picture}.png"
 
 
+def number_path(number: int) -> str:
+    """The picture of a number from 0 to 9: gui/Doors/items.py's number_file."""
+    return f"numbers/{number}.png"
+
+
 def boss_path(name: str) -> str:
     return f"bosses/{name}.png"
 

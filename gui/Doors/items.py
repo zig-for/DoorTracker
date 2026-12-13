@@ -14,6 +14,7 @@ UNKNOWN_MEDALLION_PICTURE = "unknown-medallion"  # for a dungeon's medallion tha
 _DATA = Path(__file__).parent.parent.parent / "data"
 OWN_PICTURES = {name: _DATA / "attic" / f"{name}.png" for name in ("attic", "attic-opened")}
 OWN_PICTURES[UNKNOWN_MEDALLION_PICTURE] = _DATA / "medallion" / "unknown.png"
+NUMBERS = _DATA / "numbers"  # the pictures made by tools/make_numbers.py
 RED_CRYSTALS = ("Crystal 5", "Crystal 6")  # the two that the bomb shop asks for
 # item -> picture name, for the items whose picture is not named after the item
 PICTURE_NAMES = {
@@ -81,6 +82,8 @@ EQUIPMENT = [
     Slot(("Blue Shield", "Red Shield", "Mirror Shield")),
     Slot(("Blue Mail", "Red Mail"), start="Green Mail"),
 ]
+# sword -> its picture made by tools/make_numbers.py, which is used in place of the randomizer's picture of the sword
+SWORD_PICTURES = {sword: _DATA / "swords" / f"{sword}.png" for sword in EQUIPMENT[0].items}
 SLOTS = [slot for row in (*MENU, ABILITIES, EQUIPMENT, UPGRADES) for slot in row]
 # Slots for events the player has triggered, which are tracked like items. Not in SLOTS. Drawn below UPGRADES, in the
 # same column
@@ -123,8 +126,14 @@ SHORT_NAMES = {
 
 
 def picture_file(name: str) -> Path:
-    """The file for a picture name: one of OWN_PICTURES, otherwise a randomizer item picture."""
-    return OWN_PICTURES.get(name) or PICTURES / f"{name}.gif"
+    """The file for a picture name: one of OWN_PICTURES or SWORD_PICTURES, otherwise a randomizer item picture."""
+    return OWN_PICTURES.get(name) or SWORD_PICTURES.get(name) or PICTURES / f"{name}.gif"
+
+
+def number_file(number: int) -> Path:
+    """The picture of a number from 0 to 9, which is drawn over the picture of a counted slot. It is the size of an
+    item picture, with the number in its bottom right corner."""
+    return NUMBERS / f"{number}.png"
 
 
 def is_shown(slot: Slot, mode: str) -> bool:

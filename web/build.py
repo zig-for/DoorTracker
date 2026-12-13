@@ -35,7 +35,7 @@ from data.doors_sprite_data import CHICKEN, POT, all_icons  # noqa: E402
 from gui.Doors import bosses, items, kill_rooms, overworld, pictures  # noqa: E402
 from gui.Doors.rooms import SUPERTILES, has_dead_rooms  # noqa: E402
 from gui.Doors.choices import INTERIOR_PICTURE_SIDE  # noqa: E402
-from pictures import WORLD_PATHS, boss_path, icon_path, interior_path, item_path, room_path  # noqa: E402
+from pictures import WORLD_PATHS, boss_path, icon_path, interior_path, item_path, number_path, room_path  # noqa: E402
 
 
 def build_python() -> None:
@@ -86,6 +86,9 @@ def build_pictures() -> None:
     names |= {name for slot in slots for name in (slot.start, slot.empty) if name}
     for name in names | {items.SMALL_KEY_PICTURE, items.BIG_KEY_PICTURE, items.HEART_PICTURE, items.UNKNOWN_MEDALLION_PICTURE}:
         pictures.item(name).save(DIST / item_path(name))
+    (DIST / "numbers").mkdir()
+    for number in range(10):
+        shutil.copy(items.number_file(number), DIST / number_path(number))
     shutil.copy(ROOT / "data/attic/LICENSE", DIST / "items" / "attic-LICENSE.txt")
     (DIST / "bosses").mkdir()
     for name in bosses.BOSSES:
