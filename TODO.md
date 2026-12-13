@@ -7,3 +7,4 @@
 - Style the white background better
 - Consider telling apart an entrance with something inside that can't be got to right now from one with things to do right away
 - Handle different entrance shuffle settings
+- View: show out of logic
