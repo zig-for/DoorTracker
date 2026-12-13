@@ -182,7 +182,7 @@ def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_in
     # They are in a grid for the houses, one for the caves and one for the rooms drawn with a dungeon's tiles
     assert [grid.heading for grid in for_door.pictured] == ["Houses", "Caves", "Other"]
     houses, caves, others = ([choice.leads_to for choice in grid.choices] for grid in for_door.pictured)
-    assert {"Links House", "Kakariko Shop"} <= set(houses) and {"Spiral Cave", "Cave Shop"} <= set(caves) and {"Dam", "Blinds Hideout"} <= set(others)
+    assert {"Links House", "Kakariko Shop", "Blacksmiths Hut"} <= set(houses) and {"Spiral Cave", "Cave Shop"} <= set(caves) and {"Dam", "Blinds Hideout"} <= set(others)
     assert houses == sorted(houses) and [grid.heading for grid in for_hole.pictured] == ["Caves", "Other"]  # no hole leads to a house
     for _room, (left, top, right, bottom) in pictures.INTERIOR_ROOMS.values():
         assert 0 <= left < right <= SUPERTILE and 0 <= top < bottom <= SUPERTILE

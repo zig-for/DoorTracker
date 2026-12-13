@@ -114,9 +114,10 @@ class InteriorChoices:
 
 DUNGEON_CHOICES_ACROSS, KIND_CHOICES_ACROSS, PICTURED_CHOICES_ACROSS = 10, 4, 13
 INTERIOR_PICTURE_SIDE = 72  # of the square a pictured choice's picture is scaled to fit in, in the picker
-# The set of tiles a room is drawn with is the third byte of its header. The game's houses are drawn with one set and
-# its caves with two. A room with any other is drawn with the tiles of a dungeon
-TILE_SET_BYTE, HOUSE_TILE_SET, CAVE_TILE_SETS = 2, 0x03, (0x06, 0x14)
+# The set of tiles a room is drawn with is the third byte of its header. The game's houses are drawn with two sets:
+# the second is that of the archery game, the blacksmiths' hut and the fortune tellers. Its caves are drawn with two
+# others. A room with any other set is drawn with the tiles of a dungeon
+TILE_SET_BYTE, HOUSE_TILE_SETS, CAVE_TILE_SETS = 2, (0x03, 0x11), (0x06, 0x14)
 # The heading of each grid of InteriorChoices.pictured, in the order of _pictured_grid's numbers
 PICTURED_GRID_HEADINGS = ("Houses", "Caves", "Other")
 
@@ -149,7 +150,7 @@ def _pictured_grid(interior: str) -> int:
     1 for a cave, 2 for any other."""
     room, _box = overworld.INTERIOR_ROOMS[interior]
     tile_set = vanilla_headers[room][TILE_SET_BYTE]
-    return 0 if tile_set == HOUSE_TILE_SET else 1 if tile_set in CAVE_TILE_SETS else 2
+    return 0 if tile_set in HOUSE_TILE_SETS else 1 if tile_set in CAVE_TILE_SETS else 2
 
 
 @cache
