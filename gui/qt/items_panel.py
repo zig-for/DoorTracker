@@ -8,9 +8,9 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPalette, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLayout, QVBoxLayout, QWidget
 
+from gui.Doors import pictures
 from gui.Doors.items import (
     BIG_KEY_PICTURE,
-    EQUIPMENT,
     HEART_PICTURE,
     HEARTS_PLACE,
     OWN_PICTURES,
@@ -29,9 +29,6 @@ KEY_CELL = 18  # width of a dungeon's column of keys
 PANEL_COLOUR = "#16161a"  # near the black of the game's menu, which the pictures are drawn for
 TEXT_COLOUR = "#f0f0f0"
 CORNER = 6  # radius of the rounded corners
-SWORDS = EQUIPMENT[0].items  # each one's picture has its level on it, 1 to 4
-NUMBER_FROM = 18  # that number is right of this and below it, in a picture 32 across
-NUMBER_EDGE = 2  # how far the edge put round it reaches: one of the picture's own pixels, which are doubled
 
 
 @cache
@@ -120,22 +117,9 @@ def draw_single_picture_cell(name: str, count: int, screen_ratio: float) -> QPix
 
 @cache
 def number(count: int) -> QPixmap:
-    """A number from 1 to 4, where and as the picture of the sword of that level has it: in the bottom right
-    corner, with a dark edge added all round it to read over another picture."""
-    sword = picture(SWORDS[count - 1]).toImage()
-    white, edge = QColor(248, 248, 248), QColor(40, 40, 40)
-    # The corner has nothing of the sword in it but the number
-    corner = [(x, y) for x in range(NUMBER_FROM, sword.width()) for y in range(NUMBER_FROM, sword.height())]
-    marks = [(x, y) for x, y in corner if sword.pixelColor(x, y) == white]
-    made = QImage(sword.size(), QImage.Format.Format_ARGB32)
-    made.fill(Qt.GlobalColor.transparent)
-    for x, y in marks:
-        for near_x in range(max(0, x - NUMBER_EDGE), min(made.width(), x + NUMBER_EDGE + 1)):
-            for near_y in range(max(0, y - NUMBER_EDGE), min(made.height(), y + NUMBER_EDGE + 1)):
-                made.setPixelColor(near_x, near_y, edge)
-    for x, y in marks:
-        made.setPixelColor(x, y, white)
-    return QPixmap.fromImage(made)
+    """pictures.count_number(count) as a pixmap."""
+    drawn = pictures.count_number(count)
+    return QPixmap.fromImage(QImage(drawn.tobytes(), drawn.width, drawn.height, drawn.width * 4, QImage.Format.Format_RGBA8888).copy())
 
 
 def hearts_picture(count: int) -> QPixmap:

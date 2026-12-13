@@ -3,7 +3,7 @@
 from PIL import Image
 
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import bosses, pictures
+from gui.Doors import bosses, items, pictures
 from gui.Doors.choices import ICON_ROWS
 from gui.Doors.kill_rooms import PICKS
 from gui.Doors.rooms import SUPERTILE, SUPERTILES, has_dead_rooms
@@ -20,6 +20,16 @@ def test_every_boss_and_enemy_has_a_picture():
     assert {pictures.boss(name).size for name in bosses.BOSSES} == {(bosses.ICON, bosses.ICON)}
     for kind in PICKS:
         assert pictures.enemy(kind).width > 0
+
+
+def test_every_count_a_slot_can_show_has_its_own_number():
+    most = max(len(slot.items) for slot, _place in items.PLACES if slot.counted)
+    numbers = [pictures.count_number(count) for count in range(1, most + 1)]
+    assert len({number.tobytes() for number in numbers}) == most
+    for number in numbers:
+        box = number.getbbox()
+        # The number is in the bottom right quarter of the picture
+        assert number.size == pictures.item("Bottle").size and box is not None and box[0] >= 16 and box[1] >= 16
 
 
 def test_a_trimmed_room_has_its_dead_rooms_painted_over():

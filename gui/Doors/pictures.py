@@ -13,6 +13,13 @@ from gui.Doors import bosses, items, kill_rooms
 from gui.Doors.rooms import SUPERTILE, Tile, has_dead_rooms
 
 ICON = 16  # side of a door icon, in pixels
+SWORDS = items.EQUIPMENT[0].items  # each sword's picture has the sword's level, 1 to 4, in its bottom right corner
+# The level is drawn at x >= NUMBER_FROM and y >= NUMBER_FROM, in a picture 32 pixels across. No other part of the
+# sword is drawn there
+NUMBER_FROM = 18
+NUMBER_COLOUR = (248, 248, 248, 255)
+NUMBER_EDGE_COLOUR = (40, 40, 40, 255)
+NUMBER_EDGE = 2  # width of the edge that count_number draws around a number, in pixels
 
 
 @functools.cache
@@ -38,6 +45,25 @@ def room(whole: Image.Image, tile: Tile, trimmed: bool = False) -> Image.Image:
 def item(name: str) -> Image.Image:
     """A picture in the items panel, by its name in items.py."""
     return _read(items.picture_file(name))
+
+
+@functools.cache
+def count_number(count: int) -> Image.Image:
+    """The number that the items panel draws over the picture of a counted slot: count, from 1 to 4. It is copied
+    from the picture of the sword of that level. The picture returned is the size of an item picture and is
+    transparent except for the number, which is in its bottom right corner.
+
+    The number has an edge of NUMBER_EDGE pixels all round it, so that it can be read over another picture. The
+    result is cached, so callers must not modify it.
+    """
+    sword = item(SWORDS[count - 1])
+    marks = [(x, y) for x in range(NUMBER_FROM, sword.width) for y in range(NUMBER_FROM, sword.height) if sword.getpixel((x, y)) == NUMBER_COLOUR]
+    picture = Image.new("RGBA", sword.size)
+    draw = ImageDraw.Draw(picture)
+    for x, y in marks:
+        draw.rectangle((x - NUMBER_EDGE, y - NUMBER_EDGE, x + NUMBER_EDGE, y + NUMBER_EDGE), fill=NUMBER_EDGE_COLOUR)
+    draw.point(marks, fill=NUMBER_COLOUR)
+    return picture
 
 
 def icon(name: str) -> Image.Image | None:
