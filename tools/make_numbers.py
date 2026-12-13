@@ -3,6 +3,9 @@ one over the picture of a counted slot. Each picture is the size of an item pict
 number, which is in its bottom right corner at twice the game's size, as the item pictures are. The number has a dark
 grey edge of the same width on every side, in place of the game's shadow.
 
+Also generate data/swords: the randomizer's picture of each sword, with the level in its corner replaced by the picture
+of that number.
+
     uv run tools/make_numbers.py <the game's ROM, Japanese version 1.0>
 """
 
@@ -14,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from PIL import Image, ImageDraw  # noqa: E402
 
-from gui.Doors.items import EQUIPMENT, NUMBERS, number_file, picture_file  # noqa: E402
+from gui.Doors.items import NUMBERS, PICTURES, SWORD_PICTURES, number_file  # noqa: E402
 
 # Three tables with one byte per graphics sheet: the bank, the high byte and the low byte of the sheet's SNES address
 SHEET_TABLES = (0x4FC0, 0x509F, 0x517E)
@@ -29,6 +32,9 @@ DIGIT = 2  # the colour index of a digit's own pixels
 # on every side of the digit
 EDGE = 2  # one of the game's pixels
 EDGE_COLOUR = (40, 40, 40, 255)  # the dark grey that the randomizer's item pictures are outlined and filled with
+# The randomizer's picture of a sword has the sword's level at x >= LEVEL_FROM and y >= LEVEL_FROM, in a picture 32
+# pixels across. No other part of the sword is drawn there
+LEVEL_FROM = 18
 
 
 def decompress(rom: bytes, start: int) -> bytes:
@@ -89,9 +95,12 @@ def main():
     bank, high, low = (rom[table + HUD_SHEET] for table in SHEET_TABLES)
     sheet = decompress(rom, (bank & 0x7F) * 0x8000 + ((high << 8 | low) & 0x7FFF))
     colours = palette(rom, DIGIT_PALETTE)
-    with Image.open(picture_file(EQUIPMENT[0].items[0])) as item_picture:
-        size = item_picture.size
-    NUMBERS.mkdir(exist_ok=True)
+    swords = {}
+    for sword in SWORD_PICTURES:
+        with Image.open(PICTURES / f"{sword}.gif") as file:
+            swords[sword] = file.convert("RGBA")
+    size = next(iter(swords.values())).size
+    numbers = []
     for number in range(10):
         left, top = size[0] - TILE * 2, size[1] - TILE * 2
         digit = Image.new("RGBA", size)
@@ -103,7 +112,15 @@ def main():
                     pixel = (left + x * 2, top + y * 2, left + x * 2 + 1, top + y * 2 + 1)
                     draw_digit.rectangle(pixel, fill=colours[DIGIT])
                     draw_edge.rectangle((pixel[0] - EDGE, pixel[1] - EDGE, pixel[2] + EDGE, pixel[3] + EDGE), fill=EDGE_COLOUR)
-        Image.alpha_composite(edge, digit).save(number_file(number))
+        numbers.append(Image.alpha_composite(edge, digit))
+    NUMBERS.mkdir(exist_ok=True)
+    for number, picture in enumerate(numbers):
+        picture.save(number_file(number))
+    for level, (sword, picture) in enumerate(swords.items(), start=1):
+        picture.paste((0, 0, 0, 0), (LEVEL_FROM, LEVEL_FROM, *size))
+        made = SWORD_PICTURES[sword]
+        made.parent.mkdir(exist_ok=True)
+        Image.alpha_composite(picture, numbers[level]).save(made)
 
 
 if __name__ == "__main__":

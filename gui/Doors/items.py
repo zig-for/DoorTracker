@@ -77,6 +77,8 @@ EQUIPMENT = [
     Slot(("Blue Shield", "Red Shield", "Mirror Shield")),
     Slot(("Blue Mail", "Red Mail"), start="Green Mail"),
 ]
+# sword -> its picture made by tools/make_numbers.py, which is used in place of the randomizer's picture of the sword
+SWORD_PICTURES = {sword: Path(__file__).parent.parent.parent / "data" / "swords" / f"{sword}.png" for sword in EQUIPMENT[0].items}
 SLOTS = [slot for row in (*MENU, ABILITIES, EQUIPMENT, UPGRADES) for slot in row]
 # Slots for events the player has triggered, which are tracked like items. Not in SLOTS. Drawn below UPGRADES, in the
 # same column
@@ -110,8 +112,8 @@ SHORT_NAMES = {
 
 
 def picture_file(name: str) -> Path:
-    """The file for a picture name: one of OWN_PICTURES, otherwise a randomizer item picture."""
-    return OWN_PICTURES.get(name) or PICTURES / f"{name}.gif"
+    """The file for a picture name: one of OWN_PICTURES or SWORD_PICTURES, otherwise a randomizer item picture."""
+    return OWN_PICTURES.get(name) or SWORD_PICTURES.get(name) or PICTURES / f"{name}.gif"
 
 
 def number_file(number: int) -> Path:
