@@ -182,7 +182,10 @@ class Page:
         groups = [
             interior_group(offered.dungeons, already_found),
             interior_group(offered.kinds, already_found),
-            *(interior_group(grid, already_found, pictured=True) for grid in offered.pictured),
+            *(
+                {"heading": grid.heading, "choices": interior_group(grid.choices, already_found, pictured=True)}
+                for grid in offered.pictured
+            ),
         ]
         return await js_page.pickInterior(entrance, json.dumps(groups), INTERIOR_PICTURE_SIDE) or None
 

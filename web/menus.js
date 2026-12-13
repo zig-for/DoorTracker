@@ -191,7 +191,8 @@ const inRows = (choices, across) => choices.map((choice, place) => ({ ...choice,
 // pages: [{title, groups}]. With more than one page, each gets a tab. first: index of the page shown first
 // groups: lists of choices, each list in its own grid. A choice is {value, title, row, column, picture, text, taken,
 // faint}. It has a picture, a text, or both. taken: the choice cannot be picked. faint: it is drawn faint, and can be picked
-// A group can also be {choices, columnWidth, rowHeight}, for a grid whose buttons are that size instead of `size`
+// A group can also be {choices, columnWidth, rowHeight, heading}, for a grid whose buttons are that size instead of
+// `size`, and which has that heading above it if one is given
 // size: side of a choice's button, in CSS pixels. pixels: false to scale the pictures smoothly instead of as pixel art
 // cancelInLastRow: put Cancel at the right end of the last row of choices instead of below it, for a picker whose last
 // row is never full
@@ -211,15 +212,16 @@ function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLas
     }
     return button;
   };
+  // The elements of a group: its heading, if it has one, and its grid. A group with no choices has none
   const buildGroup = (group) => {
-    const { choices = group, columnWidth = size, rowHeight = size } = group;
+    const { choices = group, columnWidth = size, rowHeight = size, heading } = group;
+    if (!choices.length) return [];
     const grid = element("div", { className: "group" }, ...choices.map(buildChoice));
     Object.assign(grid.style, { gridAutoColumns: `${columnWidth}px`, gridAutoRows: `${rowHeight}px` });
-    return grid;
+    return heading ? [element("div", { className: "heading", textContent: heading }), grid] : [grid];
   };
   const showPage = (number) => {
-    // A group with no choices is left out
-    dialog.querySelector(".choices").replaceChildren(...pages[number].groups.map(buildGroup).filter((grid) => grid.childElementCount));
+    dialog.querySelector(".choices").replaceChildren(...pages[number].groups.flatMap(buildGroup));
     [...tabs.children].forEach((tab, place) => tab.classList.toggle("on", place === number));
   };
   dialog.querySelector("h3").textContent = title;

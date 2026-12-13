@@ -111,7 +111,8 @@ dialog a { color: #8ab8ff; }
 .choices { max-height: 70vh; overflow: auto; margin-bottom: 10px; }
 /* menus.js sets the size of each group's columns and rows */
 .group { display: grid; gap: 3px; }
-.group + .group { margin-top: 12px; }
+.group + .group, .group + .heading { margin-top: 12px; }
+.choices .heading { margin-bottom: 4px; }
 /* pre-line: a choice's text can be two lines */
 .choices button { min-width: 0; padding: 2px; background: var(--panel); border: 1px solid transparent; white-space: pre-line; line-height: 1.15; }
 .choices button:hover:enabled { border-color: var(--text); }

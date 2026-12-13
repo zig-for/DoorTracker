@@ -181,8 +181,8 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     browser.page.picks = ["Blinds Hideout"]
     asyncio.run(page.overworld_click(0, *view_point_of("Kakariko Shop"), *canvas))
     (entrance, (dungeons, kinds, *pictured_groups)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][0]
-    pictured = [choice for group in pictured_groups for choice in group]
-    assert entrance == "Kakariko Shop"
+    pictured = [choice for group in pictured_groups for choice in group["choices"]]
+    assert entrance == "Kakariko Shop" and [group["heading"] for group in pictured_groups] == ["Houses", "Caves", "Other"]
     castle_east = {"value": "Hyrule Castle Entrance (East)", "title": "Hyrule Castle Entrance (East)", "row": 0, "column": 0, "text": "HC\nE", "faint": False}
     assert castle_east in dungeons
     assert [choice["text"] for choice in kinds] == list(overworld.KINDS)
@@ -194,8 +194,9 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     # The picker for another entrance has what was picked as faint, and nothing else
     browser.page.picks = [""]
     asyncio.run(page.overworld_click(0, *view_point_of("Lumberjack House"), *canvas))
-    (_, groups) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][-1]
-    assert [choice["value"] for group in groups for choice in group if choice["faint"]] == ["Blinds Hideout"]
+    (_, (dungeons, kinds, *pictured_groups)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][-1]
+    offered = [*dungeons, *kinds, *(choice for group in pictured_groups for choice in group["choices"])]
+    assert [choice["value"] for choice in offered if choice["faint"]] == ["Blinds Hideout"]
     assert "overworldChanged" in browser.page.names()
     # A right click on an entrance that has been found clears it
     asyncio.run(page.overworld_click(2, *view_point_of("Kakariko Shop"), *canvas))

@@ -89,6 +89,14 @@ class InteriorChoice:
 
 
 @dataclass(frozen=True)
+class PicturedGrid:
+    """A grid of the picker's buttons that have pictures, under a heading."""
+
+    heading: str
+    choices: list[InteriorChoice]
+
+
+@dataclass(frozen=True)
 class InteriorChoices:
     """The picker for what an overworld entrance leads to: its grids of buttons, from the top."""
 
@@ -96,12 +104,12 @@ class InteriorChoices:
     dungeons: list[InteriorChoice]
     # overworld.KINDS, each by its name. A hole has none
     kinds: list[InteriorChoice]
-    # The caves and houses, each by the picture of its room (pictures.interior): a grid for the houses, one for the
-    # caves and one for the rooms drawn with a dungeon's tiles. A grid that would be empty is left out
-    pictured: list[list[InteriorChoice]]
+    # The caves and houses, each by the picture of its room (pictures.interior): a grid for each of
+    # PICTURED_GRID_HEADINGS. A grid that would be empty is left out
+    pictured: list[PicturedGrid]
 
     def all(self) -> list[InteriorChoice]:
-        return [*self.dungeons, *self.kinds, *(choice for grid in self.pictured for choice in grid)]
+        return [*self.dungeons, *self.kinds, *(choice for grid in self.pictured for choice in grid.choices)]
 
 
 DUNGEON_CHOICES_ACROSS, KIND_CHOICES_ACROSS, PICTURED_CHOICES_ACROSS = 10, 4, 13
@@ -109,6 +117,8 @@ INTERIOR_PICTURE_SIDE = 72  # of the square a pictured choice's picture is scale
 # The set of tiles a room is drawn with is the third byte of its header. The game's houses are drawn with one set and
 # its caves with two. A room with any other is drawn with the tiles of a dungeon
 TILE_SET_BYTE, HOUSE_TILE_SET, CAVE_TILE_SETS = 2, 0x03, (0x06, 0x14)
+# The heading of each grid of InteriorChoices.pictured, in the order of _pictured_grid's numbers
+PICTURED_GRID_HEADINGS = ("Houses", "Caves", "Other")
 
 
 def _in_rows(texts: dict[str, str], across: int) -> list[InteriorChoice]:
@@ -135,7 +145,8 @@ def pictured_interiors(is_hole: bool) -> list[str]:
 
 
 def _pictured_grid(interior: str) -> int:
-    """Which grid of InteriorChoices.pictured an interior is in: 0 for a house, 1 for a cave, 2 for any other."""
+    """Which grid of InteriorChoices.pictured an interior is in, as an index of PICTURED_GRID_HEADINGS: 0 for a house,
+    1 for a cave, 2 for any other."""
     room, _box = overworld.INTERIOR_ROOMS[interior]
     tile_set = vanilla_headers[room][TILE_SET_BYTE]
     return 0 if tile_set == HOUSE_TILE_SET else 1 if tile_set in CAVE_TILE_SETS else 2
@@ -150,11 +161,15 @@ def interior_choices(is_hole: bool) -> InteriorChoices:
     # No hole leads to an interior that the user cannot tell from another
     kinds = {} if is_hole else {kind: kind for kind in overworld.KINDS}
     pictured = pictured_interiors(is_hole)
-    grids = [{name: name for name in pictured if _pictured_grid(name) == grid} for grid in range(3)]
+    names_by_grid = [{name: name for name in pictured if _pictured_grid(name) == grid} for grid in range(len(PICTURED_GRID_HEADINGS))]
     return InteriorChoices(
         _in_rows(_way_in_texts(is_hole), DUNGEON_CHOICES_ACROSS),
         _in_rows(kinds, KIND_CHOICES_ACROSS),
-        [_in_rows(names, PICTURED_CHOICES_ACROSS) for names in grids if names],
+        [
+            PicturedGrid(heading, _in_rows(names, PICTURED_CHOICES_ACROSS))
+            for heading, names in zip(PICTURED_GRID_HEADINGS, names_by_grid, strict=True)
+            if names
+        ],
     )
 
 

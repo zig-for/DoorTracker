@@ -8,7 +8,7 @@ import yaml
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QPalette
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QToolButton
+from PySide6.QtWidgets import QLabel, QToolButton
 
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import options, overworld, pictures, style
@@ -169,7 +169,7 @@ def test_a_click_on_an_entrance_records_what_is_picked_for_it():
 def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_interior_fallen_into():
     for_door, for_hole = interior_choices(is_hole=False), interior_choices(is_hole=True)
     for offered in (for_door, for_hole):
-        for grid in (offered.dungeons, offered.kinds, *offered.pictured):
+        for grid in (offered.dungeons, offered.kinds, *(pictured_grid.choices for pictured_grid in offered.pictured)):
             assert len({(choice.row, choice.column) for choice in grid}) == len(grid)  # no two buttons in one place
     offered_to_door = [choice.leads_to for choice in for_door.all()]
     offered_to_hole = [choice.leads_to for choice in for_hole.all()]
@@ -177,12 +177,13 @@ def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_in
     assert [choice.leads_to for choice in for_door.kinds] == list(overworld.KINDS) and not for_hole.kinds
     assert {INTERIOR_NAMES[interior] for interior in overworld.HOLE_INTERIORS} == set(offered_to_hole)
     # Each cave and house has a picture of its room, which is inside its supertile's picture
-    pictured = {choice.leads_to for offered in (for_door, for_hole) for grid in offered.pictured for choice in grid}
+    pictured = {choice.leads_to for offered in (for_door, for_hole) for grid in offered.pictured for choice in grid.choices}
     assert pictured == set(pictures.INTERIOR_ROOMS)
     # They are in a grid for the houses, one for the caves and one for the rooms drawn with a dungeon's tiles
-    houses, caves, others = ([choice.leads_to for choice in grid] for grid in for_door.pictured)
+    assert [grid.heading for grid in for_door.pictured] == ["Houses", "Caves", "Other"]
+    houses, caves, others = ([choice.leads_to for choice in grid.choices] for grid in for_door.pictured)
     assert {"Links House", "Kakariko Shop"} <= set(houses) and {"Spiral Cave", "Cave Shop"} <= set(caves) and {"Dam", "Blinds Hideout"} <= set(others)
-    assert houses == sorted(houses) and len(for_hole.pictured) == 2  # no hole leads to a house
+    assert houses == sorted(houses) and [grid.heading for grid in for_hole.pictured] == ["Caves", "Other"]  # no hole leads to a house
     for _room, (left, top, right, bottom) in pictures.INTERIOR_ROOMS.values():
         assert 0 <= left < right <= SUPERTILE and 0 <= top < bottom <= SUPERTILE
     # A way into a dungeon is offered by the text players name it by
@@ -472,8 +473,10 @@ def test_the_desktop_picker_has_a_button_for_each_choice(window):
         buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
         assert set(buttons) == {choice.leads_to for choice in offered.all()}
         # A cave or a house has a picture, which its name is drawn on
-        first_pictured = offered.pictured[0][0].leads_to
+        first_pictured = offered.pictured[0].choices[0].leads_to
         assert not buttons[first_pictured].text() and not buttons[first_pictured].icon().isNull()
+        # Each grid of pictures has its heading
+        assert [label.text() for label in picker.findChildren(QLabel)] == [grid.heading for grid in offered.pictured]
         buttons[first_pictured].click()
         assert picker.choice == first_pictured
 

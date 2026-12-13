@@ -5,7 +5,7 @@ from collections.abc import Container
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import QDialog, QGridLayout, QTabWidget, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QTabWidget, QToolButton, QVBoxLayout, QWidget
 
 from gui.Doors import overworld, rooms
 from gui.Doors.bosses import BOSSES
@@ -102,25 +102,34 @@ class InteriorPicker(Picker):
         super().__init__(parent, f"{entrance} leads to")
         offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
         dungeons, kinds = QGridLayout(), QGridLayout()
-        pictured = [QGridLayout() for _grid in offered.pictured]
         for choice in offered.dungeons:
             button = self._button(choice.leads_to, None, 0, text=choice.text, faint=choice.leads_to in already_found)
             button.setFixedSize(self.DUNGEON_BUTTON_SIDE, self.DUNGEON_BUTTON_SIDE)
             dungeons.addWidget(button, choice.row, choice.column)
         for choice in offered.kinds:
             kinds.addWidget(self._button(choice.leads_to, None, 0), choice.row, choice.column)
-        for grid, choices in zip(pictured, offered.pictured, strict=True):
-            for choice in choices:
+        # Each grid with the heading above it, or None for no heading
+        grids: list[tuple[str | None, QGridLayout]] = [(None, dungeons), (None, kinds)]
+        for pictured_grid in offered.pictured:
+            grid = QGridLayout()
+            for choice in pictured_grid.choices:
                 picture = self._with_text(assets.interior(choice.leads_to, INTERIOR_PICTURE_SIDE), choice.text)
                 button = self._button(choice.leads_to, picture, INTERIOR_PICTURE_SIDE, faint=choice.leads_to in already_found)
                 grid.addWidget(button, choice.row, choice.column)
-        # A grid with no buttons is left out
-        shown = [grid for grid in (dungeons, kinds, *pictured) if grid.count()]
-        for place, grid in enumerate(shown):
+            grids.append((pictured_grid.heading, grid))
+        next_row = 0
+        for heading, grid in grids:
+            if not grid.count():
+                continue  # a grid with no buttons is left out
+            if next_row:
+                self.grid.setRowMinimumHeight(next_row, self.GAP_BETWEEN_GRIDS)
+                next_row += 1
+            if heading:
+                self.grid.addWidget(QLabel(heading), next_row, 0)
+                next_row += 1
             grid.setSpacing(2)
-            self.grid.addLayout(grid, place * 2, 0, Qt.AlignmentFlag.AlignLeft)
-            if place:
-                self.grid.setRowMinimumHeight(place * 2 - 1, self.GAP_BETWEEN_GRIDS)
+            self.grid.addLayout(grid, next_row, 0, Qt.AlignmentFlag.AlignLeft)
+            next_row += 1
 
     def _with_text(self, picture: QPixmap, text: str) -> QPixmap:
         """A square of INTERIOR_PICTURE_SIDE with picture in the middle and text across the bottom, on a dark band."""
