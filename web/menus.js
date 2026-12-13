@@ -191,8 +191,9 @@ const inRows = (choices, across) => choices.map((choice, place) => ({ ...choice,
 // pages: [{title, groups}]. With more than one page, each gets a tab. first: index of the page shown first
 // groups: lists of choices, each list in its own grid. A choice is {value, title, row, column, picture, text, taken,
 // faint}. It has a picture, a text, or both. taken: the choice cannot be picked. faint: it is drawn faint, and can be picked
-// A group can also be {choices, columnWidth, rowHeight, heading}, for a grid whose buttons are that size instead of
-// `size`, and which has that heading above it if one is given
+// A group can also be {choices, columnWidth, rowHeight, heading, wrap}, for a grid whose buttons are that size instead
+// of `size`, and which has that heading above it if one is given. wrap: the choices are in their order, as many to a
+// row as fit in the window's width, and at most as many as their columns say
 // size: side of a choice's button, in CSS pixels. pixels: false to scale the pictures smoothly instead of as pixel art
 // cancelInLastRow: put Cancel at the right end of the last row of choices instead of below it, for a picker whose last
 // row is never full
@@ -214,10 +215,12 @@ function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLas
   };
   // The elements of a group: its heading, if it has one, and its grid. A group with no choices has none
   const buildGroup = (group) => {
-    const { choices = group, columnWidth = size, rowHeight = size, heading } = group;
+    const { choices = group, columnWidth = size, rowHeight = size, heading, wrap = false } = group;
     if (!choices.length) return [];
-    const grid = element("div", { className: "group" }, ...choices.map(buildChoice));
-    Object.assign(grid.style, { gridAutoColumns: `${columnWidth}px`, gridAutoRows: `${rowHeight}px` });
+    const grid = element("div", { className: wrap ? "group wrap" : "group" }, ...choices.map(buildChoice));
+    grid.style.setProperty("--column-width", `${columnWidth}px`);
+    grid.style.setProperty("--row-height", `${rowHeight}px`);
+    if (wrap) grid.style.setProperty("--most-across", Math.max(...choices.map(({ column }) => column)) + 1);
     return heading ? [element("div", { className: "heading", textContent: heading }), grid] : [grid];
   };
   const showPage = (number) => {
