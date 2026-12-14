@@ -71,6 +71,7 @@ from gui.Doors.rooms import (
     ORIGINAL_LOBBIES,
     OUTSIDE,
     ROOM_LINKS,
+    SANCTUARY_ENTRANCE,
     SHUFFLED_DROP_DOORS,
     SHUFFLED_LANDINGS,
     VALID_AUTO_LINKS,
@@ -379,6 +380,24 @@ class GraphModel:
         """The entrances that the seed is known to have on their own doors, as _own_lobbies gives them: all of them
         in a seed that does not shuffle the lobbies, and none in one that does."""
         return {} if self.settings.get("lobby_shuffle") else self._own_lobbies()
+
+    def mirror_route_lobby(self) -> str | None:
+        """The door of the entrance the mirror takes the player to from the sanctuary's room, if the map has that
+        entrance. None in a seed that does not shuffle the lobbies, where the randomizer has no such way.
+
+        The randomizer leads MIRROR_ROUTE to an entrance of the dungeon the sanctuary's room is in (DoorShuffle.py,
+        where it sets sanc_portal): the sanctuary's own in the castle, and the dungeon's entrance in a dungeon
+        with one. In a dungeon with several it picks one, and which is not known here: None."""
+        if not self.settings.get("lobby_shuffle"):
+            return None
+        entrances = list(self._own_lobbies().values())
+        if SANCTUARY_ENTRANCE in entrances:
+            entrance = SANCTUARY_ENTRANCE
+        elif len(entrances) == 1:
+            (entrance,) = entrances
+        else:
+            return None
+        return next((lobby.door for lobby in self.lobby_doors if lobby.lobby == entrance), None)
 
     def lobby_shuffle_changed(self) -> None:
         """Bring the map in line with the lobby_shuffle setting, after it has changed. Call update() after it.
@@ -1289,6 +1308,9 @@ class GraphModel:
             for hole, door in HOLE_GROUPS.items():
                 if door in leads:
                     leads[hole] = list(leads[door])
+        mirror_route_lobby = self.mirror_route_lobby()
+        if mirror_route_lobby is not None:
+            leads[MIRROR_ROUTE].append(mirror_route_lobby)
         return leads
 
     def _walk(self, starts: list[str], items: frozenset[str] | None, falls: bool | None = None) -> tuple[dict[str, int], frozenset[str], set[str]]:

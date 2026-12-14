@@ -126,7 +126,11 @@ LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if door.por
 # Dungeon entrance that is walked in by, as the randomizer names it -> the door it comes in by in the original game.
 # A seed that does not shuffle the lobbies leaves each there
 ORIGINAL_LOBBIES = {portal.name: portal.door.name for portal in doors_and_portals()[1]}
-MIRROR_ROUTE = "Sanctuary Mirror Route"  # a door that is only a way into the dungeon, drawn as an entrance with no dot
+SANCTUARY_ENTRANCE = "Sanctuary"  # the randomizer's name for the sanctuary's entrance, which is one of the castle's
+# A way out of the sanctuary's room that is no door. A map has it as an entrance with no dot: the player can start
+# the game in the room. In a seed that shuffles the lobbies, the mirror takes them from there to an entrance of the
+# dungeon the room is in: see GraphModel.mirror_route_lobby
+MIRROR_ROUTE = "Sanctuary Mirror Route"
 MIRROR_ROUTE_ENTRANCE = "Sanctuary_Mirror"  # the name of the entrance a dungeon's map has on MIRROR_ROUTE
 
 MANUAL_REGIONS_ADDED = {
