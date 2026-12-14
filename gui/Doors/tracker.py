@@ -581,6 +581,11 @@ class OverworldMap:
         if self.model.entered(overworld.PlayerOutside(in_dark_world, x, y), interior):
             self._changed()
 
+    def auto_came_out(self, in_dark_world: bool, x: int, y: int, way_in: str) -> None:
+        """The player walked out of a dungeon to (x, y) of a world, by the entrance the randomizer gives this name."""
+        if self.model.came_out(overworld.PlayerOutside(in_dark_world, x, y), way_in):
+            self._changed()
+
 
 class Tracker:
     """All of the tracker's state. sni_tracker.py calls it through its TrackerUI protocol.

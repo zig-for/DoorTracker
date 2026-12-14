@@ -192,6 +192,8 @@ class TrackerOverworld(Protocol):
 
     def auto_entered(self, in_dark_world: bool, x: int, y: int, interior: int) -> None: ...
 
+    def auto_came_out(self, in_dark_world: bool, x: int, y: int, way_in: str) -> None: ...
+
 
 class TrackerUI(Protocol):
     """The part of gui/Doors/tracker.py's Tracker that auto-tracking uses."""
@@ -276,6 +278,9 @@ class Game:
     # What outside_position_of returned for the last reading taken on the overworld. None once the player is
     # indoors, and after a death or a save and quit
     outside: tuple[bool, int, int] | None = None
+    # The dungeon entrance the player has just walked out by, as the randomizer names it, until where they are
+    # outside is read. None at any other time
+    came_out_by: str | None = None
     # These outlast leaving a dungeon
     was_transitioning: bool = False
     was_falling: bool = False
@@ -360,6 +365,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             mode = int(data["gamemode"], 16)
             if mode not in FILE_MODES or mode in RESPAWN_MODES:
                 game.outside = None
+                game.came_out_by = None
             if mode not in FILE_MODES:
                 await asyncio.sleep(0.1)
                 continue
@@ -447,7 +453,12 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 if mode == OVERWORLD_MODE:
                     game.outside = outside_position_of(data)
                     ui.overworld.auto_move_player(*game.outside)
+                    if game.came_out_by is not None:
+                        # The first reading of where the player is since they walked out of a dungeon
+                        ui.overworld.auto_came_out(*game.outside, game.came_out_by)
+                        game.came_out_by = None
             else:
+                game.came_out_by = None
                 if game.outside is not None:
                     # The first reading indoors. "entrance" is the number of the interior the player came in to
                     ui.overworld.auto_entered(*game.outside, int(data["entrance"], 16))
@@ -467,6 +478,8 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     if stay.eg_tile is not None and stay.current_x is not None:
                         new_door = find_closest_door(stay.current_x, stay.current_y, stay.eg_tile, stay.previous_layer)
                         ui.maps[dungeon_ids[stay.previous_dungeon]].auto_add_lobby(new_door, entrance_at.get(new_door))
+                        # Where they came out is read at the next reading taken on the overworld
+                        game.came_out_by = entrance_at.get(new_door)
                 game.stay = Stay()
                 await asyncio.sleep(0.1)
                 continue

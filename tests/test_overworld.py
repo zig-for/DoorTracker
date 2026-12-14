@@ -10,6 +10,7 @@ from PySide6.QtGui import QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel, QToolButton
 
+from data.doors_data import door_coordinates, doors_data
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import options, overworld, pictures, style
 from gui.Doors.choices import interior_choices
@@ -17,7 +18,7 @@ from gui.Doors.graph_model import CheckState
 from gui.Doors.items import UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
-from gui.Doors.rooms import DOORS, MIRROR_ROUTE_ENTRANCE, SUPERTILE
+from gui.Doors.rooms import DOORS, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
 from gui.qt.pickers import InteriorPicker
 from support import new_tracker
 from test_tracker import play, reading
@@ -430,6 +431,17 @@ def test_coming_back_inside_after_saving_and_quitting_records_nothing(tracker, m
     ]
     play(tracker, monkeypatch, steps, outside_first=False)
     assert tracker.overworld.model.found == {}
+
+
+def test_walking_out_of_a_dungeon_records_the_entrance_the_player_comes_out_at(tracker, monkeypatch):
+    tracker.set_option("entrance_shuffle", True)
+    lobby_door = ORIGINAL_LOBBIES["Palace of Darkness"]
+    (entry,) = [entry for entry in door_coordinates[DOORS[lobby_door].tile] if entry["name"] == lobby_door]
+    at_the_lobby_door = reading(DOORS[lobby_door].tile, entry["x"], entry["y"], layer=doors_data[lobby_door][2])
+    # Tracking starts with the player in the dungeon, as after starting the game inside one: no entrance was walked in by
+    steps = [(None, at_the_lobby_door), (None, at_the_lobby_door), (None, outside(SHOP)), (None, outside(SHOP))]
+    play(tracker, monkeypatch, steps, outside_first=False)
+    assert tracker.overworld.model.found == {SHOP: overworld.DUNGEON_WAYS_IN["Palace of Darkness"]}
 
 
 def test_falling_down_a_hole_in_the_dark_world_records_the_interior_the_game_names(tracker, monkeypatch):

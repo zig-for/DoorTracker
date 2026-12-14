@@ -459,6 +459,15 @@ class Overworld:
         entrance = nearest_entrance(came_from.in_dark_world, came_from.x, came_from.y, ENTRANCE_REACH, interior in HOLE_INTERIORS)
         return entrance is not None and self.record(entrance, INTERIOR_NAMES[interior])
 
+    def came_out(self, came_out_at: PlayerOutside, way_in: str) -> bool:
+        """Record that the player walked out of a dungeon to came_out_at, by the entrance with this name in
+        DUNGEON_WAYS_IN. The entrance outside that leads to it is the closest door. Returns True if anything
+        changed."""
+        if way_in not in DUNGEON_WAYS_IN:
+            return False
+        entrance = nearest_entrance(came_out_at.in_dark_world, came_out_at.x, came_out_at.y, ENTRANCE_REACH, False)
+        return entrance is not None and self.record(entrance, DUNGEON_WAYS_IN[way_in])
+
     def reached(self) -> overworld_reach.Reached | None:
         """What the player can get to with the items they hold, starting from where the game lets them start. None
         in an inverted seed, which overworld_reach does not cover.
