@@ -28,7 +28,7 @@ from gui.Doors.items import PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals
-from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE
+from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE
 from gui.Doors.seed_map import DROP_LANDINGS
 from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
 
@@ -174,7 +174,11 @@ DUNGEON_WAY_IN_REGIONS = {
 SANCTUARY_ROOM = overworld_reach.region_with_exit(MIRROR_ROUTE)
 # In a seed that does not shuffle the lobbies, the sanctuary's entrance is on a door of that room: (the door, the
 # region the player is in once they have come in by the entrance), a connection as overworld_reach.reached takes one
-SANCTUARY_DOOR = (ORIGINAL_LOBBIES[SANCTUARY_ENTRANCE], DUNGEON_WAY_IN_REGIONS[SANCTUARY_ENTRANCE])
+SANCTUARY_WAY_IN = "Sanctuary"
+SANCTUARY_DOOR = (
+    next(portal.door.name for portal in doors_and_portals()[1] if portal.name == SANCTUARY_WAY_IN),
+    DUNGEON_WAY_IN_REGIONS[SANCTUARY_WAY_IN],
+)
 assert overworld_reach.region_with_exit(SANCTUARY_DOOR[0]) == SANCTUARY_ROOM
 # The entrance of the house the player starts in, which is also the house's name as an interior
 STARTING_HOUSE = "Links House"

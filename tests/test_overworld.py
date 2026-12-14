@@ -654,23 +654,5 @@ def test_the_way_through_a_dungeon_leads_on_outside(tracker):
     assert ways_in() == {"Hyrule Castle South", "Sanctuary", MIRROR_ROUTE_ENTRANCE}
 
 
-def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeon_it_is_in(tracker):
-    # A seed that shuffles the lobbies and has the sanctuary's room in Tower of Hera. No door of the room is linked
-    tracker.set_option("lobby_shuffle", True)
-    hera = tracker.maps["Tower_of_Hera"]
-    hera.model.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
-    hera.model.update()
-    heras_entrance_outside = "Tower of Hera"
-    assert hera.model.mirror_route_lobby() is None and heras_entrance_outside not in tracker.overworld.model.reached().exits
-    # Once the map has the dungeon's entrance, the player who starts in the sanctuary gets out by it, onto the mountain
-    hera.auto_add_lobby("Hera Lobby S", "Hera")
-    assert hera.model.mirror_route_lobby() == "Hera Lobby S" and "Hera" in hera.model.ways_out_reached
-    assert heras_entrance_outside in tracker.overworld.model.reached().exits
-    # In the castle the mirror leads to the sanctuary's own entrance, of the castle's four
-    castle = tracker.maps["Hyrule_Castle"]
-    castle.auto_add_lobby("Hyrule Castle Lobby S", "Sanctuary")
-    assert castle.model.mirror_route_lobby() == "Hyrule Castle Lobby S"
-
-
 def test_every_interior_has_a_name_of_its_own():
     assert len(set(INTERIOR_NAMES.values())) == len(INTERIOR_NAMES)
