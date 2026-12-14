@@ -34,6 +34,7 @@ mem_addresses = {
     "falling": (0xF5005B, 0x1),
     "overworld_area": (0xF5008A, 0x1),  # the number of the overworld area the player is in, or was last in
     "mirror": (0xF50095, 0x1),
+    "room": (0xF500A0, 0x2),  # the number of the room the player is in, or was last in. Caves and houses have rooms too
     "transitioning": (0xF500B0, 0x1),
     "layer": (0xF500EE, 0x1),
     "dead": (0xF5010A, 0x1),
@@ -125,14 +126,15 @@ def position_of(data: Mapping[str, str]) -> tuple[tuple[int, int], int, int]:
     return (column // 2, row // 2), x, y
 
 
+def number_of(read: str) -> int:
+    """The number that two bytes of a reading hold."""
+    return int.from_bytes(bytes.fromhex(read), "little")
+
+
 def outside_position_of(data: Mapping[str, str]) -> tuple[bool, int, int]:
     """Where the player is on the overworld, from a reading taken there: (in the dark world, x, y), with x and y in
     game pixels within the world."""
-
-    def pixels(coordinate: str) -> int:
-        return int.from_bytes(bytes.fromhex(coordinate), "little")
-
-    return int(data["overworld_area"], 16) >= FIRST_DARK_WORLD_AREA, pixels(data["link_x"]), pixels(data["link_y"])
+    return int(data["overworld_area"], 16) >= FIRST_DARK_WORLD_AREA, number_of(data["link_x"]), number_of(data["link_y"])
 
 
 def find_closest_door(x, y, tile, layer, closest_distance=128):
@@ -192,7 +194,9 @@ class TrackerOverworld(Protocol):
 
     def auto_entered(self, in_dark_world: bool, x: int, y: int, interior: int) -> None: ...
 
-    def auto_came_out(self, in_dark_world: bool, x: int, y: int, way_in: str) -> None: ...
+    def auto_came_out_of_dungeon(self, in_dark_world: bool, x: int, y: int, way_in: str) -> None: ...
+
+    def auto_came_out_of_room(self, in_dark_world: bool, x: int, y: int, room: int) -> None: ...
 
 
 class TrackerUI(Protocol):
@@ -281,6 +285,9 @@ class Game:
     # The dungeon entrance the player has just walked out by, as the randomizer names it, until where they are
     # outside is read. None at any other time
     came_out_by: str | None = None
+    # The room of the last reading taken in a cave or a house, until where the player is outside is read. None at any
+    # other time
+    cave_room: int | None = None
     # These outlast leaving a dungeon
     was_transitioning: bool = False
     was_falling: bool = False
@@ -366,6 +373,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             if mode not in FILE_MODES or mode in RESPAWN_MODES:
                 game.outside = None
                 game.came_out_by = None
+                game.cave_room = None
             if mode not in FILE_MODES:
                 await asyncio.sleep(0.1)
                 continue
@@ -455,15 +463,22 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     ui.overworld.auto_move_player(*game.outside)
                     if game.came_out_by is not None:
                         # The first reading of where the player is since they walked out of a dungeon
-                        ui.overworld.auto_came_out(*game.outside, game.came_out_by)
+                        ui.overworld.auto_came_out_of_dungeon(*game.outside, game.came_out_by)
                         game.came_out_by = None
+                    if game.cave_room is not None:
+                        # And since they walked out of a cave or a house
+                        ui.overworld.auto_came_out_of_room(*game.outside, game.cave_room)
+                        game.cave_room = None
             else:
-                game.came_out_by = None
-                if game.outside is not None:
+                # Declared for the type checker, which does not keep the attribute's type through this loop
+                came_in_at: tuple[bool, int, int] | None = game.outside
+                if came_in_at is not None:
                     # The first reading indoors. "entrance" is the number of the interior the player came in to
-                    ui.overworld.auto_entered(*game.outside, int(data["entrance"], 16))
+                    ui.overworld.auto_entered(*came_in_at, int(data["entrance"], 16))
                     game.outside = None
                 ui.overworld.clear_player()
+                game.came_out_by = None
+                game.cave_room = None if data["dungeon"] in dungeon_ids else number_of(data["room"])
 
             if data["dungeon"] not in dungeon_ids.keys() or data["indoors"] != "01":
                 if (

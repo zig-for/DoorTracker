@@ -127,6 +127,7 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     TickBox("tracking", "Auto-tracking"),
                     Buttons((("reconnect", "Reconnect to SNI"),)),
                     Dropdown("device", "Device", refresh="refresh_devices"),
+                    Option("track_entrances", "Autotrack Entrances", "With Entrance Shuffle: an entrance is recorded when the player goes in or comes out by it"),
                     Option("map_reveals", "Map Reveals Rooms", "Once a dungeon's map is held, its tab gets its rooms, links and entrances from the game"),
                     Option("compass_reveals", "Compass Reveals Bosses", "Once a dungeon's compass is held, each boss room on its tab shows its boss"),
                     Buttons((("reveal_all", "Cheat: Reveal All Tiles"),)),
@@ -194,6 +195,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # The Tracking panel
     "tracking": True,  # the Auto-tracking checkbox. Tracker.connected says whether a game is connected
     "device": None,  # the device the user last picked
+    "track_entrances": True,
     "map_reveals": False,
     "compass_reveals": False,
 }

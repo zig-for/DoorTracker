@@ -37,12 +37,13 @@ def door_facing(facing, avoid=None):
 
 
 def reading(
-    tile, x, y, lamp=True, transitioning=False, on_stairs=False, layer="00", indoors=True, seed="0102030405", falling=False, dungeon=DUNGEON, entrance="00"
+    tile, x, y, lamp=True, transitioning=False, on_stairs=False, layer="00", indoors=True, seed="0102030405", falling=False, dungeon=DUNGEON, entrance="00", room=None
 ):
     """What the tracker reads from memory with the player at pixel (x, y) of a supertile.
 
     transitioning: passing through a door. on_stairs: going down the stairs inside a room.
     entrance: the number of the entrance the player came in by.
+    room: the number of the room the player is in, if it is not the supertile's.
     """
 
     def coordinate(supertile, pixel):
@@ -60,6 +61,7 @@ def reading(
         "falling": "02" if falling else "00",
         "overworld_area": "00",
         "mirror": "00",
+        "room": (tile[1] * 16 + tile[0] if room is None else room).to_bytes(2, "little").hex(),
         "transitioning": "01" if transitioning or on_stairs else "00",
         "layer": layer,
         "dead": "00",

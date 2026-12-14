@@ -581,9 +581,14 @@ class OverworldMap:
         if self.model.entered(overworld.PlayerOutside(in_dark_world, x, y), interior):
             self._changed()
 
-    def auto_came_out(self, in_dark_world: bool, x: int, y: int, way_in: str) -> None:
+    def auto_came_out_of_dungeon(self, in_dark_world: bool, x: int, y: int, way_in: str) -> None:
         """The player walked out of a dungeon to (x, y) of a world, by the entrance the randomizer gives this name."""
-        if self.model.came_out(overworld.PlayerOutside(in_dark_world, x, y), way_in):
+        if self.model.came_out_of_dungeon(overworld.PlayerOutside(in_dark_world, x, y), way_in):
+            self._changed()
+
+    def auto_came_out_of_room(self, in_dark_world: bool, x: int, y: int, room: int) -> None:
+        """The player walked out of a cave or a house to (x, y) of a world, from the room with this number."""
+        if self.model.came_out_of_room(overworld.PlayerOutside(in_dark_world, x, y), room):
             self._changed()
 
 

@@ -184,6 +184,29 @@ assert STARTING_HOUSE in SINGLE_INTERIORS
 HOLE_INTERIORS = {entrance.own_interior for entrance in ENTRANCES.values() if entrance.is_hole}
 
 
+def _interiors_by_exit_room() -> dict[int, str]:
+    """Room number -> the name of the interior whose door leads outside from that room, for each cave and house that
+    has an exit of its own. The game finds where the player comes out by the number of the room they leave, and no
+    seed changes which room an exit is in. A cave or house without an exit of its own puts the player back at the
+    entrance they came in by. The dungeons are left out: door shuffle puts their entrances in other rooms."""
+    dungeon_interiors = set(DUNGEON_WAYS_IN.values())
+    interiors: dict[int, str] = {}
+    for name, entrance in ENTRANCES.items():
+        _address, exit_data, *_unused = door_addresses[name]
+        interior = INTERIOR_NAMES[entrance.own_interior]
+        # exit_ids has (entrance id, exit id) for an interior with an exit of its own
+        has_own_exit = isinstance(EntranceShuffle2.exit_ids[UNSHUFFLED_TARGETS[name]], tuple)
+        if exit_data is None or not has_own_exit or interior in dungeon_interiors:
+            continue
+        exit_room = exit_data[0]
+        assert exit_room not in interiors, f"{interior} and {interiors[exit_room]} both leave by room {exit_room:#x}"
+        interiors[exit_room] = interior
+    return interiors
+
+
+INTERIORS_BY_EXIT_ROOM = _interiors_by_exit_room()
+
+
 @dataclass(frozen=True)
 class Check:
     """An item location that is not in a dungeon: on the overworld itself, or in a cave or a house."""
@@ -454,19 +477,28 @@ class Overworld:
         """Record that the player went inside at came_from and is now in the interior with this number. The entrance
         they used is the closest hole if the interior is one the player falls into, and the closest door otherwise.
         Returns True if anything changed."""
-        if interior not in INTERIOR_NAMES:
+        if interior not in INTERIOR_NAMES or not self.settings["track_entrances"]:
             return False
         entrance = nearest_entrance(came_from.in_dark_world, came_from.x, came_from.y, ENTRANCE_REACH, interior in HOLE_INTERIORS)
         return entrance is not None and self.record(entrance, INTERIOR_NAMES[interior])
 
-    def came_out(self, came_out_at: PlayerOutside, way_in: str) -> bool:
+    def came_out_of_dungeon(self, came_out_at: PlayerOutside, way_in: str) -> bool:
         """Record that the player walked out of a dungeon to came_out_at, by the entrance with this name in
-        DUNGEON_WAYS_IN. The entrance outside that leads to it is the closest door. Returns True if anything
-        changed."""
-        if way_in not in DUNGEON_WAYS_IN:
+        DUNGEON_WAYS_IN. Returns True if anything changed."""
+        return self._came_out(came_out_at, DUNGEON_WAYS_IN.get(way_in))
+
+    def came_out_of_room(self, came_out_at: PlayerOutside, room: int) -> bool:
+        """Record that the player walked out of a cave or a house to came_out_at, from the room with this number.
+        Returns True if anything changed."""
+        return self._came_out(came_out_at, INTERIORS_BY_EXIT_ROOM.get(room))
+
+    def _came_out(self, came_out_at: PlayerOutside, interior: str | None) -> bool:
+        """Record the door closest to came_out_at as leading to the interior with this name. None: the interior the
+        player left is not known, and nothing is recorded."""
+        if interior is None or not self.settings["track_entrances"]:
             return False
         entrance = nearest_entrance(came_out_at.in_dark_world, came_out_at.x, came_out_at.y, ENTRANCE_REACH, False)
-        return entrance is not None and self.record(entrance, DUNGEON_WAYS_IN[way_in])
+        return entrance is not None and self.record(entrance, interior)
 
     def reached(self) -> overworld_reach.Reached | None:
         """What the player can get to with the items they hold, starting from where the game lets them start. None

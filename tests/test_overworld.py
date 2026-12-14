@@ -399,9 +399,9 @@ def outside(entrance):
     return reading((0, 0), 0, 0, indoors=False, dungeon="ff") | {"gamemode": "09"} | position
 
 
-def inside(interior):
-    """What the tracker reads with the player in a cave or a house, having come in to this interior."""
-    return reading((0, 0), 100, 100, dungeon="ff", entrance=f"{interior:02x}")
+def inside(interior, room=0):
+    """What the tracker reads with the player in a room of a cave or a house, having come in to this interior."""
+    return reading((0, 0), 100, 100, dungeon="ff", entrance=f"{interior:02x}", room=room)
 
 
 def test_walking_in_from_the_overworld_records_the_interior_the_game_names(tracker, monkeypatch):
@@ -442,6 +442,34 @@ def test_walking_out_of_a_dungeon_records_the_entrance_the_player_comes_out_at(t
     steps = [(None, at_the_lobby_door), (None, at_the_lobby_door), (None, outside(SHOP)), (None, outside(SHOP))]
     play(tracker, monkeypatch, steps, outside_first=False)
     assert tracker.overworld.model.found == {SHOP: overworld.DUNGEON_WAYS_IN["Palace of Darkness"]}
+
+
+def test_walking_out_of_a_cave_records_the_entrance_the_player_comes_out_at(tracker, monkeypatch):
+    tracker.set_option("entrance_shuffle", True)
+    # The elder's house has a door at each end, in two rooms. In by the west door and out by the east one
+    west, east = "Elder House (West)", "Elder House (East)"
+    west_room, east_room = 0xF2, 0xF3
+    came_in_to = ENTRANCES[west].own_interior
+    steps = [
+        (None, outside(SHOP)),
+        (None, inside(came_in_to, west_room)),
+        (None, inside(came_in_to, east_room)),
+        (None, outside(WELL_CAVE)),
+        (None, outside(WELL_CAVE)),
+    ]
+    play(tracker, monkeypatch, steps, outside_first=False)
+    assert tracker.overworld.model.found == {SHOP: west, WELL_CAVE: east}
+
+
+def test_nothing_is_recorded_from_the_game_with_autotrack_entrances_off():
+    shuffled = shuffled_overworld()
+    shuffled.settings["track_entrances"] = False
+    assert not shuffled.entered(standing_at(SHOP), ENTRANCES[WELL_CAVE].own_interior)
+    assert not shuffled.came_out_of_room(standing_at(SHOP), 0xF2)
+    assert not shuffled.came_out_of_dungeon(standing_at(SHOP), "Palace of Darkness")
+    assert shuffled.found == {}
+    # An entrance can still be set by hand
+    assert shuffled.record(SHOP, WELL_CAVE)
 
 
 def test_falling_down_a_hole_in_the_dark_world_records_the_interior_the_game_names(tracker, monkeypatch):
