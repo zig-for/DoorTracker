@@ -18,7 +18,7 @@ from gui.Doors.graph_model import CheckState
 from gui.Doors.items import UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
-from gui.Doors.rooms import DOORS, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
+from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
 from gui.qt.pickers import InteriorPicker
 from support import new_tracker
 from test_tracker import play, reading
@@ -710,6 +710,43 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     castle = tracker.maps["Hyrule_Castle"]
     castle.auto_add_lobby("Hyrule Castle Lobby S", "Sanctuary")
     assert castle.model.mirror_route_lobby() == "Hyrule Castle Lobby S"
+
+
+def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it_is_linked_to(tracker):
+    # A seed that shuffles the lobbies and has the sanctuary's room in Desert Palace, which has four entrances
+    tracker.set_option("lobby_shuffle", True)
+    desert = tracker.maps["Desert_Palace"]
+    model = desert.model
+    model.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
+    model.update()
+    desert.auto_add_lobby("Desert West S", "Desert West")
+    desert.auto_add_lobby("Desert East Lobby S", "Desert East")
+    west_entrance_outside = "Desert Palace Entrance (West)"
+
+    def mirror_links():
+        return [link.linked_door for link in model.door_links if link.door == MIRROR_ROUTE]
+
+    # Which entrance the mirror leads to is not known, so it leads to none. The mirror route has a dot to link
+    assert MIRROR_ROUTE in [dot.door for dot in model.door_dots(model.rooms.node(MIRROR_ROUTE))]
+    assert mirror_links() == [] and west_entrance_outside not in tracker.overworld.model.reached().exits
+    # It is linked to the door of an entrance, and to no other door
+    desert.click_door(MIRROR_ROUTE)
+    desert.click_door("Desert West Lobby NW")
+    assert mirror_links() == []
+    desert.click_door("Desert West S")
+    assert mirror_links() == ["Desert West S"]
+    # The player who starts in the sanctuary gets out by that entrance, onto its ledge
+    assert west_entrance_outside in tracker.overworld.model.reached().exits
+    # Nothing leads back to the sanctuary's room by the link
+    assert MIRROR_ROUTE not in model._leads(falls=True)["Desert West S"]
+    # The link goes when its door is no longer an entrance
+    desert.remove_annotation("Desert West S")
+    assert mirror_links() == []
+    # On the map of a dungeon with one entrance there is no dot: the mirror leads to that entrance
+    hera = tracker.maps["Tower_of_Hera"].model
+    hera.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
+    hera.update()
+    assert MIRROR_ROUTE not in [dot.door for dot in hera.door_dots(hera.rooms.node(MIRROR_ROUTE))]
 
 
 def test_every_interior_has_a_name_of_its_own():

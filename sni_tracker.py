@@ -15,7 +15,7 @@ from data.doors_data import dark_tiles, door_coordinates, doors_data
 from gui.Doors import link_sprite, seed_map
 from gui.Doors.logic import DUNGEON_NUMBERS, ITEMS_AT, ITEMS_LENGTH
 from gui.Doors.overworld import CHECK_TABLES, FIRST_DARK_WORLD_AREA
-from gui.Doors.rooms import tile_of
+from gui.Doors.rooms import DOORS, MIRROR_ROUTE, tile_of
 
 # After gui.Doors.logic, which makes the randomizer importable
 from ALttPDoorRandomizer.MultiClient import ITEM_SRAM_SIZE, POT_ITEMS_SRAM_START, SAVEDATA_START, SPRITE_ITEMS_SRAM_START  # noqa: E402
@@ -77,6 +77,7 @@ RESPAWN_MODES = {0x12, 0x17}
 # passed no door: the two for a boss's prize (0x13 from the Eastern, Desert and Hera boss rooms, 0x16 from the
 # others), the warp after Agahnim's first fight (0x15) and Ganon leaving after his second (0x18)
 BOSS_EXIT_MODES = {0x13, 0x15, 0x16, 0x18}
+SANCTUARY_TILE = DOORS[MIRROR_ROUTE].tile  # the supertile of the sanctuary's room
 # The dungeon mode's submodules for the stairs inside a room, up and down, as read. The game counts through them
 # as it does through a door, but no door is passed
 IN_ROOM_STAIRS = {"08", "10"}
@@ -177,6 +178,8 @@ class TrackerMap(Protocol):
     def clear_player(self) -> None: ...
 
     def auto_add_lobby(self, door: str | None, entrance: str | None) -> None: ...
+
+    def auto_link_mirror_exit(self, door: str | None) -> None: ...
 
     def auto_dropped_in(self, tile: tuple[int, int], x: float, y: float, drop: str | None = None) -> None: ...
 
@@ -279,6 +282,9 @@ class Game:
     drop_checks: dict[str, bytes] | None = None  # which pots and enemies the seed made checks of, read from the ROM once
     # Door -> the dungeon entrance the seed has come in by it, as the randomizer names it. Read from the ROM once
     entrance_at: dict[str, str] | None = None
+    # The dungeon entrance the mirror takes the player to from the sanctuary's room, read from the ROM with entrance_at.
+    # None if the ROM names none. It goes on a map only once the player has used the mirror there
+    sanctuary_start_entrance: str | None = None
     # What outside_position_of returned for the last reading taken on the overworld. None once the player is
     # indoors, and after a death or a save and quit
     outside: tuple[bool, int, int] | None = None
@@ -397,8 +403,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 if game.drop_checks is None:
                     drop_checks = game.drop_checks = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.DROP_CHECK_READS)
                 if game.entrance_at is None:
-                    entrances = seed_map.entrance_doors(await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.ENTRANCE_READS))
-                    game.entrance_at = {door: name for name, door in entrances.items()}
+                    entrances_read = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.ENTRANCE_READS)
+                    game.entrance_at = {door: name for name, door in seed_map.entrance_doors(entrances_read).items()}
+                    game.sanctuary_start_entrance = seed_map.sanctuary_start_entrance(entrances_read)
                 if readings_to_check_read == 0:
                     readings_to_check_read = READINGS_PER_CHECK_READ
                     reply = await mem_stub.MultiRead(sni_pb2.MultiReadMemoryRequest(uri=dev_uri, requests=list(check_request.values())))
@@ -565,6 +572,15 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             else:
                 dp_content.clear_player()
 
+            if stay.current_tile == SANCTUARY_TILE and eg_tile != SANCTUARY_TILE:
+                # The player was in the sanctuary's room and is now in another. If they are at the door of the
+                # entrance that a start in the sanctuary comes in by, the mirror took them there: the doors of the
+                # sanctuary's room lead to no entrance's door
+                mirror_door = find_closest_door(current_x, current_y, eg_tile, data["layer"], closest_distance=32)
+                if mirror_door is not None and entrance_at.get(mirror_door) == game.sanctuary_start_entrance:
+                    dp_content.auto_add_lobby(mirror_door, game.sanctuary_start_entrance)
+                    dp_content.auto_link_mirror_exit(mirror_door)
+
             if (stay.previous_tile != eg_tile and stay.previous_tile == None) or (
                 stay.was_mirroring and data["mirror"] != "0f"
             ):
@@ -585,7 +601,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     stay.resumed = False
                     continue
                 # We just entered a new dungeon, add an entrance
-                if eg_tile == (2, 1):
+                if eg_tile == SANCTUARY_TILE:
                     continue
                 new_door = find_closest_door(
                     current_x,

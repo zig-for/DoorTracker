@@ -49,7 +49,7 @@ from gui.Doors.options import (
     parse_settings,
     right_kind,
 )
-from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, WHOLE, Node, Tile, door_vector
+from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, WHOLE, Node, Tile, door_vector
 from gui.Doors.seed_map import SeedMap
 from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
 from gui.Doors.view import Camera
@@ -332,9 +332,10 @@ class DungeonMap:
             self.changed()
 
     def click_door(self, door: str) -> None:
-        """Start a link at this door, or finish the link in progress at it."""
+        """Start a link at this door, or finish the link in progress at it. A door that is an entrance is not linked,
+        but for the mirror route, which is linked to one: see GraphModel.can_link."""
         model, first = self.model, self.selected_door
-        if door in INTERIOR_DOORS or door in model.lobby_door_names():
+        if door in INTERIOR_DOORS or (door in model.lobby_door_names() and MIRROR_ROUTE not in (first, door)):
             return
         if first is None:
             if model.has_target(door) or model.unlinkable(door):
@@ -400,9 +401,9 @@ class DungeonMap:
         return {tile for tile, count in used.items() if count >= eg_tile_multiuse.get(tile, 1)} | set(self.tiles)
 
     def place_beyond(self, door: str) -> tuple[float, float] | None:
-        """The world position for a new supertile on the far side of a door. None if the door is already linked or is
-        an interior door."""
-        if self.model.has_target(door) or door in INTERIOR_DOORS:
+        """The world position for a new supertile on the far side of a door. None if the door is already linked, is
+        an interior door, or is only a way in, which leads to no room."""
+        if self.model.has_target(door) or door in INTERIOR_DOORS or self.model.entrance_only(door):
             return None
         x, y = self.model.port(door)
         dx, dy = door_vector(door) or (1, 0)
@@ -481,6 +482,12 @@ class DungeonMap:
         there, or None if it has none there."""
         added = self.model.auto_add_lobby(door, entrance)
         self.arrived(door, added)
+
+    def auto_link_mirror_exit(self, door: str | None) -> None:
+        """The player used the mirror in the sanctuary's room and came out at this door, the entrance the seed sends
+        them to from there."""
+        if self.model.auto_link_mirror_exit(door):
+            self.changed()
 
     def arrived(self, door: str | None, map_changed: bool = False) -> None:
         """Called when the player enters a room through this door. map_changed: True if the caller has changed the

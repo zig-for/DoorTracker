@@ -146,9 +146,10 @@ class Image:
         self.data[at : at + len(values)] = bytes(values)
 
 
-def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None):
+def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None, sanctuary_start=None):
     """What the tracker reads of a ROM whose doors are joined in these pairs: written as the randomizer's Rom.py
     writes it. Every dungeon entrance is at its own door, but for those in moved: entrance -> the door it is at.
+    sanctuary_start: the entrance a start in the sanctuary comes in by. With none, the ROM names no entrance for it.
     Every boss room has its own boss, but for those in bosses: room -> the boss the seed put there.
     Every fall has its landing written, as in a seed that shuffles them. It is the fall's own, but for those in
     falls and drops: hole that is a door, or drop from outside -> the door it lands at."""
@@ -177,6 +178,8 @@ def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None):
         image[seed_map.ENTRANCE_ROOMS + portal.ent_offset * 2] = portal.current_room()
         at = seed_map.ENTRANCE_SCROLLS + portal.ent_offset * 2
         image[at : at + 2] = bytes(portal.scroll_x())
+        if portal.name == sanctuary_start:
+            image[seed_map.SANCTUARY_START_ENTRANCE] = portal.ent_offset
 
     landing_at = {door: landing for landing, door in seed_map.LANDING_DOORS.items()}
     for hole, (row, own_landing) in seed_map.HOLE_LANDINGS.items():

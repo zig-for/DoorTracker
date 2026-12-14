@@ -139,9 +139,11 @@ async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str 
     elif hit.icon is not None:
         dungeon.remove_annotation(hit.icon)
     elif hit.door is not None:
-        icon = await ui.pick_icon(dungeon, hit.door)
-        if icon:
-            dungeon.annotate(hit.door, icon)
+        # The mirror route's dot is for linking it. What the door is cannot be changed
+        if not model.entrance_only(hit.door):
+            icon = await ui.pick_icon(dungeon, hit.door)
+            if icon:
+                dungeon.annotate(hit.door, icon)
     elif hit.edge is not None:
         # An edge with no link is a fixed connection inside a supertile, which cannot be removed
         if hit.edge.link is not None:

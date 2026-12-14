@@ -31,6 +31,10 @@ OPPOSITE = {Direction.North: Direction.South, Direction.South: Direction.North, 
 # Two bytes for each entrance, by its number: the room it comes into, and how far the screen is scrolled across
 # that room, which says which of the room's south doors it is
 ENTRANCE_ROOMS, ENTRANCE_SCROLLS = 0x14577, 0x14AA9
+# One byte: the number of the entrance the player comes in by when they start the game in the sanctuary, which is
+# also where the mirror takes them from there. A seed that puts the sanctuary's room in another dungeon writes one of
+# that dungeon's entrances here (Rom.py, where it writes world.sanc_portal)
+SANCTUARY_START_ENTRANCE = 0x159A6
 # Where the game keeps the address of its table of each room's sprites, in bank 9, and the bank the randomizer puts
 # every room's list of sprites in: DataTables.py's pointer_addresses["uw_sprites"], and EnemyList.py's
 # write_sprite_data_to_rom
@@ -101,6 +105,7 @@ def _reads() -> dict[str, tuple[int, int]]:
         "links": (min(places), max(places) + 4 - min(places)),  # the longest link is four bytes
         "entrance_rooms": (ENTRANCE_ROOMS + min(numbers) * 2, entrances),
         "entrance_scrolls": (ENTRANCE_SCROLLS + min(numbers) * 2, entrances),
+        "sanctuary_start_entrance": (SANCTUARY_START_ENTRANCE, 1),
         # Where the table of each room's sprites is: the randomizer can move it
         "sprite_table_at": (snes_to_pc(SPRITE_TABLE_AT), 2),
         "landings": (snes_to_pc(LANDING_ROWS_AT), rows * LANDING_ROW_SIZE),
@@ -110,8 +115,9 @@ def _reads() -> dict[str, tuple[int, int]]:
 
 # What to read of a ROM first, by name: (address, length). See next_reads for the rest
 READS = _reads()
-# The part of READS that says which door each dungeon entrance comes in by: what entrance_doors takes
-ENTRANCE_READS = {name: READS[name] for name in ("entrance_rooms", "entrance_scrolls")}
+# The part of READS that says which door each dungeon entrance comes in by, and which entrance a start in the
+# sanctuary comes in by: what entrance_doors and sanctuary_start_entrance take
+ENTRANCE_READS = {name: READS[name] for name in ("entrance_rooms", "entrance_scrolls", "sanctuary_start_entrance")}
 
 
 def _boss_sprites() -> dict[int, str]:
@@ -209,6 +215,16 @@ def entrance_doors(memory: Mapping[str, bytes]) -> dict[str, str]:
         # the entrance's own
         entrances[portal.name] = door.name if door is not None and door.portalAble else portal.door.name
     return entrances
+
+
+def sanctuary_start_entrance(memory: Mapping[str, bytes]) -> str | None:
+    """The dungeon entrance the player comes in by when they start in the sanctuary, as the randomizer names it. None
+    if the ROM has no dungeon entrance's number there.
+
+    memory: what was read of the ROM, by name in ENTRANCE_READS."""
+    _doors, portals = doors_and_portals()
+    names = {portal.ent_offset: portal.name for portal in portals}
+    return names.get(memory["sanctuary_start_entrance"][0])
 
 
 def decode(memory: Mapping[str, bytes]) -> SeedMap:
