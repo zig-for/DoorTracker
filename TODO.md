@@ -9,3 +9,4 @@
 - Handle different entrance shuffle settings
 - View: show out of logic
 - Handle inverted mode
+- Hand tracking with entrance shuffle and lobby shuffle: which entrance of a dungeon the player came out of is not known, only the dungeon ("Desert", not "Desert West")
