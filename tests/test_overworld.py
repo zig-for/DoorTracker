@@ -775,6 +775,10 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     # The link goes when its door is no longer an entrance
     desert.remove_annotation("Desert West S")
     assert mirror_links() == []
+    # A click on an entrance's own icon ends the link too
+    asyncio.run(mouse.left_click(desert, mouse.Hit(icon=MIRROR_ROUTE)))
+    asyncio.run(mouse.left_click(desert, mouse.Hit(icon="Desert East Lobby S")))
+    assert mirror_links() == ["Desert East Lobby S"]
     # On the map of a dungeon with one entrance there is no dot to link: the mirror leads to that entrance
     hera = tracker.maps["Tower_of_Hera"].model
     hera.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
