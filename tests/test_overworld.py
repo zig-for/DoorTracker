@@ -16,7 +16,8 @@ from gui.Doors import drawing, mouse, options, overworld, pictures, style
 from gui.Doors.choices import interior_choices
 from gui.Doors.graph_model import CheckState
 from gui.Doors.items import UNKNOWN_MEDALLION_PICTURE, picture_file
-from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
+from gui.Doors import logic
+from gui.Doors.logic import BEAT_AGAHNIM, ITEMS_AT, ITEMS_LENGTH, MIRROR_SCROLL, READABLE, STARTING_ITEMS, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
 from gui.Doors.rooms import DOORS, ENTRANCES_BY_NODE, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
 from gui.qt.pickers import InteriorPicker
@@ -708,6 +709,11 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     assert [(link.door, link.linked_door) for link in hera.model.door_links] == [(MIRROR_ROUTE, "Hera Lobby S")]
     assert "Hera" in hera.model.ways_out_reached
     assert heras_entrance_outside in tracker.overworld.model.reached().exits
+    # Only with a mirror: the scroll a new map starts with, or the Magic Mirror
+    tracker.set_held(STARTING_ITEMS - {MIRROR_SCROLL}, {})
+    assert "Hera" not in hera.model.ways_out_reached and heras_entrance_outside not in tracker.overworld.model.reached().exits
+    tracker.set_held(logic.items_held(bytes([2 if address == 0x353 else 0 for address in range(ITEMS_AT, ITEMS_AT + ITEMS_LENGTH)])), {})
+    assert "Hera" in hera.model.ways_out_reached
     # In the castle the mirror leads to the sanctuary's own entrance, of the castle's four
     castle = tracker.maps["Hyrule_Castle"]
     castle.auto_add_lobby("Hyrule Castle Lobby S", "Sanctuary")

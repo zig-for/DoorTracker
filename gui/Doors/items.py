@@ -5,7 +5,7 @@ Drawn by gui/qt/items_panel.py and web/items.js.
 from dataclasses import dataclass
 from pathlib import Path
 
-from gui.Doors.logic import BOTTLES, MAGIC_BARS, OPEN_FLOODGATE, PRIZES, SHINING_LIGHT, ZELDA_DELIVERED
+from gui.Doors.logic import BOTTLES, MAGIC_BARS, MIRROR_SCROLL, OPEN_FLOODGATE, PRIZES, SHINING_LIGHT, ZELDA_DELIVERED
 from gui.Doors.randomizer import FOLDER
 
 PICTURES = FOLDER / "data" / "itemgfx"  # the randomizer's item pictures, 32 pixels high
@@ -25,6 +25,7 @@ PICTURE_NAMES = {
     "Cane of Byrna": "Byrna",
     "Cape": "Magic Cape",
     "Titans Mitts": "Titans Mitt",
+    MIRROR_SCROLL: "Map",  # the game draws it as a map
     "Red Shield": "Fire Shield",
     "Magic Upgrade (1/2)": "Half Magic",
     "Magic Upgrade (1/4)": "Quarter Magic",
@@ -73,7 +74,7 @@ MENU = [
     [one("Bow"), Slot(("Blue Boomerang", "Red Boomerang"), together=True), one("Hookshot"), one("Bombs"), Slot(("Mushroom", "Magic Powder"), together=True)],
     [one("Fire Rod"), one("Ice Rod"), one("Bombos"), one("Ether"), one("Quake")],
     [one("Lamp"), one("Hammer"), Slot(("Shovel", "Ocarina"), together=True), one("Bug Catching Net"), one("Book of Mudora")],
-    [Slot(tuple(BOTTLES), counted=True), one("Cane of Somaria"), one("Cane of Byrna"), one("Cape"), one("Magic Mirror")],
+    [Slot(tuple(BOTTLES), counted=True), one("Cane of Somaria"), one("Cane of Byrna"), one("Cape"), Slot((MIRROR_SCROLL, "Magic Mirror"))],
 ]
 ABILITIES = [one("Pegasus Boots"), Slot(("Power Glove", "Titans Mitts")), one("Flippers"), one("Moon Pearl")]
 UPGRADES = [Slot(tuple(MAGIC_BARS))]

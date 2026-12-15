@@ -23,7 +23,7 @@ ICON_ROWS = (
     ("Bombos", "Ether", "Quake", "Hammer", "Shovel", "Ocarina", "Bug Catching Net", "Book of Mudora", "Bottle", "Magic Mirror"),
     ("Cane of Somaria", "Cane of Byrna", "Cape", "Pegasus Boots", "Power Glove", "Titans Mitts", "Flippers", "Moon Pearl", "Key Door", "Big Key Door"),
     ("Fighter Sword", "Master Sword", "Tempered Sword", "Golden Sword", "Blue Shield", "Red Shield", "Mirror Shield", "Green Mail", "Blue Mail", "Red Mail"),
-    ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)"),
+    ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)", "Mirror Scroll"),
 )
 # The most entrances that are walked in by any dungeon has, and the most drops from outside. ways_in puts REACHABLE in
 # this column, after them

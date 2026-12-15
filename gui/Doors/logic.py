@@ -51,6 +51,9 @@ FLUTE_ACTIVATED = "Ocarina (Activated)"
 # The rest are not items either: each holds in a seed with one of the seed's settings, and is held along with the
 # items in such a seed (gui/Doors/seed_settings.py)
 SWORDLESS = "swordless"
+# The mirror that only works inside a dungeon. A seed with doors shuffled starts with it. The game keeps it in the
+# Magic Mirror's slot, as the value below that mirror's: with the Magic Mirror, this is held too
+MIRROR_SCROLL = "Mirror Scroll"
 # Item Functionality is Hard, or Expert: a bottle fills less of the magic bar, and some items do less
 HARD_ITEMS, EXPERT_ITEMS = "hard items", "expert items"
 
@@ -68,6 +71,7 @@ DUNGEONS = [tab for tab in dungeon_worlds if dungeon_name(tab) in dungeon_bigs]
 AT_LEAST = {
     **_SLOTS,
     "Bow": (0x340, 1),
+    MIRROR_SCROLL: (0x353, 1),
     "Power Glove": (0x354, 1),
     "Titans Mitts": (0x354, 2),
     "Pegasus Boots": (0x355, 1),
@@ -136,7 +140,7 @@ def with_hearts(items: frozenset[str], count: int) -> frozenset[str]:
 
 
 # What is held on a new map
-STARTING_ITEMS = with_hearts(frozenset(), FIRST_HEARTS)
+STARTING_ITEMS = with_hearts(frozenset({MIRROR_SCROLL}), FIRST_HEARTS)
 
 
 @dataclass
