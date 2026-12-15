@@ -577,8 +577,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 # entrance that a start in the sanctuary comes in by, the mirror took them there: the doors of the
                 # sanctuary's room lead to no entrance's door
                 mirror_door = find_closest_door(current_x, current_y, eg_tile, data["layer"], closest_distance=32)
-                if mirror_door is not None and entrance_at.get(mirror_door) == game.sanctuary_start_entrance:
-                    dp_content.auto_add_lobby(mirror_door, game.sanctuary_start_entrance)
+                start_entrance = game.sanctuary_start_entrance
+                if mirror_door is not None and start_entrance is not None and entrance_at.get(mirror_door) == start_entrance:
+                    dp_content.auto_add_lobby(mirror_door, start_entrance)
                     dp_content.auto_link_mirror_exit(mirror_door)
 
             if (stay.previous_tile != eg_tile and stay.previous_tile == None) or (

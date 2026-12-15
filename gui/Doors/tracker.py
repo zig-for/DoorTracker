@@ -267,9 +267,10 @@ class DungeonMap:
         marks: Mapping[str, str] | None = None,
         falls: Mapping[str, str] | None = None,
         drops: Mapping[str, str] | None = None,
+        sanctuary_start_entrance: str | None = None,
     ) -> None:
         """Load the dungeon's real layout from the seed; see GraphModel.show_seed."""
-        self.model.show_seed(links, entrances, marks, falls, drops)
+        self.model.show_seed(links, entrances, marks, falls, drops, sanctuary_start_entrance)
         self.camera = None
         self._replaced()
 
@@ -1409,4 +1410,4 @@ class Tracker:
         links = seed.links(self.settings["decoupled_doors"])
         for dungeon in maps:
             entrances = {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[dungeon.model.tab_world]}
-            dungeon.show_seed(links, entrances, marks, seed.falls, seed.drops)
+            dungeon.show_seed(links, entrances, marks, seed.falls, seed.drops, seed.sanctuary_start_entrance)

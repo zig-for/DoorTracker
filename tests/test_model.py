@@ -8,7 +8,7 @@ from gui.Doors import drawing, seed_map
 from gui.Doors.bosses import BOSS_ROOMS
 from gui.Doors.graph_model import THUMB
 from gui.Doors.randomizer import doors_and_portals
-from gui.Doors.rooms import DOORS, DROP_ENDS, DROPS_IN, INTERIOR_DOORS, MANUAL_DROPS, SPLIT, SUPERTILES, EdgeKind, Node, supertile
+from gui.Doors.rooms import DOORS, DROP_ENDS, DROPS_IN, INTERIOR_DOORS, MANUAL_DROPS, MIRROR_ROUTE, SPLIT, SUPERTILES, EdgeKind, Node, supertile
 from support import VANILLA, a_rom, grow, joined_doors, new_model, next_link, open_doors, point_in, positions
 
 # The settings of a seed that shuffles the drops into dungeons from outside
@@ -464,6 +464,18 @@ def test_a_drop_the_player_put_on_a_landing_is_still_there_when_the_seeds_map_is
     # It can still be taken off
     model.remove_annotation(landing)
     assert landing not in model.lobby_door_names()
+
+
+def test_the_seeds_map_has_the_mirror_route_linked_to_the_entrance_its_rom_names():
+    # A seed that has the sanctuary's room in Desert Palace: the palace's back entrance comes in by its south door
+    rom = a_rom(VANILLA, default_one_way_connections, moved={"Desert Back": "Sanctuary S"}, sanctuary_start="Desert Back")
+    seed = seed_map.decode(rom)
+    model = new_model("Desert_Palace", lobby_shuffle=True)
+    entrances = {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]}
+    model.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops, seed.sanctuary_start_entrance)
+    assert [link.linked_door for link in model.door_links if link.door == MIRROR_ROUTE] == ["Sanctuary S"]
+    # Nothing leads back to the sanctuary's room by the link
+    assert MIRROR_ROUTE not in model.link_map().values()
 
 
 def test_where_a_seed_lands_its_falls_is_read_back_from_its_rom_and_shown_on_its_map():

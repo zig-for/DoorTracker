@@ -171,6 +171,9 @@ class SeedMap:
     # holes leaves their landings as the base ROM has them, which need not be one of LANDING_DOORS
     falls: dict[str, str] = field(default_factory=dict)
     drops: dict[str, str] = field(default_factory=dict)
+    # The dungeon entrance a start in the sanctuary comes in by: see sanctuary_start_entrance. None where the seed was
+    # not read from a ROM
+    sanctuary_start_entrance: str | None = None
 
     def links(self, decoupled: bool) -> list[tuple[str, str]]:
         """The doors the seed joined, as (door, the door it leads to).
@@ -272,4 +275,4 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
         door = LANDING_DOORS.get((word(memory["drop_rooms"], at), word(memory["drop_ys"], at), word(memory["drop_xs"], at)))
         if door is not None:
             drops[drop] = door
-    return SeedMap(leads, entrances, bosses, falls, drops)
+    return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory))

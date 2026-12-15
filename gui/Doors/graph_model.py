@@ -809,6 +809,7 @@ class GraphModel:
         marks: Mapping[str, str] | None = None,
         falls: Mapping[str, str] | None = None,
         drops: Mapping[str, str] | None = None,
+        sanctuary_start_entrance: str | None = None,
     ) -> None:
         """This tab's dungeon as the seed made it, in place of the map that was there.
 
@@ -821,6 +822,8 @@ class GraphModel:
         drops: drop from outside -> the door it lands at, in every dungeon, where the seed says. This dungeon's are
         its entrances in a seed that shuffles those drops. With none of them, the drops the player put on landings
         stay.
+        sanctuary_start_entrance: the dungeon entrance a start in the sanctuary comes in by, where the seed says. If
+        it is one of this dungeon's, MIRROR_ROUTE is linked to its door. With none, the link the player made stays.
         What can be walked to from the entrances is this dungeon: the links there are kept, and every room is lit.
         A boss room still on the map keeps its boss, and a kill room its enemies.
         """
@@ -831,7 +834,10 @@ class GraphModel:
             landed_drops = [(drops[drop], drop) for drop in self.drops_in() if drops and drop in drops]
             landed_drops = landed_drops or [(lobby.door, lobby.lobby) for lobby in self.lobby_doors if lobby.lobby in DROPS_IN]
         seeded_falls = dict(falls or {}) if self.settings.get("drop_shuffle") else {}
-        mirror_links = [(link.door, link.linked_door) for link in self.door_links if link.door == MIRROR_ROUTE]  # no seed read has these
+        if sanctuary_start_entrance is not None and sanctuary_start_entrance in entrances:
+            mirror_links = [(MIRROR_ROUTE, entrances[sanctuary_start_entrance])]
+        else:
+            mirror_links = [(link.door, link.linked_door) for link in self.door_links if link.door == MIRROR_ROUTE]
         # Trap door marks the player removed
         not_trap_doors = {door for door in kept_trap_doors(self.settings) if DOORS[door].tile in self.tiles and door not in self.special_doors}
         self.reset()
@@ -1162,11 +1168,11 @@ class GraphModel:
         return bool(state and state.is_dark and not state.has_been_lit)
 
     def link_map(self) -> dict[str, str]:
-        """door -> linked door, both directions unless doors are decoupled."""
+        """door -> linked door, both directions unless doors are decoupled. Nothing leads back by the mirror route."""
         links = {}
         for link in self.door_links:
             links[link.door] = link.linked_door
-            if not self.decoupled():
+            if not self.decoupled() and link.door != MIRROR_ROUTE:
                 links.setdefault(link.linked_door, link.door)
         return links
 
