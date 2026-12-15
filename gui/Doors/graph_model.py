@@ -1288,8 +1288,10 @@ class GraphModel:
         only_entrance_door = self.mirror_route_lobby()
         if only_entrance_door is not None and DOORS[MIRROR_ROUTE].tile in self.tiles:
             wanted = [(MIRROR_ROUTE, only_entrance_door)]
-        else:
+        elif self.seed_picks_mirror_entrance():
             wanted = [(link.door, link.linked_door) for link in current if self.can_link(link.door, link.linked_door)]
+        else:
+            wanted = []
         if [(link.door, link.linked_door) for link in current] != wanted:
             other_links = [link for link in self.door_links if link not in current]
             self.door_links = other_links + [Link(door, linked_door) for door, linked_door in wanted]
