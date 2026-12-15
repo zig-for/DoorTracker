@@ -14,7 +14,7 @@ from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
-from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, MIRROR_ROUTE_ENTRANCE,SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
@@ -245,8 +245,9 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
         if lobby is None:
             found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
         elif node not in ENTRANCES_BY_NODE:
-            # The mirror route's marker, which has no node of its own
-            found.append(DoorIcon(door, node, *model.port_offset(door), lobby.lobby, lobby.lobby, None))
+            # The mirror route's marker, which has no node of its own. It keeps its picture when the player has
+            # marked it as a place they can get to
+            found.append(DoorIcon(door, node, *model.port_offset(door), MIRROR_ROUTE_ENTRANCE, lobby.lobby, None))
         else:
             corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
             found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, lobby.lobby, corners))

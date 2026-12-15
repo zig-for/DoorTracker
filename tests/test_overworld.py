@@ -714,6 +714,9 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     assert "Hera" not in hera.model.ways_out_reached and heras_entrance_outside not in tracker.overworld.model.reached().exits
     tracker.set_held(logic.items_held(bytes([2 if address == 0x353 else 0 for address in range(ITEMS_AT, ITEMS_AT + ITEMS_LENGTH)])), {})
     assert "Hera" in hera.model.ways_out_reached
+    # Marked as a place the player can get to, the mirror route keeps its picture
+    hera.annotate(MIRROR_ROUTE, REACHABLE)
+    assert [icon.picture for icon in drawing.door_icons(hera.model) if icon.door == MIRROR_ROUTE] == [MIRROR_ROUTE_ENTRANCE]
     # The sanctuary's room is removed like any other the player placed, and the mirror route and its link go with it
     assert hera.model.remove_tile(DOORS[MIRROR_ROUTE].tile)
     hera.model.update()
