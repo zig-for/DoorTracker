@@ -77,6 +77,8 @@ RESPAWN_MODES = {0x12, 0x17}
 # passed no door: the two for a boss's prize (0x13 from the Eastern, Desert and Hera boss rooms, 0x16 from the
 # others), the warp after Agahnim's first fight (0x15) and Ganon leaving after his second (0x18)
 BOSS_EXIT_MODES = {0x13, 0x15, 0x16, 0x18}
+# What the "mirror" reading is taken to be part way through a warp by the mirror. This has not been checked in the game
+MIRRORING = "f7"
 SANCTUARY_TILE = DOORS[MIRROR_ROUTE].tile  # the supertile of the sanctuary's room
 # The dungeon mode's submodules for the stairs inside a room, up and down, as read. The game counts through them
 # as it does through a door, but no door is passed
@@ -447,14 +449,13 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     await asyncio.sleep(0.1)
                     continue
 
+            # Looked for in every mode: which mode the game is in during a warp by the mirror is not known
+            if data["mirror"] == MIRRORING:
+                stay.was_mirroring = True
+
             if mode not in WALKING_MODES:
                 if mode in BOSS_EXIT_MODES:
                     stay.boss_just_killed = True
-                    await asyncio.sleep(0.1)
-                    continue
-                if data["mirror"] == "f7":
-                    stay.was_mirroring = True
-
                 await asyncio.sleep(0.1)
                 continue
 
@@ -572,19 +573,11 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             else:
                 dp_content.clear_player()
 
-            if stay.current_tile == SANCTUARY_TILE and eg_tile != SANCTUARY_TILE:
-                # The player was in the sanctuary's room and is now in another. If they are at the door of the
-                # entrance that a start in the sanctuary comes in by, the mirror took them there: the doors of the
-                # sanctuary's room lead to no entrance's door
-                mirror_door = find_closest_door(current_x, current_y, eg_tile, data["layer"], closest_distance=32)
-                start_entrance = game.sanctuary_start_entrance
-                if mirror_door is not None and start_entrance is not None and entrance_at.get(mirror_door) == start_entrance:
-                    dp_content.auto_add_lobby(mirror_door, start_entrance)
-                    dp_content.auto_link_mirror_exit(mirror_door)
-
             if (stay.previous_tile != eg_tile and stay.previous_tile == None) or (
-                stay.was_mirroring and data["mirror"] != "0f"
+                stay.was_mirroring and data["mirror"] not in ("0f", MIRRORING)
             ):
+                # The room the player used the mirror in, if that is how they got here
+                mirrored_from = stay.current_tile if stay.was_mirroring else None
                 stay.previous_tile = eg_tile
                 stay.current_tile = eg_tile
                 if stay.fell_in:
@@ -601,18 +594,23 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     game.was_dead = False
                     stay.resumed = False
                     continue
-                # We just entered a new dungeon, add an entrance
-                if eg_tile == SANCTUARY_TILE:
+                # We just entered a new dungeon, or the mirror put us back at its entrance: add an entrance
+                arrived_by_mirror, stay.was_mirroring = stay.was_mirroring, False
+                if eg_tile == SANCTUARY_TILE and not arrived_by_mirror:
+                    # A start in the sanctuary's room, which no door was come in by
                     continue
                 new_door = find_closest_door(
                     current_x,
                     current_y,
                     eg_tile,
                     data["layer"],
-                    closest_distance=32 if stay.was_mirroring else 128,
+                    closest_distance=32 if arrived_by_mirror else 128,
                 )
                 dp_content.auto_add_lobby(new_door, entrance_at.get(new_door))
-                stay.was_mirroring = False
+                start_entrance = game.sanctuary_start_entrance
+                if mirrored_from == SANCTUARY_TILE and start_entrance is not None and entrance_at.get(new_door) == start_entrance:
+                    # The mirror took the player from the sanctuary's room to the entrance a start there comes in by
+                    dp_content.auto_link_mirror_exit(new_door)
 
             elif (stay.previous_tile != eg_tile and stay.previous_tile != None) or game.was_transitioning:
                 game.was_transitioning = False
