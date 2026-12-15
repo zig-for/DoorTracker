@@ -32,13 +32,13 @@ class Hit:
 def door_of(dungeon: DungeonMap, hit: Hit) -> str | None:
     """The door that a click on this hit acts on: hit.door, or the door of an annotation icon. None for an entrance
     icon and for anything that is not a door. The mirror route's icon is on its dot, and counts as the door where
-    the player links it: see GraphModel.seed_picks_mirror_entrance. While its link is in progress an entrance icon
+    the player links it: see GraphModel.mirror_route_is_linked_by_hand. While its link is in progress an entrance icon
     counts as the entrance's door, which the link ends at."""
     model = dungeon.model
     if hit.icon is None:
         return hit.door
     if hit.icon == MIRROR_ROUTE:
-        is_a_door_to_click = model.seed_picks_mirror_entrance()
+        is_a_door_to_click = model.mirror_route_is_linked_by_hand()
     else:
         is_a_door_to_click = hit.icon not in model.lobby_door_names() or dungeon.selected_door == MIRROR_ROUTE
     return hit.icon if is_a_door_to_click else hit.door

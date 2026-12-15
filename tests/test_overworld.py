@@ -779,11 +779,15 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     asyncio.run(mouse.left_click(desert, mouse.Hit(icon=MIRROR_ROUTE)))
     asyncio.run(mouse.left_click(desert, mouse.Hit(icon="Desert East Lobby S")))
     assert mirror_links() == ["Desert East Lobby S"]
-    # On the map of a dungeon with one entrance there is no dot to link: the mirror leads to that entrance
-    hera = tracker.maps["Tower_of_Hera"].model
-    hera.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
-    hera.update()
-    assert MIRROR_ROUTE not in [dot.door for dot in hera.door_dots(hera.rooms.node(MIRROR_ROUTE))]
+    # On the map of a dungeon with one entrance the mirror leads to that entrance. Linking the mirror route to a door
+    # says the door is its door
+    hera = tracker.maps["Tower_of_Hera"]
+    hera.model.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
+    hera.model.add_tile(DOORS["Hera Lobby S"].tile, has_been_lit=True)
+    asyncio.run(mouse.left_click(hera, mouse.Hit(icon=MIRROR_ROUTE)))
+    hera.click_door("Hera Lobby S")
+    assert ("Hera Lobby S", "Hera") in [(lobby.door, lobby.lobby) for lobby in hera.model.lobby_doors]
+    assert [(link.door, link.linked_door) for link in hera.model.door_links] == [(MIRROR_ROUTE, "Hera Lobby S")]
 
 
 def test_every_interior_has_a_name_of_its_own():
