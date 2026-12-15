@@ -42,8 +42,6 @@ INTERIOR_COLOUR = "#222"  # line colour of a connection inside a supertile
 ENTRANCE_WITH_SOMETHING_INSIDE = "#2979ff"
 CAVE_LINE_EDGE = "white"  # along each side of the line between two entrances of a cave, on the overworld's picture
 OUTLINE = "#111"  # outline colour of door dots, checks and plates
-UNUSABLE_ICON_OPACITY = 0.3  # how opaque the mirror route's picture is while the player cannot use the route
-
 
 @dataclass(frozen=True)
 class DoorStyle:

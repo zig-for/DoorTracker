@@ -46,7 +46,7 @@ from gui.Doors.view import MAX_ZOOM, MIN_ZOOM
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, EnemySpot, GraphModel
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, EdgeKind, Node, Tile, supertile
 from gui.Doors.style import BACKGROUND, DOOR_RADIUS, DOOR_SELECTED, DOOR_STYLES, EDGE_FADED, PLAYER
-from gui.qt.items_panel import ItemsPanel, picture
+from gui.qt.items_panel import ItemsPanel, greyed, picture
 
 if TYPE_CHECKING:
     from DoorsTracker import MainWindow
@@ -604,8 +604,9 @@ class IconItem(QGraphicsItem):
         self.door = icon.door
         self.hit = Hit(icon=icon.door)
         self.icon = page.assets.icon(icon.picture)
+        self.greyed_icon = greyed(self.icon, opacity=1.0) if self.icon is not None else None
         self.lobby = icon.lobby
-        self.picture_opacity = icon.opacity
+        self.door_icon = icon
         self.spot = QPointF(icon.x, icon.y)
         self.corners = icon.corners
 
@@ -659,9 +660,10 @@ class IconItem(QGraphicsItem):
             draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() + middle - 8, 16, 16), self.icon)
             painter.restore()
         elif self.icon is not None:
-            painter.setOpacity(self.picture_opacity)
-            draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), self.icon)
-            painter.setOpacity(1.0)
+            picture_drawn = self.icon
+            if self.greyed_icon is not None and drawing.picture_is_greyed(self.page.model, self.door_icon):
+                picture_drawn = self.greyed_icon
+            draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), picture_drawn)
         if self.lobby:
             lod = option.levelOfDetailFromTransform(painter.worldTransform())
             if lod * 10 >= 5:

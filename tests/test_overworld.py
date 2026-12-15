@@ -720,13 +720,14 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     assert (MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE) in [(lobby.door, lobby.lobby) for lobby in hera.model.lobby_doors]
     assert len(hera.model.door_links) == 1
 
-    def mirror_opacity():
-        return [icon.opacity for icon in drawing.door_icons(hera.model) if icon.door == MIRROR_ROUTE]
+    def mirror_is_greyed():
+        return [drawing.picture_is_greyed(hera.model, icon) for icon in drawing.door_icons(hera.model) if icon.door == MIRROR_ROUTE]
 
-    # Its picture is faint while the player cannot start in the sanctuary, as in a standard seed before Zelda is there
-    assert mirror_opacity() == [1.0]
+    # Its picture is greyed out while the player cannot start in the sanctuary, as in a standard seed before Zelda is
+    # there
+    assert mirror_is_greyed() == [False]
     tracker.set_option("mode", "standard")
-    assert mirror_opacity() == [style.UNUSABLE_ICON_OPACITY]
+    assert mirror_is_greyed() == [True]
     tracker.set_option("mode", "open")
     # The sanctuary's room is removed like any other the player placed, and the mirror route and its link go with it
     assert hera.model.remove_tile(DOORS[MIRROR_ROUTE].tile)

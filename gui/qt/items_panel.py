@@ -47,13 +47,13 @@ def picture(name: str, screen_ratio: float = 1.0) -> QPixmap:
     return read
 
 
-def greyed(lit: QPixmap) -> QPixmap:
-    """A picture as a placeholder: grey and faint."""
+def greyed(lit: QPixmap, opacity: float = 0.4) -> QPixmap:
+    """A picture in grey. As a placeholder in the items panel it is faint too. opacity: 1 for not faint."""
     faint = QPixmap(lit.size())
     faint.setDevicePixelRatio(lit.devicePixelRatio())
     faint.fill(Qt.GlobalColor.transparent)
     painter = QPainter(faint)
-    painter.setOpacity(0.4)
+    painter.setOpacity(opacity)
     painter.drawImage(0, 0, lit.toImage().convertToFormat(QImage.Format.Format_Grayscale8))
     # The grey copy has lost what was see-through: cut it back to the picture's shape
     painter.setOpacity(1.0)

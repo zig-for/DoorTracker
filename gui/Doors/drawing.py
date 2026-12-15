@@ -86,9 +86,6 @@ class DoorIcon:
     # picture. So is an annotation on a hole or on where one lands, which shows the part of its picture that is in
     # the triangle
     corners: Corners = ()
-    # How opaque the picture is drawn, from 0 to 1. The mirror route's is faint while the player cannot start in the
-    # sanctuary
-    opacity: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -248,11 +245,18 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
             found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
         elif node not in ENTRANCES_BY_NODE:
             # The mirror route's marker, which has no node of its own: drawn at its door, as an annotation is
-            found.append(DoorIcon(door, node, *model.port_offset(door), lobby.lobby, None, opacity=style.UNUSABLE_ICON_OPACITY if model.assumed(door) else 1.0))
+            found.append(DoorIcon(door, node, *model.port_offset(door), lobby.lobby, None))
         else:
             corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
             found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
     return found
+
+
+def picture_is_greyed(model: GraphModel, icon: DoorIcon) -> bool:
+    """Whether an icon's picture is drawn in grey. The mirror route's marker is, while the player cannot use the
+    route. That changes with what the player holds and has
+    done, with the map as it is, so it is asked each time the icon is drawn."""
+    return icon.lobby is None and model.assumed(icon.door)
 
 
 def counts(model: GraphModel, node: Node, drops_left: Sequence[Drop]) -> list[Count]:

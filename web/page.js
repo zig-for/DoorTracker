@@ -495,9 +495,9 @@ function drawIcons(readable) {
       drawSquare(x, y, icon.lobby ? 20 : 18, icon.assumed ? "black" : "white", icon.lobby ? "#111" : "white", icon.lobby ? 2 : 1);
       const image = icon.assumed || !icon.picture ? null : picture(icon.picture);
       if (image) {
-        context.globalAlpha = icon.opacity;
+        if (icon.greyed) context.filter = "grayscale(1)";
         context.drawImage(image, x - 8, y - 8, 16, 16);
-        context.globalAlpha = 1;
+        context.filter = "none";
       } else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
     }
     if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + 23, 10, "white", "center", 3);
