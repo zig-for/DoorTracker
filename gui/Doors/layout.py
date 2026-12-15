@@ -468,7 +468,7 @@ def relax(
             if not improved:
                 break
 
-    if cold and iterations and all(mobility):
+    if cold and iterations and n and all(mobility):
         # Cancel net drift
         shift_x = sum((xs[i] - start_x[i]) * weight[i] for i in range(n)) / total_weight
         shift_y = sum((ys[i] - start_y[i]) * weight[i] for i in range(n)) / total_weight

@@ -443,6 +443,21 @@ def test_each_entrance_is_on_its_own_door_unless_the_lobbies_are_shuffled():
     castle.update()
     assert DOORS["Sanctuary S"].tile not in castle.tiles
 
+    # In a seed that shuffles the drops as well, no room of the castle is fixed, and its map is left empty. An empty
+    # map can still be settled, as the window does on a timer
+    castle = new_model("Hyrule_Castle", drop_shuffle=True)
+    castle.settings["lobby_shuffle"] = True
+    castle.drops_in_shuffle_changed()
+    castle.lobby_shuffle_changed()
+    castle.update()
+    assert not castle.tiles
+    castle.settle(3)
+    # Also after the last room, which had an entrance, is removed
+    castle.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
+    castle.annotate("Sanctuary S", "Sanctuary", dungeon_lobbies[castle.tab_world])
+    assert castle.remove_tile(DOORS["Sanctuary S"].tile)
+    castle.settle(3)
+
 
 def test_a_room_that_nothing_links_to_the_map_is_put_near_the_middle_of_the_view():
     model = new_model("Hyrule_Castle", lobby_shuffle=True)

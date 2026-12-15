@@ -503,12 +503,14 @@ class GraphModel:
         """The supertiles the player has tracked something in: a link, an entrance, a mark on a door, or having been
         there.
 
-        unused: entrances that do not count, nor the marks on their doors. Nor does an entrance that _sync_model
-        puts on the map itself: the mirror route, or a drop on its own landing, unless the player marked it.
+        unused: entrances that do not count, nor the marks on their doors. Nor does what _sync_model puts on the
+        map itself: the mirror route, a drop on its own landing unless the player marked it, and the mirror route's
+        link where the seed has no choice of entrance for it.
         """
         put_by_the_map = {lobby.door for lobby in self.lobby_doors if self.entrance_only(lobby.door) and lobby.lobby != REACHABLE}
         unused = put_by_the_map | set(unused)
-        tracked = {door for link in self.door_links for door in (link.door, link.linked_door)}
+        tracked_links = [link for link in self.door_links if link.door != MIRROR_ROUTE or self.seed_picks_mirror_entrance()]
+        tracked = {door for link in tracked_links for door in (link.door, link.linked_door)}
         tracked |= {lobby.door for lobby in self.lobby_doors if lobby.door not in unused}
         # Skip trap door marks on the original trap doors, which a supertile has from the start
         tracked |= {door for door, icon in self.special_doors.items() if door not in unused and (icon != "Trap Door" or door not in original_blocking_trap_doors)}
