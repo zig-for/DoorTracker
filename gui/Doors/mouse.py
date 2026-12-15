@@ -91,9 +91,9 @@ async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
     door = door_of(dungeon, hit)
     if door is not None:
         dungeon.click_door(door)
-    elif hit.icon is not None and dungeon.model.entrance_only(hit.icon):
-        # A drop or the mirror route has no dot to open the icon picker from, and the only thing to say of it is that
-        # the player can get to it. A right click takes the mark off, as it does any icon
+    elif hit.icon is not None and dungeon.model.entrance_only(hit.icon) and not dungeon.model.marker_is_fixed(hit.icon):
+        # A drop has no dot to open the icon picker from, and the only thing to say of it is that the player can
+        # get to it. A right click takes the mark off, as it does any icon
         dungeon.annotate(hit.icon, REACHABLE)
     elif hit.check is not None:
         dungeon.tracker.set_collected(hit.check, True)
@@ -139,7 +139,8 @@ async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str 
         if model.enemy_shuffle:
             dungeon.set_enemy(*hit.enemy, None)
     elif hit.icon is not None:
-        dungeon.remove_annotation(hit.icon)
+        if not model.marker_is_fixed(hit.icon):
+            dungeon.remove_annotation(hit.icon)
     elif hit.door is not None:
         # The mirror route's dot is for linking it. What the door is cannot be changed
         if not model.entrance_only(hit.door):

@@ -14,7 +14,7 @@ from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
-from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, MIRROR_ROUTE_ENTRANCE,SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
@@ -80,13 +80,15 @@ class DoorIcon:
     x: float
     y: float
     picture: str  # icon name, as pictures.icon takes it
-    lobby: str | None  # the entrance's name. None for an annotation
-    name: str | None  # the name drawn under the icon: the entrance's, for a marker on an entrance's node. None for no name
+    lobby: str | None  # the entrance's name, which is drawn under the icon. None for an annotation and for the mirror route
     # The corners of an icon that is a triangle, relative to (x, y). Empty for any other icon, which is a square.
     # The marker of a drop into the dungeon from outside is one, with a smaller black triangle in it in place of its
     # picture. So is an annotation on a hole or on where one lands, which shows the part of its picture that is in
     # the triangle
     corners: Corners = ()
+    # How opaque the picture is drawn, from 0 to 1. The mirror route's is faint while the player cannot start in the
+    # sanctuary
+    opacity: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -243,14 +245,13 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
             continue
         lobby = lobbies.get(door)
         if lobby is None:
-            found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
+            found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
         elif node not in ENTRANCES_BY_NODE:
-            # The mirror route's marker, which has no node of its own. It keeps its picture when the player has
-            # marked it as a place they can get to
-            found.append(DoorIcon(door, node, *model.port_offset(door), MIRROR_ROUTE_ENTRANCE, lobby.lobby, None))
+            # The mirror route's marker, which has no node of its own: drawn at its door, as an annotation is
+            found.append(DoorIcon(door, node, *model.port_offset(door), lobby.lobby, None, opacity=style.UNUSABLE_ICON_OPACITY if model.assumed(door) else 1.0))
         else:
             corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
-            found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, lobby.lobby, corners))
+            found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
     return found
 
 

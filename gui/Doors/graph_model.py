@@ -448,6 +448,11 @@ class GraphModel:
         the original game is not one: it is a landing like any other, with a dot to link a hole to."""
         return door == MIRROR_ROUTE or (door in DROPS_IN and not self.shuffles_drops_in())
 
+    def marker_is_fixed(self, door: str) -> bool:
+        """Whether the marker on a door is not the player's to change or take off: the mirror route's. Whether the
+        player can use the route is worked out, and shown by how its marker is drawn."""
+        return door == MIRROR_ROUTE
+
     def drops_in_shuffle_changed(self) -> None:
         """Bring the map in line with shuffles_drops_in(), after a setting it goes by has changed. Call update()
         after it.
@@ -1222,15 +1227,16 @@ class GraphModel:
             for door in unfound:
                 self.special_doors.pop(door, None)
 
-        # The sanctuary mirror route is always an entrance. So is a drop from outside, where its landing is its own.
-        # One the player has marked as a place they can get to is that instead
+        # The sanctuary mirror route is always an entrance. So is a drop from outside, where its landing is its own:
+        # a drop the player has marked as a place they can get to is that instead
         lobby_doors = self.lobby_door_names()
         for tile in list(self.tiles):
             for door in supertile(tile).doors:
                 if door.startswith("Sanctuary"):
                     self.sanc_dungeon = True
-                    if MIRROR_ROUTE in DOORS and MIRROR_ROUTE not in lobby_doors:
-                        self.add_lobby_door(MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE)
+                    if MIRROR_ROUTE in DOORS and LobbyDoor(MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE) not in self.lobby_doors:
+                        # Also in place of a mark on it from a file of a version that let the player mark it
+                        self._put_entrance(MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE)
                         lobby_doors.append(MIRROR_ROUTE)
                 if door in self.drops_in() and self.entrance_only(door) and door not in lobby_doors:
                     self.add_lobby_door(door, door)

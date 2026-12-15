@@ -342,7 +342,7 @@ class Page:
                 # None: page.js draws "?"
                 "picture": None if icon.picture == REACHABLE else icon_path(icon.picture),
                 "lobby": icon.lobby,
-                "name": icon.name,
+                "opacity": icon.opacity,
                 "corners": icon.corners,
                 "assumed": bool(icon.lobby) and model.assumed(icon.door),
                 "text": hover.icon_text(model, icon.door),

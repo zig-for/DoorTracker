@@ -605,7 +605,7 @@ class IconItem(QGraphicsItem):
         self.hit = Hit(icon=icon.door)
         self.icon = page.assets.icon(icon.picture)
         self.lobby = icon.lobby
-        self.name = icon.name
+        self.picture_opacity = icon.opacity
         self.spot = QPointF(icon.x, icon.y)
         self.corners = icon.corners
 
@@ -659,8 +659,10 @@ class IconItem(QGraphicsItem):
             draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() + middle - 8, 16, 16), self.icon)
             painter.restore()
         elif self.icon is not None:
+            painter.setOpacity(self.picture_opacity)
             draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), self.icon)
-        if self.name:
+            painter.setOpacity(1.0)
+        if self.lobby:
             lod = option.levelOfDetailFromTransform(painter.worldTransform())
             if lod * 10 >= 5:
                 font = QFont()
@@ -670,7 +672,7 @@ class IconItem(QGraphicsItem):
                 # Text colour chosen for contrast with the tab background
                 painter.setPen(self.page.text_colour)
                 text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 16, 120, 14)
-                painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.name.replace("_", " "))
+                painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.lobby.replace("_", " "))
 
 
 class LinkItem(QGraphicsPathItem):

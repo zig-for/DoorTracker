@@ -494,10 +494,13 @@ function drawIcons(readable) {
     } else {
       drawSquare(x, y, icon.lobby ? 20 : 18, icon.assumed ? "black" : "white", icon.lobby ? "#111" : "white", icon.lobby ? 2 : 1);
       const image = icon.assumed || !icon.picture ? null : picture(icon.picture);
-      if (image) context.drawImage(image, x - 8, y - 8, 16, 16);
-      else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
+      if (image) {
+        context.globalAlpha = icon.opacity;
+        context.drawImage(image, x - 8, y - 8, 16, 16);
+        context.globalAlpha = 1;
+      } else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
     }
-    if (icon.name && readable) drawText(icon.name.replaceAll("_", " "), x, y + 23, 10, "white", "center", 3);
+    if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + 23, 10, "white", "center", 3);
   }
   const size = scene.countSize;
   scene.rooms.forEach((room, number) => {

@@ -705,14 +705,15 @@ def test_a_drop_or_the_mirror_route_is_no_way_in_until_the_player_can_get_to_it_
     assert ("Sewer Drop", "Sewer Drop") in [(entrance.door, entrance.lobby) for entrance in model.lobby_doors]
     assert model.assumed("Sewer Drop") and model.check_state(name) is CheckState.UNROUTED
 
-    # The same for the mirror route, once the sanctuary is on the map
+    # The mirror route, once the sanctuary is on the map, goes by the overworld's map alone. A mark on it, which a
+    # file of an older version can have, is taken off
     model.add_tile(DOORS[MIRROR_ROUTE].tile)
     assert model.assumed(MIRROR_ROUTE)
     model.annotate(MIRROR_ROUTE, REACHABLE, [])
-    assert not model.assumed(MIRROR_ROUTE)
-    model.remove_annotation(MIRROR_ROUTE)
     assert (MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE) in [(entrance.door, entrance.lobby) for entrance in model.lobby_doors]
     assert model.assumed(MIRROR_ROUTE)
+    model.set_reached_outside({MIRROR_ROUTE_ENTRANCE: True}, frozenset())
+    assert not model.assumed(MIRROR_ROUTE)
 
 
 def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):

@@ -714,9 +714,20 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     assert "Hera" not in hera.model.ways_out_reached and heras_entrance_outside not in tracker.overworld.model.reached().exits
     tracker.set_held(logic.items_held(bytes([2 if address == 0x353 else 0 for address in range(ITEMS_AT, ITEMS_AT + ITEMS_LENGTH)])), {})
     assert "Hera" in hera.model.ways_out_reached
-    # Marked as a place the player can get to, the mirror route keeps its picture
-    hera.annotate(MIRROR_ROUTE, REACHABLE)
-    assert [icon.picture for icon in drawing.door_icons(hera.model) if icon.door == MIRROR_ROUTE] == [MIRROR_ROUTE_ENTRANCE]
+    # The route's marker is not the player's to change: a click on it does nothing, nor does a right click
+    asyncio.run(mouse.left_click(hera, mouse.Hit(icon=MIRROR_ROUTE)))
+    asyncio.run(mouse.right_click(hera, mouse.Hit(icon=MIRROR_ROUTE), 0.0, 0.0))
+    assert (MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE) in [(lobby.door, lobby.lobby) for lobby in hera.model.lobby_doors]
+    assert len(hera.model.door_links) == 1
+
+    def mirror_opacity():
+        return [icon.opacity for icon in drawing.door_icons(hera.model) if icon.door == MIRROR_ROUTE]
+
+    # Its picture is faint while the player cannot start in the sanctuary, as in a standard seed before Zelda is there
+    assert mirror_opacity() == [1.0]
+    tracker.set_option("mode", "standard")
+    assert mirror_opacity() == [style.UNUSABLE_ICON_OPACITY]
+    tracker.set_option("mode", "open")
     # The sanctuary's room is removed like any other the player placed, and the mirror route and its link go with it
     assert hera.model.remove_tile(DOORS[MIRROR_ROUTE].tile)
     hera.model.update()
@@ -748,7 +759,7 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     # Its marker is drawn on that dot, in the sanctuary's room, with no node of its own and no name
     (marker,) = [icon for icon in drawing.door_icons(model) if icon.door == MIRROR_ROUTE]
     assert marker.node == model.rooms.node(MIRROR_ROUTE) and marker.node not in ENTRANCES_BY_NODE
-    assert (marker.x, marker.y) == model.port_offset(MIRROR_ROUTE) and marker.picture == MIRROR_ROUTE_ENTRANCE and marker.name is None
+    assert (marker.x, marker.y) == model.port_offset(MIRROR_ROUTE) and marker.picture == MIRROR_ROUTE_ENTRANCE and marker.lobby is None
     # It is linked to the door of an entrance, and to no other door. A click on the marker starts the link
     asyncio.run(mouse.left_click(desert, mouse.Hit(icon=MIRROR_ROUTE)))
     assert desert.selected_door == MIRROR_ROUTE
