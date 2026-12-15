@@ -77,8 +77,11 @@ RESPAWN_MODES = {0x12, 0x17}
 # passed no door: the two for a boss's prize (0x13 from the Eastern, Desert and Hera boss rooms, 0x16 from the
 # others), the warp after Agahnim's first fight (0x15) and Ganon leaving after his second (0x18)
 BOSS_EXIT_MODES = {0x13, 0x15, 0x16, 0x18}
-# What the "mirror" reading is taken to be part way through a warp by the mirror. This has not been checked in the game
-MIRRORING = "f7"
+# A warp by the mirror inside a dungeon, as read from the game. It starts in the dungeon mode (0x07), in its submodule
+# for the mirror, with the player still where they used it. The game then loads the dungeon again, in the mode it
+# loads a file in (0x05), with the "mirror" reading at this value until the player has been put at the entrance
+MIRROR_SUBMODULE = (0x07, "19")
+MIRROR_RELOAD = (0x05, "f7")
 SANCTUARY_TILE = DOORS[MIRROR_ROUTE].tile  # the supertile of the sanctuary's room
 # The dungeon mode's submodules for the stairs inside a room, up and down, as read. The game counts through them
 # as it does through a door, but no door is passed
@@ -382,6 +385,12 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 game.outside = None
                 game.came_out_by = None
                 game.cave_room = None
+            if (mode, data["submodule"]) == MIRROR_SUBMODULE or (mode, data["mirror"]) == MIRROR_RELOAD:
+                # Nothing else is taken from a reading in the middle of the warp: where the player is in it is not
+                # where they will be
+                stay.was_mirroring = True
+                await asyncio.sleep(0.1)
+                continue
             if mode not in FILE_MODES:
                 await asyncio.sleep(0.1)
                 continue
@@ -448,10 +457,6 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 if mode != 0x09:
                     await asyncio.sleep(0.1)
                     continue
-
-            # Looked for in every mode: which mode the game is in during a warp by the mirror is not known
-            if data["mirror"] == MIRRORING:
-                stay.was_mirroring = True
 
             if mode not in WALKING_MODES:
                 if mode in BOSS_EXIT_MODES:
@@ -574,7 +579,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 dp_content.clear_player()
 
             if (stay.previous_tile != eg_tile and stay.previous_tile == None) or (
-                stay.was_mirroring and data["mirror"] not in ("0f", MIRRORING)
+                stay.was_mirroring and data["mirror"] != "0f"
             ):
                 # The room the player used the mirror in, if that is how they got here
                 mirrored_from = stay.current_tile if stay.was_mirroring else None

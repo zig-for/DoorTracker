@@ -659,11 +659,20 @@ def test_mirroring_out_of_the_sanctuarys_room_links_the_mirror_route_to_the_entr
     west_door = "Desert West S"
     (entry,) = [entry for entry in door_coordinates[DOORS[west_door].tile] if entry["name"] == west_door]
     in_sanctuary = reading(DOORS[MIRROR_ROUTE].tile, 256, 300, dungeon=desert)
-    mirroring = in_sanctuary | {"mirror": sni_tracker.MIRRORING}
     at_west_door = reading(DOORS[west_door].tile, entry["x"], entry["y"], layer=doors_data[west_door][2], dungeon=desert)
+
+    def warp_to(arrived_at):
+        """What the game reads through a warp by the mirror from the sanctuary's room, as it was read from one."""
+        return [
+            (None, in_sanctuary | {"submodule": "19", "mirror": "97"}),
+            (None, in_sanctuary | {"gamemode": "05", "mirror": "f7"}),
+            (None, arrived_at | {"gamemode": "05", "mirror": "07"}),
+            (None, arrived_at | {"submodule": "0f", "transitioning": "01", "mirror": "07"}),
+        ]
+
     # The player starts in the sanctuary's room, which the seed has in Desert Palace, and is next at the west entrance
     walked = [(None, in_sanctuary), (None, in_sanctuary), (None, at_west_door), (None, at_west_door)]
-    mirrored = [*walked[:2], (None, mirroring), *walked[2:]]
+    mirrored = [*walked[:2], *warp_to(at_west_door), *walked[2:]]
 
     def mirror_links():
         return [link.linked_door for link in model.door_links if link.door == MIRROR_ROUTE]
@@ -681,7 +690,7 @@ def test_mirroring_out_of_the_sanctuarys_room_links_the_mirror_route_to_the_entr
     south_door = "Sanctuary S"
     (entry,) = [entry for entry in door_coordinates[DOORS[south_door].tile] if entry["name"] == south_door]
     at_south_door = reading(DOORS[south_door].tile, entry["x"], entry["y"], layer=doors_data[south_door][2], dungeon=desert)
-    steps = [(None, in_sanctuary), (None, in_sanctuary), (None, mirroring), (None, at_south_door), (None, at_south_door)]
+    steps = [(None, in_sanctuary), (None, in_sanctuary), *warp_to(at_south_door), (None, at_south_door), (None, at_south_door)]
     play(tracker, monkeypatch, steps, rom=a_rom([], moved={"Desert West": south_door}, sanctuary_start="Desert West"), outside_first=False)
     assert mirror_links() == [south_door]
 
