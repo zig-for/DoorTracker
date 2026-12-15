@@ -779,6 +779,13 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     asyncio.run(mouse.left_click(desert, mouse.Hit(icon=MIRROR_ROUTE)))
     asyncio.run(mouse.left_click(desert, mouse.Hit(icon="Desert East Lobby S")))
     assert mirror_links() == ["Desert East Lobby S"]
+    # The randomizer does not pick an entrance on a door it has as a dead end
+    model.add_tile(DOORS["Desert Boss SW"].tile, has_been_lit=True)
+    desert.auto_add_lobby("Desert Boss SW", "Desert Back")
+    assert not model.can_link(MIRROR_ROUTE, "Desert Boss SW")
+    # And it always picks one that is on the sanctuary's own door
+    desert.auto_add_lobby("Sanctuary S", "Desert South")
+    assert mirror_links() == ["Sanctuary S"]
     # On the map of a dungeon with one entrance the mirror leads to that entrance. Linking the mirror route to a door
     # says the door is its door
     hera = tracker.maps["Tower_of_Hera"]

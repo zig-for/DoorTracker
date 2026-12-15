@@ -5,7 +5,7 @@ from collections import Counter
 from gui.Doors.drawing import Count, one_way
 from gui.Doors.graph_model import BossSpot, Edge, EnemySpot, GraphModel
 from gui.Doors.logic import Progress
-from gui.Doors.rooms import ENTRANCES_BY_NODE, EdgeKind, Node
+from gui.Doors.rooms import ENTRANCES_BY_NODE, MIRROR_ROUTE, EdgeKind, Node
 
 
 def door_text(model: GraphModel, door: str) -> str:
@@ -58,8 +58,9 @@ def count_text(count: Count) -> str:
 
 
 def icon_text(model: GraphModel, door: str) -> str:
-    """The hover text of a door icon: the door's name and the icon's name. door: the door the icon is on."""
-    return f"{door}: {model.special_doors.get(door, '')}"
+    """The hover text of a door icon: the door's name and the icon's name. door: the door the icon is on. The
+    mirror route's is its name alone."""
+    return door if door == MIRROR_ROUTE else f"{door}: {model.special_doors.get(door, '')}"
 
 
 def linking_text(door: str) -> str:

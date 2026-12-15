@@ -123,6 +123,8 @@ for _pair in interior_doors:
 DROPS_IN = frozenset(DROP_ENTRANCES.values())
 # The doors a seed can make a dungeon entrance that is walked in by: the randomizer puts those on no other door
 LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if door.portalAble)
+# Those the randomizer has as dead ends: little of the dungeon can be got to from an entrance on one
+DEAD_END_LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if door.portalAble and door.deadEnd)
 # Dungeon entrance that is walked in by, as the randomizer names it -> the door it comes in by in the original game.
 # A seed that does not shuffle the lobbies leaves each there
 ORIGINAL_LOBBIES = {portal.name: portal.door.name for portal in doors_and_portals()[1]}

@@ -62,6 +62,7 @@ from gui.Doors.rooms import (
     HOLES,
     Node,
     INTERIOR_DOORS,
+    DEAD_END_LOBBY_DOORS,
     LANDINGS,
     LOBBY_DOORS,
     MANUAL_DROPS,
@@ -389,7 +390,12 @@ class GraphModel:
         The randomizer leads MIRROR_ROUTE to an entrance of the dungeon the sanctuary's room is in (DoorShuffle.py,
         where it sets sanc_portal): the sanctuary's own in the castle, and the dungeon's entrance in a dungeon
         with one. MIRROR_ROUTE is linked to that door once the map has it: see _sync_mirror_link. In a dungeon with
-        several the randomizer picks one, and this is None: see seed_picks_mirror_entrance."""
+        several the randomizer picks one, and this is None: see seed_picks_mirror_entrance. But it always picks an
+        entrance that is on the sanctuary's own door."""
+        own_entrances = set(self._own_lobbies().values())
+        sanctuary_door = ORIGINAL_LOBBIES[SANCTUARY_ENTRANCE]
+        if self.seed_picks_mirror_entrance() and any(lobby.door == sanctuary_door and lobby.lobby in own_entrances for lobby in self.lobby_doors):
+            return sanctuary_door
         entrance = self._only_mirror_entrance()
         return next((lobby.door for lobby in self.lobby_doors if entrance is not None and lobby.lobby == entrance), None)
 
@@ -1012,7 +1018,9 @@ class GraphModel:
             if door != MIRROR_ROUTE or not self.mirror_route_is_linked_by_hand():
                 return False
             if self.seed_picks_mirror_entrance():
-                return linked_door in {lobby.door for lobby in self.lobby_doors if lobby.lobby in self._own_lobbies().values()}
+                # The randomizer does not pick an entrance on a door it has as a dead end
+                walked_in_by = {lobby.door for lobby in self.lobby_doors if lobby.lobby in self._own_lobbies().values()}
+                return linked_door in walked_in_by - DEAD_END_LOBBY_DOORS
             return linked_door in LOBBY_DOORS and linked_door not in self.lobby_door_names() and DOORS[linked_door].tile in self.tiles
         if any(self.unlinkable(end) for end in ends):
             return False
