@@ -14,8 +14,10 @@ UNKNOWN_MEDALLION_PICTURE = "unknown-medallion"  # for a dungeon's medallion tha
 _DATA = Path(__file__).parent.parent.parent / "data"
 OWN_PICTURES = {name: _DATA / "attic" / f"{name}.png" for name in ("attic", "attic-opened")}
 OWN_PICTURES[UNKNOWN_MEDALLION_PICTURE] = _DATA / "medallion" / "unknown.png"
-MIRROR_SCROLL_PICTURE = "mirror-scroll"  # a yellow mirror, as the game draws the scroll. Made by tools/make_mirror_scroll.py
-OWN_PICTURES[MIRROR_SCROLL_PICTURE] = _DATA / "mirror" / "scroll.png"
+# item -> picture name, for the two mirrors. Their pictures are the game's own, made by tools/make_mirrors.py: the
+# scroll is the same mirror in yellow
+MIRROR_PICTURES = {"Magic Mirror": "magic-mirror", MIRROR_SCROLL: "mirror-scroll"}
+OWN_PICTURES |= {picture_name: _DATA / "mirror" / f"{picture_name}.png" for picture_name in MIRROR_PICTURES.values()}
 NUMBERS = _DATA / "numbers"  # the pictures made by tools/make_numbers.py
 RED_CRYSTALS = ("Crystal 5", "Crystal 6")  # the two that the bomb shop asks for
 # item -> picture name, for the items whose picture is not named after the item
@@ -27,7 +29,7 @@ PICTURE_NAMES = {
     "Cane of Byrna": "Byrna",
     "Cape": "Magic Cape",
     "Titans Mitts": "Titans Mitt",
-    MIRROR_SCROLL: MIRROR_SCROLL_PICTURE,
+    **MIRROR_PICTURES,
     "Red Shield": "Fire Shield",
     "Magic Upgrade (1/2)": "Half Magic",
     "Magic Upgrade (1/4)": "Quarter Magic",

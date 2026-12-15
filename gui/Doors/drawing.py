@@ -31,7 +31,8 @@ LANDING_CORNERS: Corners = tuple((x, -y) for x, y in HOLE_CORNERS)
 DROP_MARKER_RADIUS = 20 / (HOLE_CORNERS[1][0] - HOLE_CORNERS[0][0])
 # An annotation on a hole, or on where one lands, is the door's triangle of this radius. It is as wide as the square
 # of an annotation on any other door: 18
-ANNOTATION_RADIUS = 18 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
+MIRROR_ROUTE_PICTURE = "Magic Mirror"  # the icon of the mirror route's marker: the item's
+ANNOTATION_RADIUS =18 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
 
 
 @dataclass(frozen=True)
@@ -244,8 +245,9 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
         if lobby is None:
             found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
         elif node not in ENTRANCES_BY_NODE:
-            # The mirror route's marker, which has no node of its own: drawn at its door, as an annotation is
-            found.append(DoorIcon(door, node, *model.port_offset(door), lobby.lobby, None))
+            # The mirror route's marker, which has no node of its own: drawn at its door, as an annotation is, with
+            # the game's picture of the mirror
+            found.append(DoorIcon(door, node, *model.port_offset(door), MIRROR_ROUTE_PICTURE, None))
         else:
             corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
             found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))

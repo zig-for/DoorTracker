@@ -760,7 +760,7 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     # Its marker is drawn on that dot, in the sanctuary's room, with no node of its own and no name
     (marker,) = [icon for icon in drawing.door_icons(model) if icon.door == MIRROR_ROUTE]
     assert marker.node == model.rooms.node(MIRROR_ROUTE) and marker.node not in ENTRANCES_BY_NODE
-    assert (marker.x, marker.y) == model.port_offset(MIRROR_ROUTE) and marker.picture == MIRROR_ROUTE_ENTRANCE and marker.lobby is None
+    assert (marker.x, marker.y) == model.port_offset(MIRROR_ROUTE) and marker.picture == drawing.MIRROR_ROUTE_PICTURE and marker.lobby is None
     # It is linked to the door of an entrance, and to no other door. A click on the marker starts the link
     asyncio.run(mouse.left_click(desert, mouse.Hit(icon=MIRROR_ROUTE)))
     assert desert.selected_door == MIRROR_ROUTE
