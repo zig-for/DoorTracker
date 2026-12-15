@@ -174,8 +174,9 @@ def test_the_sanctuarys_north_door_is_only_come_in_by():
     assert model.door_state("Sanctuary N") is DoorState.BLOCKED
     model.add_link(*link)
     assert model.door_state("Sewers Pull Switch Down Stairs") is DoorState.BLOCKED
-    # From the sewers: into the sanctuary
-    model = new_model("Hyrule_Castle")
+    # From the sewers: into the sanctuary. In a seed that shuffles the lobbies, so that the sanctuary's own door is
+    # not an entrance from the start
+    model = new_model("Hyrule_Castle", lobby_shuffle=True)
     for door in link:
         model.add_tile(DOORS[door].tile, has_been_lit=True)
     model.add_lobby_door("Sewers Pull Switch Down Stairs", "Sanctuary")
@@ -460,7 +461,8 @@ def test_a_check_the_map_does_not_lead_to_is_unrouted():
 
 def test_a_door_marked_as_somewhere_the_player_can_get_to_is_a_way_in():
     name = "Swamp Palace - Entrance"
-    model = new_model("Swamp_Palace")
+    # In a seed that shuffles the lobbies, so that the palace's own way in is not on the map from the start
+    model = new_model("Swamp_Palace", lobby_shuffle=True)
     model.add_tile(checks[name]["tile"], has_been_lit=True)
     model.update()
     # For the enemies by the chest, which it takes killing
