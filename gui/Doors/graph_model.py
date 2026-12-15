@@ -387,8 +387,8 @@ class GraphModel:
 
         The randomizer leads MIRROR_ROUTE to an entrance of the dungeon the sanctuary's room is in (DoorShuffle.py,
         where it sets sanc_portal): the sanctuary's own in the castle, and the dungeon's entrance in a dungeon
-        with one. In a dungeon with several it picks one. Which one is tracked as a link, and this is None: see
-        mirror_exit_is_linked."""
+        with one. MIRROR_ROUTE is linked to that door once the map has it: see _sync_mirror_link. In a dungeon with
+        several the randomizer picks one, and this is None: see seed_picks_mirror_entrance."""
         if not self.settings.get("lobby_shuffle"):
             return None
         entrances = list(self._own_lobbies().values())
@@ -400,10 +400,11 @@ class GraphModel:
             return None
         return next((lobby.door for lobby in self.lobby_doors if lobby.lobby == entrance), None)
 
-    def mirror_exit_is_linked(self) -> bool:
-        """Whether the entrance the mirror takes the player to from the sanctuary's room is tracked as a link, from
-        MIRROR_ROUTE to the entrance's door: on the map of a dungeon with several entrances that is not the castle,
-        in a seed that shuffles the lobbies. MIRROR_ROUTE then has a dot to link it by."""
+    def seed_picks_mirror_entrance(self) -> bool:
+        """Whether the seed picked the entrance the mirror takes the player to from the sanctuary's room out of
+        several: on the map of a dungeon with several entrances that is not the castle, in a seed that shuffles the
+        lobbies. Which one it is, the player or auto-tracking says, by a link from MIRROR_ROUTE to the entrance's
+        door. MIRROR_ROUTE then has a dot to link it by."""
         entrances = self._own_lobbies().values()
         return bool(self.settings.get("lobby_shuffle")) and SANCTUARY_ENTRANCE not in entrances and len(entrances) > 1
 
@@ -977,12 +978,12 @@ class GraphModel:
 
     def can_link(self, door: str, linked_door: str) -> bool:
         """Whether two doors can be linked by the player. A hole is linked only to where a hole lands, and nothing
-        else is linked to there. MIRROR_ROUTE is linked only where mirror_exit_is_linked, and only to the door of an
-        entrance of the dungeon that is walked in by."""
+        else is linked to there. MIRROR_ROUTE is linked only where seed_picks_mirror_entrance, and only to the door
+        of an entrance of the dungeon that is walked in by."""
         ends = {door, linked_door}
         if MIRROR_ROUTE in ends:
             walked_in_by = {lobby.door for lobby in self.lobby_doors if lobby.lobby in self._own_lobbies().values()}
-            return self.mirror_exit_is_linked() and door == MIRROR_ROUTE and linked_door in walked_in_by
+            return self.seed_picks_mirror_entrance() and door == MIRROR_ROUTE and linked_door in walked_in_by
         if any(self.unlinkable(end) for end in ends):
             return False
         return bool(ends & set(MANUAL_DROPS)) == bool(ends & self.landings())
@@ -1200,11 +1201,8 @@ class GraphModel:
         for door, entrance in self.original_lobbies().items():
             if door in DOORS and entrance not in placed and door not in self.lobby_door_names():
                 self.add_lobby_door(door, entrance)
-        # The mirror route's link stays only while it could be made: its door is still an entrance, and the seed
-        # still has the mirror lead to one that is not known
-        self.door_links = [link for link in self.door_links if MIRROR_ROUTE not in (link.door, link.linked_door) or self.can_link(link.door, link.linked_door)]
 
-        used = [door for link in self.door_links for door in (link.door, link.linked_door)]
+        used =[door for link in self.door_links for door in (link.door, link.linked_door)]
         used += [lobby.door for lobby in self.lobby_doors]
         for door in used:
             if door in DOORS:
@@ -1230,6 +1228,7 @@ class GraphModel:
                         lobby_doors.append(MIRROR_ROUTE)
                 if door in self.drops_in() and self.entrance_only(door) and door not in lobby_doors:
                     self.add_lobby_door(door, door)
+        self._sync_mirror_link()
 
         # Add the supertiles that fixed connections lead to. That can show more parts, which lead further.
         while True:
@@ -1246,6 +1245,23 @@ class GraphModel:
         self.compact = self._compact_nodes()
         self._piece_cache = {}
         self._build_blocks()
+
+    def _sync_mirror_link(self) -> None:
+        """Bring MIRROR_ROUTE's link in line with the map.
+
+        Where the seed has no choice of entrance for the mirror, the link is made here, once the map has both that
+        entrance and the sanctuary's room: see mirror_route_lobby. Where the seed picks one, the link is made by the
+        player or by auto-tracking, and stays only while it could be made: see can_link.
+        """
+        current = [link for link in self.door_links if MIRROR_ROUTE in (link.door, link.linked_door)]
+        only_entrance_door = self.mirror_route_lobby()
+        if only_entrance_door is not None and DOORS[MIRROR_ROUTE].tile in self.tiles:
+            wanted = [(MIRROR_ROUTE, only_entrance_door)]
+        else:
+            wanted = [(link.door, link.linked_door) for link in current if self.can_link(link.door, link.linked_door)]
+        if [(link.door, link.linked_door) for link in current] != wanted:
+            other_links = [link for link in self.door_links if link not in current]
+            self.door_links = other_links + [Link(door, linked_door) for door, linked_door in wanted]
 
     def _reachable_doors(self, both_ways: bool = True) -> set[str]:
         """Doors reachable from the lobbies via regions, fixed connections and links.
@@ -1341,9 +1357,6 @@ class GraphModel:
             for hole, door in HOLE_GROUPS.items():
                 if door in leads:
                     leads[hole] = list(leads[door])
-        mirror_route_lobby = self.mirror_route_lobby()
-        if mirror_route_lobby is not None:
-            leads[MIRROR_ROUTE].append(mirror_route_lobby)
         return leads
 
     def _walk(self, starts: list[str], items: frozenset[str] | None, falls: bool | None = None) -> tuple[dict[str, int], frozenset[str], set[str]]:
@@ -2086,8 +2099,9 @@ class GraphModel:
         """The door dots drawn on a node."""
         dots = []
         for door in self.rooms.doors(node):
-            # A door that is only a way in has no dot, but for the mirror route where it is linked by one
-            if self.hidden(door) or (self.entrance_only(door) and not (door == MIRROR_ROUTE and self.mirror_exit_is_linked())):
+            # A door that is only a way in has no dot, but for the mirror route where it is linked or can be
+            mirror_dot = door == MIRROR_ROUTE and (self.seed_picks_mirror_entrance() or self.has_target(MIRROR_ROUTE))
+            if self.hidden(door) or (self.entrance_only(door) and not mirror_dot):
                 continue
             if not self._door_visible(door):
                 continue

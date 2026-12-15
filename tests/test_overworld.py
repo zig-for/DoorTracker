@@ -701,10 +701,12 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     hera.model.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
     hera.model.update()
     heras_entrance_outside = "Tower of Hera"
-    assert hera.model.mirror_route_lobby() is None and heras_entrance_outside not in tracker.overworld.model.reached().exits
-    # Once the map has the dungeon's entrance, the player who starts in the sanctuary gets out by it, onto the mountain
+    assert hera.model.door_links == [] and heras_entrance_outside not in tracker.overworld.model.reached().exits
+    # Once the map has the dungeon's entrance too, the mirror route is linked to it, and the player who starts in the
+    # sanctuary gets out by it, onto the mountain
     hera.auto_add_lobby("Hera Lobby S", "Hera")
-    assert hera.model.mirror_route_lobby() == "Hera Lobby S" and "Hera" in hera.model.ways_out_reached
+    assert [(link.door, link.linked_door) for link in hera.model.door_links] == [(MIRROR_ROUTE, "Hera Lobby S")]
+    assert "Hera" in hera.model.ways_out_reached
     assert heras_entrance_outside in tracker.overworld.model.reached().exits
     # In the castle the mirror leads to the sanctuary's own entrance, of the castle's four
     castle = tracker.maps["Hyrule_Castle"]
@@ -742,7 +744,7 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     # The link goes when its door is no longer an entrance
     desert.remove_annotation("Desert West S")
     assert mirror_links() == []
-    # On the map of a dungeon with one entrance there is no dot: the mirror leads to that entrance
+    # On the map of a dungeon with one entrance there is no dot to link: the mirror leads to that entrance
     hera = tracker.maps["Tower_of_Hera"].model
     hera.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
     hera.update()
