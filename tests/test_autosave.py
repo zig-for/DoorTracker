@@ -67,7 +67,12 @@ def test_a_change_is_saved_and_the_next_window_gets_the_map_back(open_window, tm
     assert page.items_panel.counts["Turtle_Rock"].text() == "2"
     assert links(second.tracker) == links(first.tracker)
     assert page.model.kept_expanded == dungeon.model.kept_expanded
-    assert positions(page.model) == {node: (round(x, 1), round(y, 1)) for node, (x, y) in positions(dungeon.model).items()}
+    # Positions are saved to a tenth of a unit. A room joined to another is placed again from the other's position
+    # on loading, which need not come out as the same floating point number
+    def to_a_tenth(model):
+        return {node: (round(x, 1), round(y, 1)) for node, (x, y) in positions(model).items()}
+
+    assert to_a_tenth(page.model) == to_a_tenth(dungeon.model)
     assert page.view.camera() == pytest.approx((120, -40, 0.5), abs=0.01)
     # A file from before what is held was saved
     second.tracker.load_data({})
