@@ -12,13 +12,13 @@ from PySide6.QtWidgets import QLabel, QToolButton
 
 from data.doors_data import door_coordinates, doors_data
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import options, overworld, pictures, style
+from gui.Doors import drawing, mouse, options, overworld, pictures, style
 from gui.Doors.choices import interior_choices
 from gui.Doors.graph_model import CheckState
 from gui.Doors.items import UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors.logic import BEAT_AGAHNIM, READABLE, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
-from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
+from gui.Doors.rooms import DOORS, ENTRANCES_BY_NODE, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
 from gui.qt.pickers import InteriorPicker
 from support import new_tracker
 from test_tracker import play, reading
@@ -731,8 +731,13 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     # Which entrance the mirror leads to is not known, so it leads to none. The mirror route has a dot to link
     assert MIRROR_ROUTE in [dot.door for dot in model.door_dots(model.rooms.node(MIRROR_ROUTE))]
     assert mirror_links() == [] and west_entrance_outside not in tracker.overworld.model.reached().exits
-    # It is linked to the door of an entrance, and to no other door
-    desert.click_door(MIRROR_ROUTE)
+    # Its marker is drawn on that dot, in the sanctuary's room, with no node of its own and no name
+    (marker,) = [icon for icon in drawing.door_icons(model) if icon.door == MIRROR_ROUTE]
+    assert marker.node == model.rooms.node(MIRROR_ROUTE) and marker.node not in ENTRANCES_BY_NODE
+    assert (marker.x, marker.y) == model.port_offset(MIRROR_ROUTE) and marker.picture == MIRROR_ROUTE_ENTRANCE and marker.name is None
+    # It is linked to the door of an entrance, and to no other door. A click on the marker starts the link
+    asyncio.run(mouse.left_click(desert, mouse.Hit(icon=MIRROR_ROUTE)))
+    assert desert.selected_door == MIRROR_ROUTE
     desert.click_door("Desert West Lobby NW")
     assert mirror_links() == []
     desert.click_door("Desert West S")

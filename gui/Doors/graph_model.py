@@ -617,12 +617,16 @@ class GraphModel:
 
     def entrance_nodes(self) -> dict[Node, LobbyDoor]:
         """The node of each entrance on the map -> the entrance. An entrance is a node of its own, which a line
-        joins to the door it comes in by."""
-        return {ENTRANCE_NODES[lobby.door]: lobby for lobby in self.lobby_doors if lobby.door in DOORS and DOORS[lobby.door].tile in self.tiles}
+        joins to the door it comes in by. The mirror route has none: its marker is drawn in the sanctuary's room."""
+        return {
+            ENTRANCE_NODES[lobby.door]: lobby
+            for lobby in self.lobby_doors
+            if lobby.door in DOORS and DOORS[lobby.door].tile in self.tiles and lobby.door != MIRROR_ROUTE
+        }
 
     def marker_node(self, door: str) -> Node:
-        """The node that the icon on a door is drawn on: the entrance's node for a door that is an entrance, and
-        the door's own for any other."""
+        """The node that the icon on a door is drawn on: the entrance's node for a door that is an entrance with one,
+        and the door's own for any other."""
         node = ENTRANCE_NODES.get(door)
         return node if node in self.entrance_nodes() else self.rooms.node(door)
 

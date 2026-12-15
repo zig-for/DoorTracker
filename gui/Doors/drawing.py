@@ -75,12 +75,13 @@ class DoorIcon:
 
     door: str
     node: Node  # the node the icon is drawn on: model.marker_node(door)
-    # (x, y): the icon's centre, relative to the node's centre, in world units. An annotation is at its door. An
-    # entrance's marker is in the middle of the entrance's node, and its name is drawn under the node
+    # (x, y): the icon's centre, relative to the node's centre, in world units. An annotation is at its door, and so
+    # is the mirror route's marker. Any other entrance's marker is in the middle of the entrance's node
     x: float
     y: float
     picture: str  # icon name, as pictures.icon takes it
     lobby: str | None  # the entrance's name. None for an annotation
+    name: str | None  # the name drawn under the icon: the entrance's, for a marker on an entrance's node. None for no name
     # The corners of an icon that is a triangle, relative to (x, y). Empty for any other icon, which is a square.
     # The marker of a drop into the dungeon from outside is one, with a smaller black triangle in it in place of its
     # picture. So is an annotation on a hole or on where one lands, which shows the part of its picture that is in
@@ -242,10 +243,13 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
             continue
         lobby = lobbies.get(door)
         if lobby is None:
-            found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
+            found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
+        elif node not in ENTRANCES_BY_NODE:
+            # The mirror route's marker, which has no node of its own
+            found.append(DoorIcon(door, node, *model.port_offset(door), lobby.lobby, lobby.lobby, None))
         else:
             corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
-            found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
+            found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, lobby.lobby, corners))
     return found
 
 

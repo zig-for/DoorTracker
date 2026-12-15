@@ -497,7 +497,7 @@ function drawIcons(readable) {
       if (image) context.drawImage(image, x - 8, y - 8, 16, 16);
       else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
     }
-    if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + 23, 10, "white", "center", 3);
+    if (icon.name && readable) drawText(icon.name.replaceAll("_", " "), x, y + 23, 10, "white", "center", 3);
   }
   const size = scene.countSize;
   scene.rooms.forEach((room, number) => {

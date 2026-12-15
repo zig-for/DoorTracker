@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from data.doors_sprite_data import REACHABLE
 from gui.Doors.graph_model import Edge
-from gui.Doors.rooms import Node, Tile
+from gui.Doors.rooms import MIRROR_ROUTE, Node, Tile
 from gui.Doors.tracker import DungeonMap
 
 # Context menu entries
@@ -31,8 +31,10 @@ class Hit:
 
 def door_of(dungeon: DungeonMap, hit: Hit) -> str | None:
     """The door that a click on this hit acts on: hit.door, or the door of an annotation icon. None for an entrance
-    icon and for anything that is not a door."""
-    if hit.icon is not None and hit.icon not in dungeon.model.lobby_door_names():
+    icon and for anything that is not a door. The mirror route's icon is on its dot, and counts as the door where
+    the player links it: see GraphModel.seed_picks_mirror_entrance."""
+    model = dungeon.model
+    if hit.icon is not None and (hit.icon not in model.lobby_door_names() or (hit.icon == MIRROR_ROUTE and model.seed_picks_mirror_entrance())):
         return hit.icon
     return hit.door
 
@@ -87,12 +89,12 @@ class Press:
 
 async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
     door = door_of(dungeon, hit)
-    if hit.icon is not None and dungeon.model.entrance_only(hit.icon):
+    if door is not None:
+        dungeon.click_door(door)
+    elif hit.icon is not None and dungeon.model.entrance_only(hit.icon):
         # A drop or the mirror route has no dot to open the icon picker from, and the only thing to say of it is that
         # the player can get to it. A right click takes the mark off, as it does any icon
         dungeon.annotate(hit.icon, REACHABLE)
-    elif door is not None:
-        dungeon.click_door(door)
     elif hit.check is not None:
         dungeon.tracker.set_collected(hit.check, True)
     elif hit.boss is not None:
