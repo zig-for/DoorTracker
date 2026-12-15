@@ -15,6 +15,7 @@ from gui.Doors import link_sprite, seed_map
 from gui.Doors.checks import DROPS
 from gui.Doors.graph_model import THUMB
 from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, STARTING_ITEMS
+from gui.Doors.overworld import TAB as OVERWORLD_TAB
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, SUPERTILES
 from gui.Doors.tracker import DISCONNECT, NEW_MAP, OK
@@ -627,6 +628,7 @@ def test_leaving_a_dungeon_makes_the_door_left_by_an_entrance(tracker, monkeypat
 
     assert doors["So"]["name"] not in seen["outside"]["entrances"]
     assert doors["So"]["name"] in seen["end"]["entrances"]
+    assert tracker.shown == OVERWORLD_TAB
 
 
 def test_a_door_walked_in_by_is_named_as_the_entrance_the_rom_has_there(tracker, monkeypatch):

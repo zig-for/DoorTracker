@@ -15,6 +15,7 @@ from data.doors_data import dark_tiles, door_coordinates, doors_data
 from gui.Doors import link_sprite, seed_map
 from gui.Doors.logic import DUNGEON_NUMBERS, ITEMS_AT, ITEMS_LENGTH
 from gui.Doors.overworld import CHECK_TABLES, FIRST_DARK_WORLD_AREA
+from gui.Doors.overworld import TAB as OVERWORLD_TAB
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE, tile_of
 
 # After gui.Doors.logic, which makes the randomizer importable
@@ -494,6 +495,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 game.cave_room = None if data["dungeon"] in dungeon_ids else number_of(data["room"])
 
             if data["dungeon"] not in dungeon_ids.keys() or data["indoors"] != "01":
+                if stay.previous_dungeon in dungeon_ids and data["indoors"] == "00":
+                    # Out of the dungeon by any way: a door, the mirror or a defeated boss
+                    ui.select_dungeon(OVERWORLD_TAB)
                 if (
                     stay.previous_dungeon in dungeon_ids
                     and data["indoors"] == "00"
