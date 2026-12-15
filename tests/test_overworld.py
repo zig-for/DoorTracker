@@ -788,6 +788,9 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     hera.click_door("Hera Lobby S")
     assert ("Hera Lobby S", "Hera") in [(lobby.door, lobby.lobby) for lobby in hera.model.lobby_doors]
     assert [(link.door, link.linked_door) for link in hera.model.door_links] == [(MIRROR_ROUTE, "Hera Lobby S")]
+    # The link goes with the entrance
+    hera.remove_annotation("Hera Lobby S")
+    assert hera.model.door_links == []
 
 
 def test_every_interior_has_a_name_of_its_own():
