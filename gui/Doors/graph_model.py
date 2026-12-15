@@ -33,7 +33,7 @@ from gui.Doors.seed_map import OWN_BOSSES
 from gui.Doors.checks import BIG_KEY_DROPS, Drop, checks
 from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
-from gui.Doors.logic import BIG_KEYS, EITHER, MIRROR_SCROLL, ORANGE, Progress, Rule, combine, holds
+from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
 from gui.Doors.rules import (
     Condition,
     big_key_passages,
@@ -1353,7 +1353,7 @@ class GraphModel:
             for a, b in ways:
                 # A fall is tracked as a link too, and nothing comes up out of a hole. Nor does anything lead back to
                 # the sanctuary's room by the mirror route
-                if b not in ONE_WAY and b != MIRROR_ROUTE:
+                if b not in ONE_WAY:
                     leads[a].append(SHUFFLED_LANDINGS[b].region if b in SHUFFLED_LANDINGS and not falls else b)
         if not falls:
             # A hole that is not a door lands where the door of its group is linked to
@@ -1427,8 +1427,6 @@ class GraphModel:
                         beaten.get(way_out, True),
                         killed.get(way_out, True),
                         big_key if way_out in big_key_passages else True,
-                        # Out of the sanctuary's room by the mirror. The Magic Mirror is held with the scroll
-                        MIRROR_SCROLL if way_out == MIRROR_ROUTE else True,
                     )
                     if items is None or ((not barrier or down & barrier) and all(holds(rule, held, reached) for rule in rules)):
                         # The door whose dot stands for this way out is recorded too: door_state() reads this set to

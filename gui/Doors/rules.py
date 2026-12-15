@@ -37,6 +37,7 @@ from gui.Doors.logic import (
     HARD_ITEMS,
     HEARTS,
     MIRE_MEDALLION,
+    MIRROR_SCROLL,
     OPEN_FLOODGATE,
     ORANGE,
     PYRAMID_OPEN,
@@ -51,6 +52,7 @@ from gui.Doors.logic import (
     negated,
 )
 from gui.Doors.randomizer import doors_and_portals, dungeon_regions, syntax
+from gui.Doors.rooms import MIRROR_ROUTE
 
 # After gui.Doors.randomizer, which makes the randomizer importable
 from ALttPDoorRandomizer import Doors, Rules  # noqa: E402
@@ -487,6 +489,9 @@ def read_bosses() -> dict[str, tuple[Rule, Rule]]:
 # {condition: rule}; what collecting a check takes, once in its region; the region each check is in; and
 # event -> (the region it is done in, what doing it takes)
 passage_rules, seeded_rules, check_rules, check_regions, events = read()
+# Not the randomizer's: it asks nothing for the mirror route, as its seeds with doors shuffled start with the scroll.
+# The Magic Mirror is held with the scroll
+passage_rules[MIRROR_ROUTE] = MIRROR_SCROLL
 crystals = read_crystals()
 door_kind_rules = read_door_kinds()
 # A trap door is no way out, but for these, which are one with whatever their rules take: the ones the randomizer

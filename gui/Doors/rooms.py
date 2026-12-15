@@ -191,8 +191,8 @@ DEFAULT_DOORS = {}
 for _door_set in [logical_connections, interior_doors, falldown_pits, dungeon_warps]:
     DEFAULT_DOORS.update(_door_set)
 DEFAULT_DOORS.update(MANUAL_DROPS)
-# Keys of DEFAULT_DOORS that cannot be gone back through: holes, warps and drops
-ONE_WAY = {name for name, _target in list(falldown_pits) + list(dungeon_warps)} | set(MANUAL_DROPS)
+# What cannot be gone back through: the keys of DEFAULT_DOORS that are holes, warps and drops, and the mirror route
+ONE_WAY = {name for name, _target in list(falldown_pits) + list(dungeon_warps)} | set(MANUAL_DROPS) | {MIRROR_ROUTE}
 # The holes among them. A seed can send a hole somewhere else; a warp always goes where it goes
 HOLES = {name for name, _target in falldown_pits} | set(MANUAL_DROPS)
 # Where the holes that are doors land: only ever fallen onto
