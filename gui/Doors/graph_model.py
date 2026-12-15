@@ -923,7 +923,6 @@ class GraphModel:
         if tile in self.fixed_tiles() or tile not in self.tiles:
             return False
         doors = set(supertile(tile).doors)
-        doors.discard(MIRROR_ROUTE)
         self.door_links = [x for x in self.door_links if x.door not in doors and x.linked_door not in doors]
         self.lobby_doors = [x for x in self.lobby_doors if x.door not in doors]
         for door in doors:

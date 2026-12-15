@@ -714,6 +714,11 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     assert "Hera" not in hera.model.ways_out_reached and heras_entrance_outside not in tracker.overworld.model.reached().exits
     tracker.set_held(logic.items_held(bytes([2 if address == 0x353 else 0 for address in range(ITEMS_AT, ITEMS_AT + ITEMS_LENGTH)])), {})
     assert "Hera" in hera.model.ways_out_reached
+    # The sanctuary's room is removed like any other the player placed, and the mirror route and its link go with it
+    assert hera.model.remove_tile(DOORS[MIRROR_ROUTE].tile)
+    hera.model.update()
+    assert DOORS[MIRROR_ROUTE].tile not in hera.model.tiles and hera.model.door_links == []
+    assert MIRROR_ROUTE not in hera.model.lobby_door_names()
     # In the castle the mirror leads to the sanctuary's own entrance, of the castle's four
     castle = tracker.maps["Hyrule_Castle"]
     castle.auto_add_lobby("Hyrule Castle Lobby S", "Sanctuary")
