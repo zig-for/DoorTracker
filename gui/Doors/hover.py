@@ -64,4 +64,4 @@ def icon_text(model: GraphModel, door: str) -> str:
 
 def linking_text(door: str) -> str:
     """The text the UIs put before the hover text while a link is in progress. door: the link's first door."""
-    return f"Linking {door} — click another door (Esc to cancel)"
+    return f"Linking {door}"
