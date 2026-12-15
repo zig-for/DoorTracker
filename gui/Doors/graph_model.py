@@ -494,12 +494,15 @@ class GraphModel:
             self.remove_tile(tile)
         self.edited = True
 
-    def _tiles_tracked_in(self, unused: Container[str] = ()) -> set[Tile]:
+    def _tiles_tracked_in(self, unused: Iterable[str] = ()) -> set[Tile]:
         """The supertiles the player has tracked something in: a link, an entrance, a mark on a door, or having been
         there.
 
-        unused: entrances that do not count, nor the marks on their doors.
+        unused: entrances that do not count, nor the marks on their doors. Nor does an entrance that _sync_model
+        puts on the map itself: the mirror route, or a drop on its own landing, unless the player marked it.
         """
+        put_by_the_map = {lobby.door for lobby in self.lobby_doors if self.entrance_only(lobby.door) and lobby.lobby != REACHABLE}
+        unused = put_by_the_map | set(unused)
         tracked = {door for link in self.door_links for door in (link.door, link.linked_door)}
         tracked |= {lobby.door for lobby in self.lobby_doors if lobby.door not in unused}
         # Skip trap door marks on the original trap doors, which a supertile has from the start

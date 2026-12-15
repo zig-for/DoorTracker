@@ -434,6 +434,15 @@ def test_each_entrance_is_on_its_own_door_unless_the_lobbies_are_shuffled():
     set_lobby_shuffle(False)
     assert entrances() == own
 
+    # The sanctuary's room goes with the castle's other lobbies: the mirror route the map has on it is not something
+    # the player tracked there
+    castle = new_model("Hyrule_Castle")
+    assert DOORS["Sanctuary S"].tile in castle.tiles
+    castle.settings["lobby_shuffle"] = True
+    castle.lobby_shuffle_changed()
+    castle.update()
+    assert DOORS["Sanctuary S"].tile not in castle.tiles
+
 
 def test_a_room_that_nothing_links_to_the_map_is_put_near_the_middle_of_the_view():
     model = new_model("Hyrule_Castle", lobby_shuffle=True)
