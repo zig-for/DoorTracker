@@ -43,6 +43,7 @@ ENTRANCE_WITH_SOMETHING_INSIDE = "#2979ff"
 CAVE_LINE_EDGE = "white"  # along each side of the line between two entrances of a cave, on the overworld's picture
 OUTLINE = "#111"  # outline colour of door dots, checks and plates
 
+
 @dataclass(frozen=True)
 class DoorStyle:
     fill: str

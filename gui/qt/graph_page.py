@@ -44,7 +44,7 @@ from gui.Doors.drawing import BOSS_SIZE, COUNT_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, EnemySpot, GraphModel
-from gui.Doors.rooms import DUNGEON_BACKGROUNDS, EdgeKind, Node, Tile, supertile
+from gui.Doors.rooms import DUNGEON_BACKGROUNDS, MIRROR_ROUTE, EdgeKind, Node, Tile, supertile
 from gui.Doors.style import BACKGROUND, DOOR_RADIUS, DOOR_SELECTED, DOOR_STYLES, EDGE_FADED, PLAYER
 from gui.qt.items_panel import ItemsPanel, greyed, picture
 
@@ -604,7 +604,8 @@ class IconItem(QGraphicsItem):
         self.door = icon.door
         self.hit = Hit(icon=icon.door)
         self.icon = page.assets.icon(icon.picture)
-        self.greyed_icon = greyed(self.icon, opacity=1.0) if self.icon is not None else None
+        # Only the mirror route's marker is ever drawn in grey: see drawing.picture_is_greyed
+        self.greyed_icon = greyed(self.icon, opacity=1.0) if self.icon is not None and icon.door == MIRROR_ROUTE else None
         self.lobby = icon.lobby
         self.door_icon = icon
         self.spot = QPointF(icon.x, icon.y)
@@ -628,7 +629,7 @@ class IconItem(QGraphicsItem):
 
     def paint(self, painter, option, widget=None):
         box = QRectF(self.spot.x() - 9, self.spot.y() - 9, 18, 18)
-        # A drop or mirror route the player cannot get to from outside: a white question mark on black
+        # A drop the player cannot get to from outside: a white question mark on black
         assumed = bool(self.lobby) and self.page.model.assumed(self.door)
         painter.setPen(QPen(QColor("#111") if self.lobby else QColor("white"), 2 if self.lobby else 1))
         painter.setBrush(QColor("black" if assumed else "white"))

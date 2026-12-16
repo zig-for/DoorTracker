@@ -313,7 +313,6 @@ class GraphModel:
         self.enemies: dict[tuple[str, int], str] = {}
         self.revealed = False  # the map is the seed's own, put here by show_seed
         self.kept_expanded: set[Node] = set()  # see toggle_expanded
-        self.sanc_dungeon = False
 
         self.pos: dict[Node, list[float]] = {}  # [x, y] of the supertile centre, world units
         self.fixed: set[Node] = set()  # pinned
@@ -392,12 +391,13 @@ class GraphModel:
         with one. MIRROR_ROUTE is linked to that door once the map has it: see _sync_mirror_link. In a dungeon with
         several the randomizer picks one, and this is None: see seed_picks_mirror_entrance. But it always picks an
         entrance that is on the sanctuary's own door."""
-        own_entrances = set(self._own_lobbies().values())
+        only_entrance = self._only_mirror_entrance()
+        if only_entrance is not None:
+            return next((lobby.door for lobby in self.lobby_doors if lobby.lobby == only_entrance), None)
         sanctuary_door = ORIGINAL_LOBBIES[SANCTUARY_ENTRANCE]
-        if self.seed_picks_mirror_entrance() and any(lobby.door == sanctuary_door and lobby.lobby in own_entrances for lobby in self.lobby_doors):
-            return sanctuary_door
-        entrance = self._only_mirror_entrance()
-        return next((lobby.door for lobby in self.lobby_doors if entrance is not None and lobby.lobby == entrance), None)
+        entrance_on_it = next((lobby.lobby for lobby in self.lobby_doors if lobby.door == sanctuary_door), None)
+        is_picked = self.seed_picks_mirror_entrance() and entrance_on_it in self._own_lobbies().values()
+        return sanctuary_door if is_picked else None
 
     def _only_mirror_entrance(self) -> str | None:
         """The one entrance the mirror can take the player to from the sanctuary's room: see mirror_route_lobby.
@@ -409,18 +409,12 @@ class GraphModel:
             return SANCTUARY_ENTRANCE
         return entrances[0] if len(entrances) == 1 else None
 
-    def mirror_route_is_linked_by_hand(self) -> bool:
-        """Whether the player can link MIRROR_ROUTE to a door: in a seed that shuffles the lobbies. It then has a dot
-        to link it by. See can_link for the doors."""
-        return bool(self.settings.get("lobby_shuffle"))
-
     def seed_picks_mirror_entrance(self) -> bool:
         """Whether the seed picked the entrance the mirror takes the player to from the sanctuary's room out of
         several: on the map of a dungeon with several entrances that is not the castle, in a seed that shuffles the
         lobbies. Which one it is, the player or auto-tracking says, by a link from MIRROR_ROUTE to the entrance's
         door."""
-        entrances = self._own_lobbies().values()
-        return bool(self.settings.get("lobby_shuffle")) and SANCTUARY_ENTRANCE not in entrances and len(entrances) > 1
+        return bool(self.settings.get("lobby_shuffle")) and self._only_mirror_entrance() is None
 
     def auto_link_mirror_exit(self, door: str | None) -> bool:
         """The player used the mirror in the sanctuary's room and came out at this door, which is the entrance the
@@ -457,15 +451,10 @@ class GraphModel:
         self.edited = True
 
     def entrance_only(self, door: str) -> bool:
-        """Whether a door is only a way into the dungeon, which gets an entrance marker and no dot: the sanctuary's
-        mirror route, and where a drop from outside lands. In a seed that shuffles those drops, where one lands in
+        """Whether a door is only a way into the dungeon, which gets an entrance marker: the sanctuary's mirror
+        route, and where a drop from outside lands. It has no dot, but for the mirror route's: see door_dots. In a seed that shuffles those drops, where one lands in
         the original game is not one: it is a landing like any other, with a dot to link a hole to."""
         return door == MIRROR_ROUTE or (door in DROPS_IN and not self.shuffles_drops_in())
-
-    def marker_is_fixed(self, door: str) -> bool:
-        """Whether the marker on a door is not the player's to change or take off: the mirror route's. Whether the
-        player can use the route is worked out, and shown by how its marker is drawn."""
-        return door == MIRROR_ROUTE
 
     def drops_in_shuffle_changed(self) -> None:
         """Bring the map in line with shuffles_drops_in(), after a setting it goes by has changed. Call update()
@@ -1015,7 +1004,7 @@ class GraphModel:
         door that an entrance can be on and none is yet: add_link makes it the one entrance the mirror leads to."""
         ends = {door, linked_door}
         if MIRROR_ROUTE in ends:
-            if door != MIRROR_ROUTE or not self.mirror_route_is_linked_by_hand():
+            if door != MIRROR_ROUTE or not self.settings.get("lobby_shuffle"):
                 return False
             if self.seed_picks_mirror_entrance():
                 # The randomizer does not pick an entrance on a door it has as a dead end
@@ -1240,7 +1229,7 @@ class GraphModel:
             if door in DOORS and entrance not in placed and door not in self.lobby_door_names():
                 self.add_lobby_door(door, entrance)
 
-        used =[door for link in self.door_links for door in (link.door, link.linked_door)]
+        used = [door for link in self.door_links for door in (link.door, link.linked_door)]
         used += [lobby.door for lobby in self.lobby_doors]
         for door in used:
             if door in DOORS:
@@ -1260,7 +1249,6 @@ class GraphModel:
         for tile in list(self.tiles):
             for door in supertile(tile).doors:
                 if door.startswith("Sanctuary"):
-                    self.sanc_dungeon = True
                     if MIRROR_ROUTE in DOORS and LobbyDoor(MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE) not in self.lobby_doors:
                         # Also in place of a mark on it from a file of a version that let the player mark it
                         self._put_entrance(MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE)
@@ -2140,8 +2128,9 @@ class GraphModel:
         """The door dots drawn on a node."""
         dots = []
         for door in self.rooms.doors(node):
-            # A door that is only a way in has no dot, but for the mirror route where it is linked or can be
-            mirror_dot = door == MIRROR_ROUTE and (self.mirror_route_is_linked_by_hand() or self.has_target(MIRROR_ROUTE))
+            # A door that is only a way in has no dot, but for the mirror route in a seed that shuffles the lobbies,
+            # where the player links it
+            mirror_dot = door == MIRROR_ROUTE and bool(self.settings.get("lobby_shuffle"))
             if self.hidden(door) or (self.entrance_only(door) and not mirror_dot):
                 continue
             if not self._door_visible(door):

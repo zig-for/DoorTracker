@@ -335,7 +335,6 @@ class Page:
         icons = [
             {
                 "door": icon.door,
-                "entranceOnly": model.entrance_only(icon.door),
                 "room": numbers[icon.node],
                 "x": icon.x,
                 "y": icon.y,

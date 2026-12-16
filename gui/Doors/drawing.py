@@ -14,7 +14,7 @@ from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
-from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
@@ -31,8 +31,7 @@ LANDING_CORNERS: Corners = tuple((x, -y) for x, y in HOLE_CORNERS)
 DROP_MARKER_RADIUS = 20 / (HOLE_CORNERS[1][0] - HOLE_CORNERS[0][0])
 # An annotation on a hole, or on where one lands, is the door's triangle of this radius. It is as wide as the square
 # of an annotation on any other door: 18
-MIRROR_ROUTE_PICTURE = "Magic Mirror"  # the icon of the mirror route's marker: the item's
-ANNOTATION_RADIUS =18 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
+ANNOTATION_RADIUS = 18 / (LANDING_CORNERS[1][0] - LANDING_CORNERS[0][0])
 
 
 @dataclass(frozen=True)
@@ -244,10 +243,10 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
         lobby = lobbies.get(door)
         if lobby is None:
             found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
-        elif node not in ENTRANCES_BY_NODE:
-            # The mirror route's marker, which has no node of its own: drawn at its door, as an annotation is, with
-            # the game's picture of the mirror
-            found.append(DoorIcon(door, node, *model.port_offset(door), MIRROR_ROUTE_PICTURE, None))
+        elif door == MIRROR_ROUTE:
+            # Its marker has no node of its own: drawn at its door, as an annotation is, with the game's picture of
+            # the mirror
+            found.append(DoorIcon(door, node, *model.port_offset(door), "Magic Mirror", None))
         else:
             corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
             found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
@@ -256,9 +255,9 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
 
 def picture_is_greyed(model: GraphModel, icon: DoorIcon) -> bool:
     """Whether an icon's picture is drawn in grey. The mirror route's marker is, while the player cannot use the
-    route. That changes with what the player holds and has
-    done, with the map as it is, so it is asked each time the icon is drawn."""
-    return icon.lobby is None and model.assumed(icon.door)
+    route. That changes with what the player has done, with the map as it is, so it is asked each time the icon is
+    drawn."""
+    return icon.door == MIRROR_ROUTE and model.assumed(icon.door)
 
 
 def counts(model: GraphModel, node: Node, drops_left: Sequence[Drop]) -> list[Count]:

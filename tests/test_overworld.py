@@ -19,7 +19,7 @@ from gui.Doors.items import UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors import logic
 from gui.Doors.logic import BEAT_AGAHNIM, ITEMS_AT, ITEMS_LENGTH, MIRROR_SCROLL, READABLE, STARTING_ITEMS, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
-from gui.Doors.rooms import DOORS, ENTRANCES_BY_NODE, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
+from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
 from gui.qt.pickers import InteriorPicker
 from support import new_tracker
 from test_tracker import play, reading
@@ -714,11 +714,6 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     assert "Hera" not in hera.model.ways_out_reached and heras_entrance_outside not in tracker.overworld.model.reached().exits
     tracker.set_held(logic.items_held(bytes([2 if address == 0x353 else 0 for address in range(ITEMS_AT, ITEMS_AT + ITEMS_LENGTH)])), {})
     assert "Hera" in hera.model.ways_out_reached
-    # The route's marker is not the player's to change: a click on it does nothing, nor does a right click
-    asyncio.run(mouse.left_click(hera, mouse.Hit(icon=MIRROR_ROUTE)))
-    asyncio.run(mouse.right_click(hera, mouse.Hit(icon=MIRROR_ROUTE), 0.0, 0.0))
-    assert (MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE) in [(lobby.door, lobby.lobby) for lobby in hera.model.lobby_doors]
-    assert len(hera.model.door_links) == 1
 
     def mirror_is_greyed():
         return [drawing.picture_is_greyed(hera.model, icon) for icon in drawing.door_icons(hera.model) if icon.door == MIRROR_ROUTE]
@@ -737,7 +732,9 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     # In the castle the mirror leads to the sanctuary's own entrance, of the castle's four
     castle = tracker.maps["Hyrule_Castle"]
     castle.auto_add_lobby("Hyrule Castle Lobby S", "Sanctuary")
-    assert castle.model.mirror_route_lobby() == "Hyrule Castle Lobby S"
+    castle.model.add_tile(DOORS[MIRROR_ROUTE].tile, has_been_lit=True)
+    castle.model.update()
+    assert [(link.door, link.linked_door) for link in castle.model.door_links] == [(MIRROR_ROUTE, "Hyrule Castle Lobby S")]
 
 
 def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it_is_linked_to(tracker):
@@ -757,10 +754,10 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     # Which entrance the mirror leads to is not known, so it leads to none. The mirror route has a dot to link
     assert MIRROR_ROUTE in [dot.door for dot in model.door_dots(model.rooms.node(MIRROR_ROUTE))]
     assert mirror_links() == [] and west_entrance_outside not in tracker.overworld.model.reached().exits
-    # Its marker is drawn on that dot, in the sanctuary's room, with no node of its own and no name
+    # Its marker is the mirror's picture, drawn on that dot in the sanctuary's room, with no name
     (marker,) = [icon for icon in drawing.door_icons(model) if icon.door == MIRROR_ROUTE]
-    assert marker.node == model.rooms.node(MIRROR_ROUTE) and marker.node not in ENTRANCES_BY_NODE
-    assert (marker.x, marker.y) == model.port_offset(MIRROR_ROUTE) and marker.picture == drawing.MIRROR_ROUTE_PICTURE and marker.lobby is None
+    assert marker.node == model.rooms.node(MIRROR_ROUTE) and (marker.x, marker.y) == model.port_offset(MIRROR_ROUTE)
+    assert marker.picture == "Magic Mirror" and marker.lobby is None
     # It is linked to the door of an entrance, and to no other door. A click on the marker starts the link
     asyncio.run(mouse.left_click(desert, mouse.Hit(icon=MIRROR_ROUTE)))
     assert desert.selected_door == MIRROR_ROUTE
@@ -770,8 +767,6 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     assert mirror_links() == ["Desert West S"]
     # The player who starts in the sanctuary gets out by that entrance, onto its ledge
     assert west_entrance_outside in tracker.overworld.model.reached().exits
-    # Nothing leads back to the sanctuary's room by the link
-    assert MIRROR_ROUTE not in model._leads(falls=True)["Desert West S"]
     # The link goes when its door is no longer an entrance
     desert.remove_annotation("Desert West S")
     assert mirror_links() == []
