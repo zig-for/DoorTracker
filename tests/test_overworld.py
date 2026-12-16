@@ -73,7 +73,7 @@ def test_entering_far_from_every_entrance_records_nothing():
     shuffled = shuffled_overworld()
     shop = ENTRANCES[SHOP]
     far_from_the_shop = PlayerOutside(shop.in_dark_world, shop.x, shop.y + overworld.ENTRANCE_REACH + 1)
-    assert overworld.nearest_entrance(far_from_the_shop.in_dark_world, far_from_the_shop.x, far_from_the_shop.y, overworld.ENTRANCE_REACH) is None
+    assert overworld.nearest_entrance(ENTRANCES, far_from_the_shop.in_dark_world, far_from_the_shop.x, far_from_the_shop.y, overworld.ENTRANCE_REACH) is None
     assert not shuffled.entered(far_from_the_shop, ENTRANCES[WELL_CAVE].own_interior)
     assert shuffled.found == {}
 
@@ -661,6 +661,16 @@ def test_an_inverted_seed_starts_in_the_dark_world_and_the_player_is_a_bunny_in_
     # The pyramid's hole and door are on the castle's ledge
     region_with_exit = overworld.overworld_reach.region_with_exit
     assert region_with_exit("Pyramid Hole", True) == region_with_exit("Agahnims Tower", True) != region_with_exit("Pyramid Hole")
+    castle_door = ENTRANCES["Hyrule Castle Entrance (South)"]
+    for name in ("Pyramid Hole", "Pyramid Entrance"):
+        moved = model.entrances[name]
+        assert not moved.in_dark_world and math.hypot(moved.x - castle_door.x, moved.y - castle_door.y) < 400
+        assert ENTRANCES[name].in_dark_world
+    # Falling in the hole on the castle is found as the pyramid's hole
+    shuffled = new_overworld(mode="inverted")
+    hole = shuffled.entrances["Pyramid Hole"]
+    assert shuffled.entered(overworld.PlayerOutside(False, hole.x, hole.y), ENTRANCES["Pyramid Hole"].own_interior)
+    assert shuffled.found == {"Pyramid Hole": "Pyramid Hole"}
 
 
 def test_in_a_seed_with_entrance_shuffle_only_an_entrance_that_was_found_leads_anywhere():

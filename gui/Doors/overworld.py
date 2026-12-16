@@ -27,14 +27,14 @@ from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState, GraphModel
 from gui.Doors.items import PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
-from gui.Doors.randomizer import cave_regions, doors_and_portals
+from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
 from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE
 from gui.Doors.seed_map import DROP_LANDINGS
 from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
 
 from ALttPDoorRandomizer.MultiClient import location_table_misc, location_table_npc, location_table_ow, location_table_uw  # noqa: E402
 from ALttPDoorRandomizer.source.overworld import EntranceShuffle2  # noqa: E402
-from ALttPDoorRandomizer.source.overworld.EntranceData import door_addresses  # noqa: E402
+from ALttPDoorRandomizer.source.overworld.EntranceData import door_addresses, ow_prize_table, pyramid_data_name  # noqa: E402
 
 TAB = "Overworld"  # the name of the overworld's tab, and the overworld map's key in a tracker file
 WORLD_SIDE = 4096
@@ -112,9 +112,7 @@ def _entrances() -> dict[str, Entrance]:
     entrances = {}
     for name, (_address, exit_data, *_unused) in door_addresses.items():
         if name not in UNSHUFFLED_TARGETS:
-            # "Inverted Pyramid Entrance" and "Inverted Pyramid Hole": the randomizer's entries for the pyramid's
-            # entrances in an inverted seed. They have no unshuffled connection, and the tracker does not show them
-            continue
+            continue  # the pyramid's entrances as an inverted seed has them: see _inverted_entrances
         entrance_ids = EntranceShuffle2.exit_ids[UNSHUFFLED_TARGETS[name]]
         # exit_ids has (entrance id, exit id) for an interior with a door back out, and a bare entrance id otherwise
         own_interior = entrance_ids[0] if isinstance(entrance_ids, tuple) else entrance_ids
@@ -146,7 +144,22 @@ def _interior_names() -> dict[int, str]:
     return names
 
 
+def _inverted_entrances() -> dict[str, Entrance]:
+    """ENTRANCES as an inverted seed has them: the pyramid's hole and door are on the castle, in the light world."""
+    entrances = dict(ENTRANCES)
+    (inverted_names,) = tables_in(pyramid_data_name, "inverted_pyramid_names")
+    for name, inverted_name in inverted_names.items():
+        _address, exit_data, *_unused = door_addresses[inverted_name]
+        if exit_data is None:
+            x, y = ow_prize_table[inverted_name]  # the hole: the randomizer's position for a picture drawn over it
+        else:
+            _room, _area, _tilemap_position, _scroll_y, _scroll_x, y, x, *_camera = exit_data
+        entrances[name] = dataclasses.replace(ENTRANCES[name], in_dark_world=False, x=x, y=y)
+    return entrances
+
+
 ENTRANCES = _entrances()
+INVERTED_ENTRANCES = _inverted_entrances()
 # Interior -> its display name: the entrance that leads to it in the original game, or its SHARED_INTERIOR_NAMES name
 INTERIOR_NAMES = _interior_names()
 # Interior, by its name -> (its supertile's room number, the box of its room in that supertile's picture), for each one
@@ -415,12 +428,14 @@ MEDALLION_SPOTS = tuple(
 Spot = Entrance | Check | MedallionSpot
 
 
-def nearest_entrance(in_dark_world: bool, x: float, y: float, reach: float, is_hole: bool | None = None) -> str | None:
-    """The entrance closest to a position, or None if none is within reach.
+def nearest_entrance(
+    entrances: Mapping[str, Entrance], in_dark_world: bool, x: float, y: float, reach: float, is_hole: bool | None = None
+) -> str | None:
+    """The one of these entrances closest to a position, or None if none is within reach.
 
     is_hole: True to consider only holes, False to consider only doors, None to consider both."""
     nearest, nearest_distance = None, reach
-    for entrance in ENTRANCES.values():
+    for entrance in entrances.values():
         if entrance.in_dark_world != in_dark_world or (is_hole is not None and entrance.is_hole != is_hole):
             continue
         distance = math.hypot(x - entrance.x, y - entrance.y)
@@ -467,6 +482,11 @@ class Overworld:
     def is_inverted(self) -> bool:
         return self.settings["mode"] == "inverted"
 
+    @property
+    def entrances(self) -> dict[str, Entrance]:
+        """Every entrance by name, where the seed has it."""
+        return INVERTED_ENTRANCES if self.is_inverted else ENTRANCES
+
     def interiors_found(self) -> frozenset[str]:
         """The interiors that an entrance has been found to lead to, by name. A seed puts each behind one entrance,
         so the picker shows these as already picked. One of KINDS is behind many entrances and is never among them."""
@@ -501,7 +521,7 @@ class Overworld:
         Returns True if anything changed."""
         if interior not in INTERIOR_NAMES or not self.settings["track_entrances"]:
             return False
-        entrance = nearest_entrance(came_from.in_dark_world, came_from.x, came_from.y, ENTRANCE_REACH, interior in HOLE_INTERIORS)
+        entrance = nearest_entrance(self.entrances, came_from.in_dark_world, came_from.x, came_from.y, ENTRANCE_REACH, interior in HOLE_INTERIORS)
         return entrance is not None and self.record(entrance, INTERIOR_NAMES[interior])
 
     def came_out_of_dungeon(self, came_out_at: PlayerOutside, way_in: str) -> bool:
@@ -519,7 +539,7 @@ class Overworld:
         player left is not known, and nothing is recorded."""
         if interior is None or not self.settings["track_entrances"]:
             return False
-        entrance = nearest_entrance(came_out_at.in_dark_world, came_out_at.x, came_out_at.y, ENTRANCE_REACH, False)
+        entrance = nearest_entrance(self.entrances, came_out_at.in_dark_world, came_out_at.x, came_out_at.y, ENTRANCE_REACH, False)
         return entrance is not None and self.record(entrance, interior)
 
     def reached(self) -> overworld_reach.Reached:
@@ -585,7 +605,7 @@ class Overworld:
         interior = DUNGEON_WAYS_IN.get(way_in)
         if interior is None:
             return None
-        return next((entrance for name, entrance in ENTRANCES.items() if self.leads_to(name) == interior), None)
+        return next((entrance for name, entrance in self.entrances.items() if self.leads_to(name) == interior), None)
 
     def reset(self) -> None:
         self.found = {}
@@ -737,7 +757,7 @@ class Marker:
 def entrances_drawn(overworld: Overworld) -> list[Entrance]:
     """The entrances that have a marker: all of them in a seed with entrance shuffle. None with it off, when every
     entrance leads to its own interior."""
-    return list(ENTRANCES.values()) if overworld.settings["entrance_shuffle"] else []
+    return list(overworld.entrances.values()) if overworld.settings["entrance_shuffle"] else []
 
 
 def checks_drawn(overworld: Overworld) -> list[Check]:
