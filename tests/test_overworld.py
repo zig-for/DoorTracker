@@ -810,17 +810,24 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
 
     # The door is in the middle of the square
     unshuffled = new_overworld(entrance_shuffle=False)
-    assert middle_of_square(unshuffled, "Swamp") == on_picture(ENTRANCES["Swamp Palace"])
+    thieves_town = next(way_in for way_in, entrance in overworld.DUNGEON_WAYS_IN.items() if entrance == "Thieves Town")
+    assert middle_of_square(unshuffled, thieves_town) == on_picture(ENTRANCES["Thieves Town"])
     # In a seed that shuffles the entrances, the square is of the door found to lead to the entrance
     shuffled = shuffled_overworld()
     assert overworld.door_outside_preview(shuffled, "Swamp") is None
     shuffled.record("Chicken House", "Swamp Palace")
     assert middle_of_square(shuffled, "Swamp") == on_picture(ENTRANCES["Chicken House"])
-    # A square that would go over the edge of the door's world stays in it: the dark world's is the picture's right half
+    # A square that would go over the edge of the door's screen stays on it. Eastern Palace and the Chicken House are
+    # on screens of four areas, the Swamp Palace on a screen of one
     for way_in in overworld.DUNGEON_WAYS_IN:
         left, top, side = square(unshuffled, way_in)
-        world_left = overworld.PICTURE_WORLD_SIDE if left >= overworld.PICTURE_WORLD_SIDE else 0
-        assert world_left <= left <= world_left + overworld.PICTURE_WORLD_SIDE - side and 0 <= top <= overworld.PICTURE_WORLD_SIDE - side
+        entrance = unshuffled.door_outside(way_in)
+        assert entrance is not None
+        screen_left, screen_top, screen_side = overworld.screen_on_picture(entrance)
+        assert screen_left <= left <= screen_left + screen_side - side and screen_top <= top <= screen_top + screen_side - side
+    assert overworld.screen_on_picture(ENTRANCES["Eastern Palace"]) == (384, 192, 128)
+    assert overworld.screen_on_picture(ENTRANCES["Chicken House"]) == (0, 192, 128)
+    assert overworld.screen_on_picture(ENTRANCES["Swamp Palace"]) == (512 + 192, 448, 64)
     # The node of an entrance on a dungeon's map names the entrance to ask for
     model = tracker.maps["Tower_of_Hera"].model
     (entrance_node,) = model.entrance_nodes()

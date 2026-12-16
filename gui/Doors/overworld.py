@@ -42,6 +42,11 @@ PICTURE_WORLD_SIDE = 512
 PICTURE_WIDTH, PICTURE_HEIGHT = PICTURE_WORLD_SIDE * 2, PICTURE_WORLD_SIDE
 GAME_PIXELS_PER_PICTURE_PIXEL = WORLD_SIDE // PICTURE_WORLD_SIDE
 FIRST_DARK_WORLD_AREA = 0x40  # overworld area numbers from this one up are in the dark world
+# A world is AREAS_ACROSS areas each way, numbered by row, and an area is AREA_SIDE game pixels each way. A screen is
+# one area, or four: LARGE_SCREENS has the top left area of each of those, which are the same in both worlds. They
+# are the randomizer's large_screen_ids (Rom.py), which is inside a function
+AREAS_ACROSS, AREA_SIDE = 8, 512
+LARGE_SCREENS = (0x00, 0x03, 0x05, 0x18, 0x1B, 0x1E, 0x30, 0x35)
 # The player entered an entrance if they were within this many game pixels of its position when they went inside.
 # A door's position is at most 40 pixels from its door tile, and the two closest doors are 48 pixels apart
 ENTRANCE_REACH = 64
@@ -594,18 +599,32 @@ def picture_point(in_dark_world: bool, x: float, y: float) -> tuple[float, float
     return left + x / GAME_PIXELS_PER_PICTURE_PIXEL, y / GAME_PIXELS_PER_PICTURE_PIXEL
 
 
+def screen_on_picture(entrance: Entrance) -> tuple[float, float, float]:
+    """The screen of the overworld that an entrance is on, as (left, top, side) in picture pixels: the area the game
+    scrolls over before it loads the next one."""
+    column, row = int(entrance.x // AREA_SIDE), int(entrance.y // AREA_SIDE)
+    side = AREA_SIDE
+    for large_screen in LARGE_SCREENS:
+        large_row, large_column = divmod(large_screen, AREAS_ACROSS)
+        if row - large_row in (0, 1) and column - large_column in (0, 1):
+            column, row, side = large_column, large_row, AREA_SIDE * 2
+    left, top = picture_point(entrance.in_dark_world, column * AREA_SIDE, row * AREA_SIDE)
+    return left, top, side / GAME_PIXELS_PER_PICTURE_PIXEL
+
+
 def door_outside_preview(overworld: Overworld, way_in: str) -> tuple[float, float, float] | None:
     """The square of the overworld's picture that a dungeon's map draws in the node of one of its entrances: the
     surroundings of the entrance's door outside. (left, top, side) in picture pixels. None where door_outside is.
 
-    The door is in the middle of the square, unless that would take the square over the edge of the door's world."""
+    The door is in the middle of the square, unless that would take the square over the edge of the screen the door
+    is on: the square shows nothing of the screens next to it."""
     entrance = overworld.door_outside(way_in)
     if entrance is None:
         return None
     x, y = picture_point(entrance.in_dark_world, entrance.x, entrance.y)
-    world_left = PICTURE_WORLD_SIDE if entrance.in_dark_world else 0
-    left = min(max(x - DOOR_PREVIEW_SIDE / 2, world_left), world_left + PICTURE_WORLD_SIDE - DOOR_PREVIEW_SIDE)
-    top = min(max(y - DOOR_PREVIEW_SIDE / 2, 0), PICTURE_WORLD_SIDE - DOOR_PREVIEW_SIDE)
+    screen_left, screen_top, screen_side = screen_on_picture(entrance)
+    left = min(max(x - DOOR_PREVIEW_SIDE / 2, screen_left), screen_left + screen_side - DOOR_PREVIEW_SIDE)
+    top = min(max(y - DOOR_PREVIEW_SIDE / 2, screen_top), screen_top + screen_side - DOOR_PREVIEW_SIDE)
     return left, top, DOOR_PREVIEW_SIDE
 
 
