@@ -10,12 +10,13 @@ from PIL import Image, ImageDraw
 from data.doors_sprite_data import CHICKEN, ITEM_SHEET_PATH, POT, POT_PATH, all_icons
 from data.room_bounds import room_bounds
 from gui.Doors import bosses, items, kill_rooms
-from gui.Doors.overworld import INTERIOR_ROOMS
+from gui.Doors.overworld import INTERIOR_ROOMS, PICTURE_WORLD_SIDE
 from gui.Doors.rooms import SUPERTILE, Tile, has_dead_rooms, tile_of
 
 ICON = 16  # side of a door icon, in pixels
 # The picture of each world, the light world first, made by tools/make_overworld.py. Each is of the whole world, and
-# they are the same size
+# they are the same size: the game's, 4096 pixels each way
+OVERWORLD_REDUCTION = 2  # how many times smaller than those files overworld() is
 WORLD_PICTURE_FILES = tuple(Path(__file__).parent.parent.parent / "data" / "overworld" / name for name in ("lightworld.png", "darkworld.png"))
 
 
@@ -50,14 +51,33 @@ def interior(whole: Image.Image, name: str, side: int) -> Image.Image:
     return picture
 
 
+@functools.cache
+def _read_world(path: Path) -> Image.Image:
+    """A world's picture as its file has it, with a palette: at 4096 pixels each way, that is a quarter of the memory
+    of RGBA. The result is cached, so callers must not modify it."""
+    with Image.open(path) as picture:
+        return picture.copy()
+
+
 def overworld() -> Image.Image:
     """The picture of the overworld: both worlds side by side, the light world on the left. They are put in one
-    picture so that no line shows where they meet when it is drawn scaled."""
-    worlds = [_read(file) for file in WORLD_PICTURE_FILES]
+    picture so that no line shows where they meet when it is drawn scaled. It is half the size of the files: the
+    whole map is not drawn larger than that, and at full size it would take four times the memory."""
+    worlds = [_read_world(file).convert("RGB").reduce(OVERWORLD_REDUCTION) for file in WORLD_PICTURE_FILES]
     both = Image.new("RGB", (sum(world.width for world in worlds), worlds[0].height))
     for number, world in enumerate(worlds):
         both.paste(world, (number * world.width, 0))
     return both
+
+
+def door_outside(preview: tuple[float, float, float]) -> Image.Image:
+    """The square of a world's picture that overworld.door_outside_preview gave, at the file's full size."""
+    left, top, side = preview
+    world = int(left >= PICTURE_WORLD_SIDE)
+    picture = _read_world(WORLD_PICTURE_FILES[world])
+    per_picture_pixel = picture.width / PICTURE_WORLD_SIDE
+    file_left, file_top, file_side = (round(length * per_picture_pixel) for length in (left - world * PICTURE_WORLD_SIDE, top, side))
+    return picture.crop((file_left, file_top, file_left + file_side, file_top + file_side)).convert("RGB")
 
 
 def item(name: str) -> Image.Image:

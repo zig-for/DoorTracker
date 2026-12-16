@@ -325,16 +325,21 @@ function drawRooms(readable) {
       }
       outline.rect(cx + left, cy + top, wide, tall);
     }
-    const worlds = room.doorOutside ? overworldPicture() : null;
-    if (worlds) {
-      // An entrance's node shows the surroundings of its door outside. doorOutside is in picture pixels
-      const [left, top, right, bottom] = room.pieces[0], perPicturePixel = worlds.width / scene.overworldPictureWidth;
-      const [sourceLeft, sourceTop, sourceSide] = room.doorOutside.map((length) => length * perPicturePixel);
+    // An entrance's node shows the surroundings of its door outside. doorOutside is a square in picture pixels, in
+    // which the dark world is to the right of the light world. It is drawn from that world's own picture, which is
+    // at the game's full size
+    const worldSide = scene.overworldPictureWidth / 2, inDarkWorld = room.doorOutside && room.doorOutside[0] >= worldSide;
+    const world = room.doorOutside ? picture(contents.overworld.worldPictures[inDarkWorld ? 1 : 0]) : null;
+    if (world) {
+      const [left, top, right, bottom] = room.pieces[0], perPicturePixel = world.naturalWidth / worldSide;
+      const [pictureLeft, pictureTop, pictureSide] = room.doorOutside;
+      const sourceLeft = (pictureLeft - (inDarkWorld ? worldSide : 0)) * perPicturePixel;
+      const sourceTop = pictureTop * perPicturePixel, sourceSide = pictureSide * perPicturePixel;
       // Enlarged, it is drawn with hard edges: smoothed it blurs. Shrunk, it is smoothed with the browser's best
       // filter: the default one skips pixels when it shrinks a picture to under half its size
       context.imageSmoothingEnabled = (right - left) * cameras[shown].zoom * devicePixelRatio <= sourceSide;
       context.imageSmoothingQuality = "high";
-      context.drawImage(worlds, sourceLeft, sourceTop, sourceSide, sourceSide, cx + left, cy + top, right - left, bottom - top);
+      context.drawImage(world, sourceLeft, sourceTop, sourceSide, sourceSide, cx + left, cy + top, right - left, bottom - top);
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = "low";
     }
@@ -602,21 +607,22 @@ function overworldView() {
 }
 
 // The picture of the overworld: a canvas with the picture of each world side by side, the light world on the left.
-// They are put in one picture so that no line shows where they meet when it is drawn scaled. null until the worlds'
-// pictures have loaded
+// They are put in one picture so that no line shows where they meet when it is drawn scaled. It is half the size of
+// the worlds' pictures: the whole map is not drawn larger than that, and a canvas of their full size is larger than
+// some browsers allow. null until the worlds' pictures have loaded
+const OVERWORLD_REDUCTION = 2;
 let bothWorlds = null;
 function overworldPicture() {
   if (bothWorlds) return bothWorlds;
   const worlds = contents.overworld.worldPictures.map((url) => picture(url));
   if (!worlds.every(Boolean)) return null;
+  const side = worlds[0].naturalWidth / OVERWORLD_REDUCTION;
   bothWorlds = document.createElement("canvas");
-  bothWorlds.width = worlds.reduce((width, world) => width + world.naturalWidth, 0);
-  bothWorlds.height = worlds[0].naturalHeight;
-  let left = 0;
-  for (const world of worlds) {
-    bothWorlds.getContext("2d").drawImage(world, left, 0);
-    left += world.naturalWidth;
-  }
+  bothWorlds.width = side * worlds.length;
+  bothWorlds.height = side;
+  const reduced = bothWorlds.getContext("2d");
+  reduced.imageSmoothingQuality = "high";
+  worlds.forEach((world, number) => reduced.drawImage(world, number * side, 0, side, side));
   return bothWorlds;
 }
 

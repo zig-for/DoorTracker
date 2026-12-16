@@ -3,7 +3,7 @@ tiles and palettes. A world is 8 areas by 8, and an area is 512 pixels each way,
 way and then reduced to the side asked for. The pictures show the map as it is when the game starts: no sprites, no
 overlays, and the animated tiles in their first frame. The sky behind Death Mountain and the pyramid is drawn.
 
-    uv run tools/make_overworld.py <the game's ROM, Japanese version 1.0> [side of each picture, 2048 if not given]
+    uv run tools/make_overworld.py <the game's ROM, Japanese version 1.0> [side of each picture, 4096 if not given]
 """
 
 import sys
@@ -22,7 +22,7 @@ DARK_WORLD = 0x40
 AREAS_ACROSS = 8  # a world is this many areas each way
 AREA_SIDE = 512  # of an area, in pixels
 FULL_SIDE = AREAS_ACROSS * AREA_SIDE
-DEFAULT_SIDE = 2048
+DEFAULT_SIDE = FULL_SIDE
 
 # An area's map is 16 by 16 blocks of 32 pixels. A block's number is two bytes, and the map's high bytes and low bytes
 # are compressed apart. Each table has a 3 byte SNES address for each area: MAP_HIGH_BYTES of the high bytes and
@@ -280,8 +280,8 @@ def main():
         picture = draw_world(rom, world)
         if side != FULL_SIDE:
             picture = picture.resize((side, side), Image.Resampling.BOX)
-        # Saved with a palette of 256 colours, which makes a file a third the size. The full picture has fewer colours
-        # than that. A reduced one has more, from the averaging, and loses a little: under 1 in 255 on average
+        # Saved with a palette of 256 colours. The full picture has fewer colours than that, so it loses nothing. A
+        # reduced one has more, from the averaging, and loses a little: under 1 in 255 on average
         picture = picture.quantize(256, dither=Image.Dither.NONE)
         picture.save(OVERWORLD / file, optimize=True)
         print(f"{file}: {side} pixels each way, {(OVERWORLD / file).stat().st_size} bytes")

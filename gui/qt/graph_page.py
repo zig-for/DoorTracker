@@ -169,7 +169,8 @@ class Assets:
         self._interiors: dict[tuple[str, int], QPixmap] = {}
         self._pixmaps: dict[drawing.Picture, QPixmap | None] = {}
         self._overworld: QPixmap | None = None
-        self._door_previews: dict[tuple[int, int, int], QPixmap] = {}
+        # (overworld.door_outside_preview's square, how many times it is halved) -> its picture: see door_preview
+        self._door_previews: dict[tuple[tuple[float, float, float], int], QPixmap] = {}
 
     def overworld(self) -> QPixmap:
         """The picture of the overworld (pictures.overworld)."""
@@ -182,20 +183,17 @@ class Assets:
 
         The painter's own smoothing skips pixels when it shrinks a picture to under half its size. So the square is
         halved here, with a filter that does not, until the painter has less than that left to shrink it by."""
+        if (preview, 0) not in self._door_previews:
+            self._door_previews[preview, 0] = pixmap(pictures.door_outside(preview))
+        full = self._door_previews[preview, 0]
         halvings = 0
-        world_picture = self.overworld()
-        per_picture_pixel = world_picture.width() / overworld.PICTURE_WIDTH
-        left, top, side = (round(length * per_picture_pixel) for length in preview)
-        while side / 2 ** (halvings + 1) >= wanted_px:
+        while full.width() / 2 ** (halvings + 1) >= wanted_px:
             halvings += 1
-        key = (left, top, halvings)
-        if key not in self._door_previews:
-            square = world_picture.copy(left, top, side, side)
-            if halvings:
-                smaller_side = side // 2**halvings
-                square = square.scaled(smaller_side, smaller_side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            self._door_previews[key] = square
-        return self._door_previews[key]
+        if (preview, halvings) not in self._door_previews:
+            side = full.width() // 2**halvings
+            smaller = full.scaled(side, side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            self._door_previews[preview, halvings] = smaller
+        return self._door_previews[preview, halvings]
 
     def interior(self, name: str, side: int) -> QPixmap:
         """The picture of an interior's room (pictures.interior), for the overworld's entrance picker."""
