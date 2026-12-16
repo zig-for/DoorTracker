@@ -11,12 +11,12 @@ from data.doors_sprite_data import CHICKEN, ITEM_SHEET_PATH, POT, POT_PATH, all_
 from data.room_bounds import room_bounds
 from gui.Doors import bosses, items, kill_rooms
 from gui.Doors.overworld import INTERIOR_ROOMS
-from gui.Doors.randomizer import FOLDER
 from gui.Doors.rooms import SUPERTILE, Tile, has_dead_rooms, tile_of
 
 ICON = 16  # side of a door icon, in pixels
-# The randomizer's picture of each world, the light world first. Each is of the whole world, and they are the same size
-WORLD_PICTURE_FILES = tuple(FOLDER / "data" / "overworld" / name for name in ("lightworld.png", "darkworld.png"))
+# The picture of each world, the light world first, made by tools/make_overworld.py. Each is of the whole world, and
+# they are the same size
+WORLD_PICTURE_FILES = tuple(Path(__file__).parent.parent.parent / "data" / "overworld" / name for name in ("lightworld.png", "darkworld.png"))
 
 
 @functools.cache

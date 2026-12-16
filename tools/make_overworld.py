@@ -1,0 +1,291 @@
+"""Generate data/overworld: a picture of the light world and one of the dark world, drawn from the game's own map data,
+tiles and palettes. A world is 8 areas by 8, and an area is 512 pixels each way, so a world is drawn 4096 pixels each
+way and then reduced to the side asked for. The pictures show the map as it is when the game starts: no sprites, no
+overlays, and the animated tiles in their first frame. The sky behind Death Mountain and the pyramid is drawn.
+
+    uv run tools/make_overworld.py <the game's ROM, Japanese version 1.0> [side of each picture, 2048 if not given]
+"""
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from PIL import Image  # noqa: E402
+
+from tools.make_numbers import SHEET_TABLES, TILE, decompress  # noqa: E402
+
+OVERWORLD = ROOT / "data" / "overworld"
+WORLD_FILES = ("lightworld.png", "darkworld.png")  # the dark world's areas are the light world's + DARK_WORLD
+DARK_WORLD = 0x40
+AREAS_ACROSS = 8  # a world is this many areas each way
+AREA_SIDE = 512  # of an area, in pixels
+FULL_SIDE = AREAS_ACROSS * AREA_SIDE
+DEFAULT_SIDE = 2048
+
+# An area's map is 16 by 16 blocks of 32 pixels. A block's number is two bytes, and the map's high bytes and low bytes
+# are compressed apart. Each table has a 3 byte SNES address for each area: MAP_HIGH_BYTES of the high bytes and
+# MAP_LOW_BYTES of the low bytes
+MAP_HIGH_BYTES = 0x176B1
+MAP_LOW_BYTES = 0x17891
+BLOCKS_ACROSS = 16
+# The four 16 pixel blocks that a 32 pixel block is made of, one table for each: top left, top right, bottom left and
+# bottom right. A table has 6 bytes for every four 32 pixel blocks: the low byte of each one's 16 pixel block, then two
+# bytes with the top 4 bits of each
+QUARTER_TABLES = (0x18000, 0x1B3C0, 0x20000, 0x233C0)
+# The four tiles of each 16 pixel block, a word each, in the order top left, top right, bottom left, bottom right. A
+# word's low 10 bits are the tile, bits 10 to 12 are the palette, bit 14 flips the tile left to right and bit 15 top to
+# bottom
+BLOCK_TILES = 0x78000
+# One byte for each light world area: 0x20 if it is the top left quarter of a large area, which is four areas drawn
+# with the tiles and palettes of that quarter
+LARGE_AREAS = 0x1273B
+IS_LARGE = 0x20
+
+# The background's tiles are eight sheets of 64. Each of these tables has a row of sheets for each tileset
+MAIN_TILESETS = 0x60B3  # eight sheets, one for each place
+AUX_TILESETS = 0x5DD7  # four sheets, for places 3 to 6. A sheet of 0 leaves the main tileset's sheet in its place
+AREA_AUX_TILESETS = 0x7C9C  # one byte for each area: its row in AUX_TILESETS
+MAIN_TILESET = {0: 0x20, DARK_WORLD: 0x21}  # a world -> its row in MAIN_TILESETS
+SHEET_TILES = 64
+SHEET_BYTES = SHEET_TILES * 24  # a sheet has 3 bits per pixel: 24 bytes for each tile
+# The sheets in these places are drawn with the second eight colours of a palette, the others with the first eight
+SECOND_HALF_PLACES = (0, 3, 4, 5)
+# The first 32 tiles of the last place are the animated ones. The game copies each frame there from another sheet.
+# This is the sheet with the first frame: the first is for Death Mountain, the second for every other area
+ANIMATED_SHEETS = (0x59, 0x5B)
+ANIMATED_TILES = 32
+# The areas of Death Mountain that are an area of their own or the top left quarter of a large one. Add DARK_WORLD for
+# the dark world's
+DEATH_MOUNTAIN = (0x03, 0x05, 0x07)
+
+# A colour is two bytes: 5 bits each of red, green and blue. The background is drawn with palettes 2 to 7 of the
+# game's 16, which have 16 colours each. Colour 0 of a palette is transparent and shows BACKDROP
+MAIN_PALETTES = 0xDE6C8  # 35 colours each: colours 1 to 7 of palettes 2 to 6
+AUX_PALETTES = 0xDE86C  # 21 colours each: colours 9 to 15 of three palettes. An area has two, for 2 to 4 and 5 to 7
+ANIMATED_PALETTES = 0xDE604  # 7 colours each: colours 1 to 7 of palette 7
+AREA_PALETTE_SETS = 0x7D1C  # one byte for each area: its row in PALETTE_SETS
+# Four bytes a row: the first aux palette, the second and the animated palette. An aux palette of 0x80 or more leaves
+# the colours as they were, and no area's map uses the colours of an aux palette that its row leaves out
+PALETTE_SETS = 0x67E74
+# The main palette of each world, and of its Death Mountain
+MAIN_PALETTE = {0: 0, DARK_WORLD: 1}
+DEATH_MOUNTAIN_MAIN_PALETTE = {0: 2, DARK_WORLD: 3}
+# The colour behind the map in each world, from the code at 0x5FEA8
+BACKDROP = {0: 0x2669, DARK_WORLD: 0x2A32}
+# An area the game draws a second map behind, where the area's own map is transparent -> the number of that map: the
+# sky of each Death Mountain and of the pyramid. The colour behind both maps is black
+BACKGROUNDS = {0x03: 0x95, 0x05: 0x95, 0x07: 0x95, 0x43: 0x9C, 0x45: 0x9C, 0x47: 0x9C, 0x5B: 0x96}
+
+
+def read_word(rom: bytes, at: int) -> int:
+    return rom[at] | rom[at + 1] << 8
+
+
+def decompress_sheet(rom: bytes, sheet: int) -> bytes:
+    bank, high, low = (rom[table + sheet] for table in SHEET_TABLES)
+    return decompress(rom, (bank & 0x7F) * 0x8000 + ((high << 8 | low) & 0x7FFF))[:SHEET_BYTES]
+
+
+def decompress_map(rom: bytes, start: int) -> bytes:
+    """Half of an area's map, which is compressed in the ROM from start. The commands are those of a graphics sheet
+    (see decompress in make_numbers), but for the offset of a copy, whose high byte is first here."""
+    half = bytearray()
+    at = start
+    while rom[at] != 0xFF:
+        kind, length = rom[at] >> 5, (rom[at] & 0x1F) + 1
+        if kind == 7:
+            kind, length = (rom[at] >> 2) & 7, (((rom[at] & 3) << 8) | rom[at + 1]) + 1
+            at += 1
+        at += 1
+        if kind == 0:
+            half += rom[at : at + length]
+            at += length
+        elif kind == 1:
+            half += rom[at : at + 1] * length
+            at += 1
+        elif kind == 2:
+            half += bytes(rom[at + (place & 1)] for place in range(length))
+            at += 2
+        elif kind == 3:
+            half += bytes((rom[at] + place) & 0xFF for place in range(length))
+            at += 1
+        else:
+            source = rom[at] << 8 | rom[at + 1]
+            for place in range(length):
+                half.append(half[source + place])
+            at += 2
+    return bytes(half)
+
+
+def decode_tile(sheet: bytes, tile: int, add: int) -> list[bytes]:
+    """A tile's colour indexes, by row. A tile is 24 bytes: two bytes for each row, one bit plane each, then a byte for
+    each row with the third bit plane. The leftmost pixel is in bit 7. add is added to every index but 0."""
+    rows = []
+    for y in range(TILE):
+        low, middle, high = sheet[tile * 24 + y * 2], sheet[tile * 24 + y * 2 + 1], sheet[tile * 24 + 16 + y]
+        row = bytearray()
+        for x in range(TILE):
+            shift = 7 - x
+            index = ((low >> shift) & 1) | ((middle >> shift) & 1) << 1 | ((high >> shift) & 1) << 2
+            row.append(index + add if index else 0)
+        rows.append(bytes(row))
+    return rows
+
+
+def convert_colour(word: int) -> tuple[int, int, int]:
+    return (word & 0x1F) * 8, (word >> 5 & 0x1F) * 8, (word >> 10 & 0x1F) * 8
+
+
+def read_colours(rom: bytes, at: int, count: int) -> list[tuple[int, int, int]]:
+    return [convert_colour(read_word(rom, at + index * 2)) for index in range(count)]
+
+
+def find_parents(rom: bytes) -> list[int]:
+    """For each light world area, the area whose tiles and palettes it is drawn with: the top left quarter of the large
+    area it is in, or itself."""
+    parents = list(range(DARK_WORLD))
+    for area in range(DARK_WORLD):
+        if rom[LARGE_AREAS + area] == IS_LARGE and parents[area] == area:
+            for quarter in (area + 1, area + AREAS_ACROSS, area + AREAS_ACROSS + 1):
+                parents[quarter] = area
+    return parents
+
+
+def read_tiles(rom: bytes, world: int, parent: int, sheets: dict[int, bytes]) -> list[list[bytes]]:
+    """The 512 background tiles of an area."""
+    places = list(rom[MAIN_TILESETS + MAIN_TILESET[world] * 8 :][:8])
+    aux = rom[AUX_TILESETS + rom[AREA_AUX_TILESETS + world + parent] * 4 :][:4]
+    for place, sheet in enumerate(aux, start=3):
+        if sheet:
+            places[place] = sheet
+    tiles = []
+    for place, sheet in enumerate(places):
+        if sheet not in sheets:
+            sheets[sheet] = decompress_sheet(rom, sheet)
+        add = 8 if place in SECOND_HALF_PLACES else 0
+        tiles += [decode_tile(sheets[sheet], tile, add) for tile in range(SHEET_TILES)]
+    animated = ANIMATED_SHEETS[0 if parent in DEATH_MOUNTAIN else 1]
+    if animated not in sheets:
+        sheets[animated] = decompress_sheet(rom, animated)
+    for tile in range(ANIMATED_TILES):
+        tiles[7 * SHEET_TILES + tile] = decode_tile(sheets[animated], tile, 0)
+    return tiles
+
+
+def read_palette(rom: bytes, world: int, parent: int) -> list[tuple[int, int, int]]:
+    """The 256 colours an area is drawn with: 16 palettes of 16. The colours the map does not use are left black."""
+    colours = [(0, 0, 0)] * 256
+    on_death_mountain = parent in DEATH_MOUNTAIN
+    main = (DEATH_MOUNTAIN_MAIN_PALETTE if on_death_mountain else MAIN_PALETTE)[world]
+    for index, colour in enumerate(read_colours(rom, MAIN_PALETTES + main * 70, 35)):
+        colours[(2 + index // 7) * 16 + 1 + index % 7] = colour
+    first_aux, second_aux, animated = rom[PALETTE_SETS + rom[AREA_PALETTE_SETS + world + parent] * 4 :][:3]
+    for aux, first_palette in ((first_aux, 2), (second_aux, 5)):
+        if aux < 0x80:
+            for index, colour in enumerate(read_colours(rom, AUX_PALETTES + aux * 42, 21)):
+                colours[(first_palette + index // 7) * 16 + 9 + index % 7] = colour
+    colours[7 * 16 + 1 : 7 * 16 + 8] = read_colours(rom, ANIMATED_PALETTES + animated * 14, 7)
+    backdrop = 0 if world + parent in BACKGROUNDS else BACKDROP[world]
+    for palette in range(16):
+        colours[palette * 16] = convert_colour(backdrop)
+    return colours
+
+
+def read_blocks(rom: bytes, area: int) -> list[int]:
+    """The 32 by 32 blocks of 16 pixels of an area's map, by row."""
+    halves = []
+    for table in (MAP_HIGH_BYTES, MAP_LOW_BYTES):
+        bank, address = rom[table + area * 3 + 2], read_word(rom, table + area * 3)
+        halves.append(decompress_map(rom, (bank & 0x7F) * 0x8000 + (address & 0x7FFF)))
+        assert len(halves[-1]) == BLOCKS_ACROSS**2, (hex(area), len(halves[-1]))
+    blocks = [0] * (BLOCKS_ACROSS * 2) ** 2
+    for place in range(BLOCKS_ACROSS**2):
+        large = halves[0][place] << 8 | halves[1][place]
+        for quarter, table in enumerate(QUARTER_TABLES):
+            at = table + large // 4 * 6
+            top_bits = rom[at + 4 + large % 4 // 2]
+            top_bits = top_bits & 0xF if large % 2 else top_bits >> 4
+            row = place // BLOCKS_ACROSS * 2 + quarter // 2
+            blocks[row * BLOCKS_ACROSS * 2 + place % BLOCKS_ACROSS * 2 + quarter % 2] = top_bits << 8 | rom[at + large % 4]
+    return blocks
+
+
+def draw_block(rom: bytes, block: int, tiles: list[list[bytes]]) -> list[bytes]:
+    """The 16 rows of a 16 pixel block, a byte for each pixel: its place in the area's 256 colours."""
+    halves = []
+    for quarter in range(4):
+        word = read_word(rom, BLOCK_TILES + block * 8 + quarter * 2)
+        rows = tiles[word & 0x1FF]
+        if word & 0x8000:
+            rows = rows[::-1]
+        if word & 0x4000:
+            rows = [row[::-1] for row in rows]
+        palette = (word >> 10 & 7) * 16
+        halves.append([bytes(index + palette if index else 0 for index in row) for row in rows])
+    return [left + right for top in (0, 2) for left, right in zip(halves[top], halves[top + 1])]
+
+
+def draw_map(rom: bytes, area: int, tiles: list[list[bytes]], drawn: dict[int, list[bytes]]) -> bytes:
+    """An area's map, a byte for each pixel: its place in the 256 colours. drawn holds the blocks drawn so far with
+    these tiles."""
+    blocks = read_blocks(rom, area)
+    pixels = bytearray()
+    for row in range(BLOCKS_ACROSS * 2):
+        in_row = blocks[row * BLOCKS_ACROSS * 2 :][: BLOCKS_ACROSS * 2]
+        for block in in_row:
+            if block not in drawn:
+                drawn[block] = draw_block(rom, block, tiles)
+        for y in range(TILE * 2):
+            pixels += b"".join(drawn[block][y] for block in in_row)
+    return bytes(pixels)
+
+
+def draw_area(rom: bytes, world: int, area: int, parent: int, sheets: dict[int, bytes], drawn_blocks: dict) -> Image.Image:
+    tileset = (rom[AREA_AUX_TILESETS + world + parent], parent in DEATH_MOUNTAIN)
+    if tileset not in drawn_blocks:
+        drawn_blocks[tileset] = (read_tiles(rom, world, parent, sheets), {})
+    tiles, drawn = drawn_blocks[tileset]
+    pixels = draw_map(rom, world + area, tiles, drawn)
+    if world + parent in BACKGROUNDS:
+        behind = draw_map(rom, BACKGROUNDS[world + parent], tiles, drawn)
+        if area >= parent + AREAS_ACROSS:
+            # The background is one area high and is not repeated below itself. The lower half of a large area has
+            # the background's bottom row behind it, which is the ground under the pyramid's sky
+            behind = behind[-AREA_SIDE:] * AREA_SIDE
+        pixels = bytes(front or back for front, back in zip(pixels, behind))
+    picture = Image.frombytes("P", (AREA_SIDE, AREA_SIDE), pixels)
+    picture.putpalette([part for colour in read_palette(rom, world, parent) for part in colour])
+    return picture.convert("RGB")
+
+
+def draw_world(rom: bytes, world: int) -> Image.Image:
+    parents = find_parents(rom)
+    sheets: dict[int, bytes] = {}
+    drawn_blocks: dict = {}
+    picture = Image.new("RGB", (FULL_SIDE, FULL_SIDE))
+    for area in range(DARK_WORLD):
+        drawn = draw_area(rom, world, area, parents[area], sheets, drawn_blocks)
+        picture.paste(drawn, (area % AREAS_ACROSS * AREA_SIDE, area // AREAS_ACROSS * AREA_SIDE))
+    return picture
+
+
+def main():
+    rom = Path(sys.argv[1]).read_bytes()
+    rom = rom[len(rom) % 0x8000 :]  # a ROM file can start with a 512 byte header
+    side = int(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_SIDE
+    OVERWORLD.mkdir(exist_ok=True)
+    for world, file in zip((0, DARK_WORLD), WORLD_FILES):
+        picture = draw_world(rom, world)
+        if side != FULL_SIDE:
+            picture = picture.resize((side, side), Image.Resampling.BOX)
+        # Saved with a palette of 256 colours, which makes a file a third the size. The full picture has fewer colours
+        # than that. A reduced one has more, from the averaging, and loses a little: under 1 in 255 on average
+        picture = picture.quantize(256, dither=Image.Dither.NONE)
+        picture.save(OVERWORLD / file, optimize=True)
+        print(f"{file}: {side} pixels each way, {(OVERWORLD / file).stat().st_size} bytes")
+
+
+if __name__ == "__main__":
+    main()
