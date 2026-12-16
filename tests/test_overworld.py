@@ -825,6 +825,16 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     model = tracker.maps["Tower_of_Hera"].model
     (entrance_node,) = model.entrance_nodes()
     assert drawing.room_look(model, entrance_node).way_in == "Hera"
+    # The entrance's marker is then not drawn, and a click on the node is a click on the marker
+    hera = tracker.maps["Tower_of_Hera"]
+    assert overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
+    assert mouse.marker_under(hera, mouse.Hit(node=entrance_node)) == mouse.Hit(icon="Hera Lobby S")
+    # With the Exit Preview setting off, the node shows no door outside and the marker is drawn
+    box_with_preview = model.box(entrance_node)
+    tracker.set_option("exit_preview", False)
+    assert drawing.room_look(model, entrance_node).way_in is None and model.box(entrance_node) != box_with_preview
+    assert not overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
+    assert mouse.marker_under(hera, mouse.Hit(node=entrance_node)) == mouse.Hit(node=entrance_node)
 
 
 def test_every_interior_has_a_name_of_its_own():

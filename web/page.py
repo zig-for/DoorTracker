@@ -342,6 +342,7 @@ class Page:
                 "picture": None if icon.picture == REACHABLE else icon_path(icon.picture),
                 "lobby": icon.lobby,
                 "greyed": drawing.picture_is_greyed(model, icon),
+                "markerHidden": overworld.marker_is_hidden(self.tracker.overworld.model, model, icon.door),
                 "corners": icon.corners,
                 "assumed": bool(icon.lobby) and model.assumed(icon.door),
                 "text": hover.icon_text(model, icon.door),

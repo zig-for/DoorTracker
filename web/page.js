@@ -476,7 +476,9 @@ function drawDot(x, y, { fill, edge, corners }, radius, outline) {
 function drawIcons(readable) {
   for (const icon of scene.icons) {
     const [cx, cy] = positions.rooms[icon.room], x = cx + icon.x, y = cy + icon.y;
-    if (icon.corners.length && icon.lobby) {
+    if (icon.markerHidden) {
+      // An entrance whose node shows its door outside: only its name is drawn
+    } else if (icon.corners.length && icon.lobby) {
       // A drop from outside: a triangle, with a smaller black one in it in place of a picture
       fillPolygon(icon.corners, x, y, 1, icon.assumed ? "black" : "white");
       context.strokeStyle = "#111";

@@ -644,6 +644,22 @@ class IconItem(QGraphicsItem):
         return path
 
     def paint(self, painter, option, widget=None):
+        # Asked each time: it changes once the overworld's map has the entrance's door outside
+        if not overworld.marker_is_hidden(self.page.tracker.overworld.model, self.page.model, self.door):
+            self._paint_marker(painter)
+        if self.lobby:
+            lod = option.levelOfDetailFromTransform(painter.worldTransform())
+            if lod * 10 >= 5:
+                font = QFont()
+                font.setPixelSize(10)
+                font.setBold(True)
+                painter.setFont(font)
+                # Text colour chosen for contrast with the tab background
+                painter.setPen(self.page.text_colour)
+                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 16, 120, 14)
+                painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.lobby.replace("_", " "))
+
+    def _paint_marker(self, painter):
         box = QRectF(self.spot.x() - 9, self.spot.y() - 9, 18, 18)
         # A drop the player cannot get to from outside: a white question mark on black
         assumed = bool(self.lobby) and self.page.model.assumed(self.door)
@@ -681,17 +697,6 @@ class IconItem(QGraphicsItem):
             if self.greyed_icon is not None and drawing.picture_is_greyed(self.page.model, self.door_icon):
                 picture_drawn = self.greyed_icon
             draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), picture_drawn)
-        if self.lobby:
-            lod = option.levelOfDetailFromTransform(painter.worldTransform())
-            if lod * 10 >= 5:
-                font = QFont()
-                font.setPixelSize(10)
-                font.setBold(True)
-                painter.setFont(font)
-                # Text colour chosen for contrast with the tab background
-                painter.setPen(self.page.text_colour)
-                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 16, 120, 14)
-                painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.lobby.replace("_", " "))
 
 
 class LinkItem(QGraphicsPathItem):

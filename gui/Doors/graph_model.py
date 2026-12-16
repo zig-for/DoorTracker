@@ -99,13 +99,15 @@ ENEMIES_ACROSS = 5  # the most of them in a row
 COMPACT_W = 104  # pass-through tiles collapse to a pill
 COMPACT_H = 26
 JOIN_GAP = 4  # gap between joined rooms
-# The node of an entrance: a square that shows the surroundings of the entrance's door outside, where that door is
-# known (overworld.door_outside_preview), with the door in the middle
-ENTRANCE_BOX: Box = (-28.0, -28.0, 28.0, 28.0)
-# The centre of the entrance's marker, a square or a triangle, in that node: in its lower half, so that the door
-# outside shows above it
-ENTRANCE_MARKER_AT = (0.0, 16.0)
-ENTRANCE_NAME: Box = (-30.0, 30.0, 30.0, 46.0)  # where an entrance's name is drawn, under its node
+ENTRANCE_BOX: Box = (-14.0, -14.0, 14.0, 16.0)  # the node of an entrance: its marker, a square or a triangle, with a margin
+ENTRANCE_NAME: Box = (-30.0, 16.0, 30.0, 30.0)  # where an entrance's name is drawn, under its node
+# With the Exit Preview setting on, the node of an entrance is a square that shows the surroundings of the entrance's
+# door outside, where that door is known (overworld.door_outside_preview), with the door in the middle
+PREVIEW_ENTRANCE_BOX: Box = (-28.0, -28.0, 28.0, 28.0)
+# The centre of the entrance's marker in that node: in its lower half, so that the door outside shows above it. Its
+# name is as far under the marker as in a node without a preview
+PREVIEW_ENTRANCE_MARKER_AT = (0.0, 16.0)
+PREVIEW_ENTRANCE_NAME: Box = (ENTRANCE_NAME[0], ENTRANCE_NAME[1] + 16.0, ENTRANCE_NAME[2], ENTRANCE_NAME[3] + 16.0)
 SNAP = THUMB / 8  # grid for joined rooms along the shared wall
 # The places tried for a block that nothing links to the map (GraphModel._free_spot_in_view): the distance between two
 # next to each other, and each place in steps of that from the middle of the view, the nearest first
@@ -1560,7 +1562,7 @@ class GraphModel:
     def _work_out_pieces(self, node: Node) -> list[Box]:
         """Drawn rectangles of a node as (left, top, right, bottom), relative to the supertile centre."""
         if node in ENTRANCES_BY_NODE:
-            return [ENTRANCE_BOX]
+            return [PREVIEW_ENTRANCE_BOX if self.settings.get("exit_preview") else ENTRANCE_BOX]
         if node in self.compact:
             return [(-COMPACT_W / 2, -COMPACT_H / 2, COMPACT_W / 2, COMPACT_H / 2)]
         half = THUMB / 2
@@ -1587,7 +1589,12 @@ class GraphModel:
 
     def layout_boxes(self, node: Node) -> list[Box]:
         """What the layout keeps other nodes off: a node's pieces, and under an entrance's node, its name."""
-        return self.pieces(node) + ([ENTRANCE_NAME] if node in ENTRANCES_BY_NODE else [])
+        name = PREVIEW_ENTRANCE_NAME if self.settings.get("exit_preview") else ENTRANCE_NAME
+        return self.pieces(node) + ([name] if node in ENTRANCES_BY_NODE else [])
+
+    def entrance_marker_at(self) -> tuple[float, float]:
+        """The centre of an entrance's marker, relative to the centre of the entrance's node."""
+        return PREVIEW_ENTRANCE_MARKER_AT if self.settings.get("exit_preview") else (0.0, 0.0)
 
     def box(self, node: Node) -> Box:
         """Bounding box of a node's pieces."""

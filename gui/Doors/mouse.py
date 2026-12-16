@@ -4,8 +4,9 @@ Pickers and menus are opened through Tracker.ui."""
 from dataclasses import dataclass
 
 from data.doors_sprite_data import REACHABLE
+from gui.Doors import overworld
 from gui.Doors.graph_model import Edge
-from gui.Doors.rooms import DROPS_IN, MIRROR_ROUTE, Node, Tile
+from gui.Doors.rooms import DROPS_IN, ENTRANCES_BY_NODE, MIRROR_ROUTE, Node, Tile
 from gui.Doors.tracker import DungeonMap
 
 # Context menu entries
@@ -92,7 +93,17 @@ class Press:
             await left_click(self.dungeon, self.hit)
 
 
+def marker_under(dungeon: DungeonMap, hit: Hit) -> Hit:
+    """The hit that a click acts on. A click on an entrance's node, where the entrance's marker is not drawn
+    (overworld.marker_is_hidden), is a click on the marker."""
+    door = ENTRANCES_BY_NODE.get(hit.node) if hit.node is not None else None
+    if door is not None and hit == Hit(node=hit.node) and overworld.marker_is_hidden(dungeon.tracker.overworld.model, dungeon.model, door):
+        return Hit(icon=door)
+    return hit
+
+
 async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
+    hit = marker_under(dungeon, hit)
     door = door_of(dungeon, hit)
     if door is not None:
         dungeon.click_door(door)
@@ -136,6 +147,7 @@ async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str 
     Returns FIT or RELAYOUT if the user picked that entry from the menu. The UI performs those two, because it owns
     the view and shows a wait cursor during a relayout."""
     model, ui = dungeon.model, dungeon.tracker.ui
+    hit = marker_under(dungeon, hit)
     if hit.check is not None:
         dungeon.tracker.set_collected(hit.check, False)
     elif hit.boss is not None:

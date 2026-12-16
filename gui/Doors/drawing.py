@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from data.doors_sprite_data import POT, REACHABLE
 from gui.Doors import style
 from gui.Doors.checks import Drop
-from gui.Doors.graph_model import CHECK_SIZE, ENTRANCE_MARKER_AT, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
 from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
@@ -76,7 +76,7 @@ class DoorIcon:
     door: str
     node: Node  # the node the icon is drawn on: model.marker_node(door)
     # (x, y): the icon's centre, relative to the node's centre, in world units. An annotation is at its door, and so
-    # is the mirror route's marker. Any other entrance's marker is at ENTRANCE_MARKER_AT in the entrance's node
+    # is the mirror route's marker. Any other entrance's marker is at model.entrance_marker_at() in the entrance's node
     x: float
     y: float
     picture: str  # icon name, as pictures.icon takes it
@@ -249,7 +249,7 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
             found.append(DoorIcon(door, node, *model.port_offset(door), "Magic Mirror", None))
         else:
             corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
-            found.append(DoorIcon(door, node, *ENTRANCE_MARKER_AT, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
+            found.append(DoorIcon(door, node, *model.entrance_marker_at(), "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
     return found
 
 
@@ -318,15 +318,16 @@ class RoomLook:
     # True for the node of an entrance. It is drawn as a box in the pale colour, with no room's picture and no title:
     # the entrance's marker and name are drawn on it as a DoorIcon
     plain: bool = False
-    # For the node of an entrance: its name in lobby_doors. The UI draws overworld.door_outside_preview of it in
-    # the box, where there is one
+    # For the node of an entrance, with the Exit Preview setting on: the entrance's name in lobby_doors. The UI draws
+    # overworld.door_outside_preview of it in the box, where there is one
     way_in: str | None = None
 
 
 def room_look(model: GraphModel, node: Node) -> RoomLook:
     if node in ENTRANCES_BY_NODE:
         colour = style.dungeon_colour(model.dungeon_name)
-        return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, way_in=model.entrance_nodes()[node].lobby)
+        way_in = model.entrance_nodes()[node].lobby if model.settings.get("exit_preview") else None
+        return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, way_in=way_in)
     hidden = model.is_hidden_dark(node.tile)
     colour = style.dungeon_colour(supertile(node.tile).dungeon)
     trimmed = bool(model.settings.get("trim_rooms")) and has_dead_rooms(node.tile)

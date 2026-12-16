@@ -23,7 +23,7 @@ from data.interior_rooms import interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
 from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.drawing import DoorLook
-from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState
+from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState, GraphModel
 from gui.Doors.items import PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
@@ -607,6 +607,16 @@ def door_outside_preview(overworld: Overworld, way_in: str) -> tuple[float, floa
     left = min(max(x - DOOR_PREVIEW_SIDE / 2, world_left), world_left + PICTURE_WORLD_SIDE - DOOR_PREVIEW_SIDE)
     top = min(max(y - DOOR_PREVIEW_SIDE / 2, 0), PICTURE_WORLD_SIDE - DOOR_PREVIEW_SIDE)
     return left, top, DOOR_PREVIEW_SIDE
+
+
+def marker_is_hidden(overworld: Overworld, model: GraphModel, door: str) -> bool:
+    """Whether the marker of the entrance on a door of a dungeon's map is not drawn, only its name: with the Exit
+    Preview setting on, where the entrance's node shows its door outside. A click on the node is then a click on the
+    marker: see mouse.marker_under. A drop's marker is always drawn: it says whether the player can use the drop."""
+    entrance = model.entrance_nodes().get(model.marker_node(door))
+    if entrance is None or entrance.fallen_down or not model.settings.get("exit_preview"):
+        return False
+    return overworld.door_outside(entrance.lobby) is not None
 
 
 @dataclass(frozen=True)

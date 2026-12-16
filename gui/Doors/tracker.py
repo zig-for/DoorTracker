@@ -70,7 +70,7 @@ OLD_ITEMS = {SWORDLESS, "swamp in place"}
 # Dungeon names used by older versions
 OLD_DUNGEONS = {"Agahnims_Tower": "Castle_Tower"}
 # Settings that change which blocks exist or their shapes. Changing one runs a relayout of every map
-BLOCK_OPTIONS = {"auto_join", "trim_rooms", "split_rooms"}
+BLOCK_OPTIONS = {"auto_join", "trim_rooms", "split_rooms", "exit_preview"}
 # Settings of the layout's forces. Changing one runs model.settle on the shown map at once, and on each other map when
 # it is next shown
 FORCE_OPTIONS = {"spacing", "dead_end_pull", "repulsion"}
