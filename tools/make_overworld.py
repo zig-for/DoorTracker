@@ -9,7 +9,9 @@ game's map with the randomizer's changes of blocks for a seed whose every area i
     uv run tools/make_overworld.py <the game's ROM, Japanese version 1.0> [side of each picture, 4096 if not given]
 """
 
+import math
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,6 +21,7 @@ from PIL import Image  # noqa: E402
 
 import gui.Doors.randomizer  # noqa: E402, F401  (has to be imported before the randomizer's own modules)
 from ALttPDoorRandomizer.source.overworld import OWTileChanges  # noqa: E402
+from gui.Doors.overworld import GAME_PIXELS_PER_PICTURE_PIXEL, PICTURE_BORDER  # noqa: E402
 from tools.make_numbers import SHEET_TABLES, TILE, decompress  # noqa: E402
 
 OVERWORLD = ROOT / "data" / "overworld"
@@ -36,6 +39,27 @@ DEFAULT_SIDE = FULL_SIDE
 MAP_HIGH_BYTES = 0x176B1
 MAP_LOW_BYTES = 0x17891
 BLOCKS_ACROSS = 16
+BLOCK_SIDE = TILE * 2  # of a 16 pixel block
+AREA_BLOCKS = BLOCKS_ACROSS * 2  # an area is this many 16 pixel blocks each way
+WORLD_BLOCKS = AREAS_ACROSS * AREA_BLOCKS
+# The pictures go on past the game's map: the land is continued this many 16 pixel blocks beyond each world's edges,
+# but for the edge where the two worlds are drawn side by side
+BORDER_BLOCKS = round(PICTURE_BORDER * GAME_PIXELS_PER_PICTURE_PIXEL) // BLOCK_SIDE
+CANDIDATES = 16  # how many blocks are tried at each place of the border
+# What a block costs next to one that the game's map never has it next to. The cost of one that it does is the
+# logarithm of how often, and is under 9: a world has under e^9 blocks
+NEVER_ADJACENT_COST = 15.0
+# How much a block's own rarity in its area's tiles adds to its cost, for each block of distance from the game's map.
+# It makes the border settle into plain ground, woods and water as it goes out: a cliff or a cloud that could go on
+# forever is ended, and sooner where the game's map has a way to end it
+PLAIN_WEIGHT_PER_BLOCK = 0.15
+# The most that weight grows to, but over Death Mountain. A rarity is under 9, so with this the plainest block never
+# costs less beside one that the game's map never has it next to than a rare block that the map does have there
+MOST_PLAIN_WEIGHT = 1.0
+# Above each Death Mountain the border settles into open sky, which is this block in that world. RARE is the rarity
+# of a block there that is not by the sky
+OPEN_SKY = {0: 0x110, DARK_WORLD: 0x84D}
+RARE = 8.0
 # The four 16 pixel blocks that a 32 pixel block is made of, one table for each: top left, top right, bottom left and
 # bottom right. A table has 6 bytes for every four 32 pixel blocks: the low byte of each one's 16 pixel block, then two
 # bytes with the top 4 bits of each
@@ -327,61 +351,219 @@ def draw_block(rom: bytes, block: int, tiles: list[list[bytes]]) -> list[bytes]:
     return [left + right for top in (0, 2) for left, right in zip(halves[top], halves[top + 1])]
 
 
-def draw_map(
-    rom: bytes, area: int, tiles: list[list[bytes]], drawn: dict[int, list[bytes]], changed_blocks: dict[int, int]
-) -> bytes:
-    """An area's map, a byte for each pixel: its place in the 256 colours. drawn holds the blocks drawn so far with
-    these tiles. changed_blocks has the block to draw at each place where it is not the one in the ROM's map."""
-    blocks = read_blocks(rom, area)
-    for place, block in changed_blocks.items():
-        blocks[place] = block
+def draw_blocks(rom: bytes, rows: list[list[int]], tiles: list[list[bytes]], drawn: dict[int, list[bytes]]) -> bytes:
+    """Rows of 16 pixel blocks, a byte for each pixel: its place in the 256 colours. drawn holds the blocks drawn so
+    far with these tiles."""
     pixels = bytearray()
-    for row in range(BLOCKS_ACROSS * 2):
-        in_row = blocks[row * BLOCKS_ACROSS * 2 :][: BLOCKS_ACROSS * 2]
+    for in_row in rows:
         for block in in_row:
             if block not in drawn:
                 drawn[block] = draw_block(rom, block, tiles)
-        for y in range(TILE * 2):
+        for y in range(BLOCK_SIDE):
             pixels += b"".join(drawn[block][y] for block in in_row)
     return bytes(pixels)
 
 
-def draw_area(
+def read_world_blocks(rom: bytes, world: int, changed_blocks: dict[int, dict[int, int]]) -> dict[tuple[int, int], int]:
+    """A world's map: (row, column) -> the 16 pixel block there. changed_blocks is as find_inverted_changes gives it,
+    or empty for the game's own map."""
+    in_world = {}
+    for area in range(DARK_WORLD):
+        blocks = read_blocks(rom, world + area)
+        for place, block in changed_blocks.get(world + area, {}).items():
+            blocks[place] = block
+        top, left = area // AREAS_ACROSS * AREA_BLOCKS, area % AREAS_ACROSS * AREA_BLOCKS
+        for place, block in enumerate(blocks):
+            in_world[top + place // AREA_BLOCKS, left + place % AREA_BLOCKS] = block
+    return in_world
+
+
+def area_at(row: int, column: int) -> int:
+    """The area that a block of a world's map is in. A block of the border is drawn as one of the nearest area."""
+    nearest_row, nearest_column = (min(max(place, 0), WORLD_BLOCKS - 1) // AREA_BLOCKS for place in (row, column))
+    return nearest_row * AREAS_ACROSS + nearest_column
+
+
+def cost_of_count(counts: Counter | None, block: int) -> float:
+    """What a block costs where it is as common as counts has it: more the rarer it is."""
+    if not counts or not counts[block]:
+        return NEVER_ADJACENT_COST
+    return -math.log(counts[block] / counts.total())
+
+
+def find_blocks_leading_to(outward: dict[int, Counter], last: int) -> set[int]:
+    """The blocks that the game's map has a line of blocks from to last, each on the outer side of the one before."""
+    leading = {last}
+    while True:
+        more = {block for block, beside in outward.items() if block not in leading and not leading.isdisjoint(beside)}
+        if not more:
+            return leading
+        leading |= more
+
+
+def continue_line(
+    inner: list[int],
+    rarity: list[dict[int, float]],
+    outward: dict[int, Counter],
+    along: dict[int, Counter],
+    plain_weight: list[float],
+    leading_to_open_sky: set[int],
+) -> list[int]:
+    """The line of blocks that goes best on the outer side of a line of blocks, inner.
+
+    outward has, for a block, how often each block is on its outer side in the game's map, and along how often each
+    block comes after it in the line's direction. A block is chosen for each place so that the whole line is as
+    likely as it can be by those counts: each block next to inner's, and each next to the one before it. So where
+    the game's map has a block beside another, the line has it there too, and a tree or a cliff that the edge cut
+    is finished the way the game finishes it.
+
+    rarity has, for each place, the blocks that can be drawn there and how rare each is, and plain_weight how much
+    of that is added to a block's cost there. Open sky has a rarity of 0. It can follow any block, at the cost of
+    two that are never adjacent, and at no cost a block that is not in leading_to_open_sky: the game's map cuts
+    such a thing off at its edge, as it does the Tower of Hera, and has no way to finish it."""
+    candidates = []
+    for place, inner_block in enumerate(inner):
+        beside = [block for block, _ in outward.get(inner_block, Counter()).most_common() if block in rarity[place]]
+        tried = beside[:CANDIDATES] or sorted(rarity[place], key=rarity[place].__getitem__)[:CANDIDATES]
+        candidates.append(tried + [block for block, how_rare in rarity[place].items() if not how_rare and block not in tried])
+
+    def cost_at(place: int, block: int) -> float:
+        if not rarity[place][block] and inner[place] not in leading_to_open_sky:
+            return 0.0
+        return cost_of_count(outward.get(inner[place]), block) + plain_weight[place] * rarity[place][block]
+
+    cost = cost_of_count
+    # best[block]: the least cost of a line that ends in block at this place, and that line. A line is kept as (the
+    # line before its last block, its last block), so that the lines of a place share what they have in common
+    best = {block: (cost_at(0, block), (None, block)) for block in candidates[0]}
+    for place in range(1, len(inner)):
+        best_here = {}
+        for block in candidates[place]:
+            before = min(best, key=lambda end: best[end][0] + cost(along.get(end), block))
+            total = best[before][0] + cost(along.get(before), block) + cost_at(place, block)
+            best_here[block] = (total, (best[before][1], block))
+        best = best_here
+    _, line = min(best.values(), key=lambda end: end[0])
+    blocks = []
+    while line is not None:
+        line, block = line
+        blocks.append(block)
+    return blocks[::-1]
+
+
+def extend_world(rom: bytes, world: int, in_world: dict[tuple[int, int], int], parents: list[int]) -> None:
+    """Add the border to a world's map: BORDER_BLOCKS more blocks on the world's outer side, above it and below it."""
+    left_of, right_of, above, below = ({} for _ in range(4))
+    used_with_tileset: dict[tuple, Counter] = {}
+    for (row, column), block in in_world.items():
+        used_with_tileset.setdefault(find_tileset(rom, world, parents[area_at(row, column)]), Counter())[block] += 1
+        if column + 1 < WORLD_BLOCKS:
+            right = in_world[row, column + 1]
+            right_of.setdefault(block, Counter())[right] += 1
+            left_of.setdefault(right, Counter())[block] += 1
+        if row + 1 < WORLD_BLOCKS:
+            under = in_world[row + 1, column]
+            below.setdefault(block, Counter())[under] += 1
+            above.setdefault(under, Counter())[block] += 1
+
+    # How rare each block of a tileset is. On Death Mountain it is how far the block is from open sky: the cloud
+    # around the mountain is as common as the sky, and it is the sky that the border has to settle into. A block
+    # that the game's map has next to open sky is the edge of a cloud or of the land, and half as rare as the rest,
+    # so that a cloud narrows as it goes out
+    open_sky = OPEN_SKY[world]
+    beside_open_sky = {block for counts in (left_of, right_of, above, below) for block, beside in counts.items() if beside[open_sky]}
+    rarity_with_tileset = {}
+    for tileset, used in used_with_tileset.items():
+        if tileset[1]:
+            rarity = {block: RARE / 2 if block in beside_open_sky else RARE for block in used} | {open_sky: 0.0}
+        else:
+            rarity = {block: cost_of_count(used, block) for block in used}
+        rarity_with_tileset[tileset] = rarity
+    leading_to_open_sky = {id(outward): find_blocks_leading_to(outward, open_sky) for outward in (left_of, right_of, above, below)}
+
+    def add_line(places: list[tuple[int, int]], inner_step: tuple[int, int], outward: dict, along: dict, distance: int) -> None:
+        tilesets = [find_tileset(rom, world, parents[area_at(*place)]) for place in places]
+        rarity = [rarity_with_tileset[tileset] for tileset in tilesets]
+        inner = [in_world[row + inner_step[0], column + inner_step[1]] for row, column in places]
+        # Over Death Mountain the weight has no limit: far enough out, open sky follows whatever is still there
+        weight = PLAIN_WEIGHT_PER_BLOCK * distance
+        plain_weight = [weight if on_death_mountain else min(weight, MOST_PLAIN_WEIGHT) for _, on_death_mountain in tilesets]
+        chosen = continue_line(inner, rarity, outward, along, plain_weight, leading_to_open_sky[id(outward)])
+        in_world.update(zip(places, chosen))
+
+    rows = range(WORLD_BLOCKS)
+    for distance in range(1, BORDER_BLOCKS + 1):
+        if world == DARK_WORLD:
+            add_line([(row, WORLD_BLOCKS - 1 + distance) for row in rows], (0, -1), right_of, below, distance)
+        else:
+            add_line([(row, -distance) for row in rows], (0, 1), left_of, below, distance)
+    columns = sorted({column for _, column in in_world})
+    for distance in range(1, BORDER_BLOCKS + 1):
+        add_line([(-distance, column) for column in columns], (1, 0), above, right_of, distance)
+        add_line([(WORLD_BLOCKS - 1 + distance, column) for column in columns], (-1, 0), below, right_of, distance)
+
+
+def find_tileset(rom: bytes, world: int, parent: int) -> tuple[int, bool]:
+    """What tells an area's tiles from another's: areas with the same one draw every block alike, but for its
+    colours."""
+    return rom[AREA_AUX_TILESETS + world + parent], parent in DEATH_MOUNTAIN
+
+
+def draw_part(
     rom: bytes,
     world: int,
-    area: int,
-    parent: int,
+    in_world: dict[tuple[int, int], int],
+    rows: range,
+    columns: range,
+    parents: list[int],
     sheets: dict[int, bytes],
     drawn_blocks: dict,
-    changed_blocks: dict[int, int],
 ) -> Image.Image:
-    tileset = (rom[AREA_AUX_TILESETS + world + parent], parent in DEATH_MOUNTAIN)
+    """The picture of a part of a world's map that is all in one area, or all in the border by one."""
+    area = area_at(rows[0], columns[0])
+    parent = parents[area]
+    tileset = find_tileset(rom, world, parent)
     if tileset not in drawn_blocks:
         drawn_blocks[tileset] = (read_tiles(rom, world, parent, sheets), {})
     tiles, drawn = drawn_blocks[tileset]
-    pixels = draw_map(rom, world + area, tiles, drawn, changed_blocks)
+    pixels = draw_blocks(rom, [[in_world[row, column] for column in columns] for row in rows], tiles, drawn)
     if world + parent in BACKGROUNDS:
-        behind = draw_map(rom, BACKGROUNDS[world + parent], tiles, drawn, {})
-        if area >= parent + AREAS_ACROSS:
-            # The background is one area high and is not repeated below itself. The lower half of a large area has
-            # the background's bottom row behind it, which is the ground under the pyramid's sky
-            behind = behind[-AREA_SIDE:] * AREA_SIDE
+        blocks = read_blocks(rom, BACKGROUNDS[world + parent])
+        background = draw_blocks(rom, [blocks[row * AREA_BLOCKS :][:AREA_BLOCKS] for row in range(AREA_BLOCKS)], tiles, drawn)
+        # The background is one area each way. It is repeated behind the border. It is not repeated below itself:
+        # the lower half of a large area has the background's bottom row behind it, which is the ground under the
+        # pyramid's sky
+        in_lower_half = area >= parent + AREAS_ACROSS
+        behind = bytearray()
+        for y in range(rows[0] * BLOCK_SIDE, (rows[-1] + 1) * BLOCK_SIDE):
+            background_row = background[(AREA_SIDE - 1 if in_lower_half else y % AREA_SIDE) * AREA_SIDE :][:AREA_SIDE]
+            behind += bytes(background_row[x % AREA_SIDE] for x in range(columns[0] * BLOCK_SIDE, (columns[-1] + 1) * BLOCK_SIDE))
         pixels = bytes(front or back for front, back in zip(pixels, behind))
-    picture = Image.frombytes("P", (AREA_SIDE, AREA_SIDE), pixels)
+    picture = Image.frombytes("P", (len(columns) * BLOCK_SIDE, len(rows) * BLOCK_SIDE), pixels)
     picture.putpalette([part for colour in read_palette(rom, world, parent) for part in colour])
     return picture.convert("RGB")
 
 
 def draw_world(rom: bytes, world: int, changed_blocks: dict[int, dict[int, int]]) -> Image.Image:
-    """A world's picture. changed_blocks is as find_inverted_changes gives it, or empty for the game's own map."""
+    """A world's picture, with its border. changed_blocks is as find_inverted_changes gives it, or empty for the
+    game's own map."""
     parents = find_parents(rom)
+    in_world = read_world_blocks(rom, world, changed_blocks)
+    extend_world(rom, world, in_world, parents)
+    top, left = min(in_world)
+    bottom, right = max(in_world)
+    # The map is drawn an area at a time, and the border beside each area with it
+    area_starts = range(0, WORLD_BLOCKS, AREA_BLOCKS)
+    spans_of_rows = [range(top, 0), *(range(start, start + AREA_BLOCKS) for start in area_starts), range(WORLD_BLOCKS, bottom + 1)]
+    spans_of_columns = [range(left, 0), *(range(start, start + AREA_BLOCKS) for start in area_starts), range(WORLD_BLOCKS, right + 1)]
     sheets: dict[int, bytes] = {}
     drawn_blocks: dict = {}
-    picture = Image.new("RGB", (FULL_SIDE, FULL_SIDE))
-    for area in range(DARK_WORLD):
-        changed_in_area = changed_blocks.get(world + area, {})
-        drawn = draw_area(rom, world, area, parents[area], sheets, drawn_blocks, changed_in_area)
-        picture.paste(drawn, (area % AREAS_ACROSS * AREA_SIDE, area // AREAS_ACROSS * AREA_SIDE))
+    picture = Image.new("RGB", ((right + 1 - left) * BLOCK_SIDE, (bottom + 1 - top) * BLOCK_SIDE))
+    for rows in spans_of_rows:
+        for columns in spans_of_columns:
+            if rows and columns:
+                drawn = draw_part(rom, world, in_world, rows, columns, parents, sheets, drawn_blocks)
+                picture.paste(drawn, ((columns[0] - left) * BLOCK_SIDE, (rows[0] - top) * BLOCK_SIDE))
     return picture
 
 
@@ -395,12 +577,13 @@ def main():
             file = f"{name}{suffix}.png"
             picture = draw_world(rom, world, changed_blocks)
             if side != FULL_SIDE:
-                picture = picture.resize((side, side), Image.Resampling.BOX)
+                reduced_size = (picture.width * side // FULL_SIDE, picture.height * side // FULL_SIDE)
+                picture = picture.resize(reduced_size, Image.Resampling.BOX)
             # Saved with a palette of 256 colours. The full picture has fewer colours than that, so it loses nothing.
             # A reduced one has more, from the averaging, and loses a little: under 1 in 255 on average
             picture = picture.quantize(256, dither=Image.Dither.NONE)
             picture.save(OVERWORLD / file, optimize=True)
-            print(f"{file}: {side} pixels each way, {(OVERWORLD / file).stat().st_size} bytes")
+            print(f"{file}: {picture.width} by {picture.height} pixels, {(OVERWORLD / file).stat().st_size} bytes")
 
 
 if __name__ == "__main__":

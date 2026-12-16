@@ -63,7 +63,7 @@ class OverworldPage(QWidget):
         painter.translate(fitted.left, fitted.top)
         painter.scale(fitted.scale, fitted.scale)
         world_picture = self.top.assets.overworld(model.is_inverted)
-        painter.drawPixmap(QRectF(0, 0, overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT), world_picture, QRectF(world_picture.rect()))
+        painter.drawPixmap(QRectF(*overworld.PICTURE_WITH_BORDER), world_picture, QRectF(world_picture.rect()))
         for line in overworld.cave_lines(model, self._spot_under_mouse):
             ends = QLineF(line.x, line.y, line.other_x, line.other_y)
             arrowhead = QPolygonF([QPointF(*corner) for corner in line.arrowhead])

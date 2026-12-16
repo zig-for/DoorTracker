@@ -650,6 +650,24 @@ def picture_point(in_dark_world: bool, x: float, y: float) -> tuple[float, float
     return left + x / GAME_PIXELS_PER_PICTURE_PIXEL, y / GAME_PIXELS_PER_PICTURE_PIXEL
 
 
+# The pictures of the worlds go on past the game's map: tools/make_overworld.py continues the land this far beyond
+# each world's edges, but for the edge where the two worlds meet. In picture pixels
+PICTURE_BORDER = 64.0
+# Where the picture of both worlds with that border is drawn, as (left, top, width, height) in picture pixels
+PICTURE_WITH_BORDER = (-PICTURE_BORDER, -PICTURE_BORDER, PICTURE_WIDTH + 2 * PICTURE_BORDER, PICTURE_HEIGHT + 2 * PICTURE_BORDER)
+
+
+def preview_in_world_file(preview: tuple[float, float, float]) -> tuple[int, int, int, int]:
+    """Where door_outside_preview's square is in the file of its world's picture: (0 for the light world's file and 1
+    for the dark world's, left, top, side), in the file's pixels. A file is at the game's size and has the border on
+    the world's outer sides: the light world's on its left, the dark world's on its right, and both above and below."""
+    left, top, side = preview
+    world = int(left >= PICTURE_WORLD_SIDE)
+    in_file_left = left - world * PICTURE_WORLD_SIDE + (0 if world else PICTURE_BORDER)
+    file_left, file_top, file_side = (round(length * GAME_PIXELS_PER_PICTURE_PIXEL) for length in (in_file_left, top + PICTURE_BORDER, side))
+    return world, file_left, file_top, file_side
+
+
 def screen_on_picture(entrance: Entrance) -> tuple[float, float, float]:
     """The screen of the overworld that an entrance is on, as (left, top, side) in picture pixels: the area the game
     scrolls over before it loads the next one."""

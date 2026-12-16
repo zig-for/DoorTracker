@@ -325,16 +325,12 @@ function drawRooms(readable) {
       }
       outline.rect(cx + left, cy + top, wide, tall);
     }
-    // An entrance's node shows the surroundings of its door outside. doorOutside is a square in picture pixels, in
-    // which the dark world is to the right of the light world. It is drawn from that world's own picture, which is
-    // at the game's full size
-    const worldSide = scene.overworldPictureWidth / 2, inDarkWorld = room.doorOutside && room.doorOutside[0] >= worldSide;
-    const world = room.doorOutside ? picture(scene.worldPictures[inDarkWorld ? 1 : 0]) : null;
+    // An entrance's node shows the surroundings of its door outside. doorOutside is a world and a square of that
+    // world's own picture, which is at the game's full size
+    const world = room.doorOutside ? picture(scene.worldPictures[room.doorOutside[0]]) : null;
     if (world) {
-      const [left, top, right, bottom] = room.pieces[0], perPicturePixel = world.naturalWidth / worldSide;
-      const [pictureLeft, pictureTop, pictureSide] = room.doorOutside;
-      const sourceLeft = (pictureLeft - (inDarkWorld ? worldSide : 0)) * perPicturePixel;
-      const sourceTop = pictureTop * perPicturePixel, sourceSide = pictureSide * perPicturePixel;
+      const [left, top, right, bottom] = room.pieces[0];
+      const [, sourceLeft, sourceTop, sourceSide] = room.doorOutside;
       // Enlarged, it is drawn with hard edges: smoothed it blurs. Shrunk, it is smoothed with the browser's best
       // filter: the default one skips pixels when it shrinks a picture to under half its size
       context.imageSmoothingEnabled = (right - left) * cameras[shown].zoom * devicePixelRatio <= sourceSide;
@@ -618,13 +614,17 @@ function overworldPicture(worldPictures) {
   if (made) return made;
   const worlds = worldPictures.map((url) => picture(url));
   if (!worlds.every(Boolean)) return null;
-  const side = worlds[0].naturalWidth / OVERWORLD_REDUCTION;
   const bothWorlds = document.createElement("canvas");
-  bothWorlds.width = side * worlds.length;
-  bothWorlds.height = side;
+  bothWorlds.width = worlds.reduce((width, world) => width + world.naturalWidth / OVERWORLD_REDUCTION, 0);
+  bothWorlds.height = worlds[0].naturalHeight / OVERWORLD_REDUCTION;
   const reduced = bothWorlds.getContext("2d");
   reduced.imageSmoothingQuality = "high";
-  worlds.forEach((world, number) => reduced.drawImage(world, number * side, 0, side, side));
+  let left = 0;
+  for (const world of worlds) {
+    const width = world.naturalWidth / OVERWORLD_REDUCTION;
+    reduced.drawImage(world, left, 0, width, bothWorlds.height);
+    left += width;
+  }
   bothWorldsByPictures.set(worldPictures.join(), bothWorlds);
   return bothWorlds;
 }
@@ -638,7 +638,7 @@ function drawOverworld() {
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high"; // the picture has more pixels than a small window shows
   const image = overworldPicture(view.worldPictures);
-  if (image) context.drawImage(image, 0, 0, ...view.pictureSize);
+  if (image) context.drawImage(image, ...view.pictureWithBorder);
   context.lineCap = "round";
   for (const line of view.caveLines) {
     const arrowhead = new Path2D();

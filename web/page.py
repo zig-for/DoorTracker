@@ -378,7 +378,6 @@ class Page:
                 "linkingColour": style.DOOR_SELECTED,
                 "thumb": THUMB,
                 "supertile": SUPERTILE,
-                "overworldPictureWidth": overworld.PICTURE_WIDTH,
                 "worldPictures": world_paths(self.tracker.overworld.model.is_inverted),
                 "doorRadius": style.DOOR_RADIUS,
                 "checkSize": CHECK_SIZE,
@@ -399,11 +398,12 @@ class Page:
             for dot in model.door_dots(node)
         ]
         look = drawing.room_look(model, node)
+        door_outside = look.way_in and overworld.door_outside_preview(self.tracker.overworld.model, look.way_in)
         return {
             "picture": None if look.plain else room_path(node.tile, look.trimmed),
             "plain": look.plain,
-            # For an entrance's node: the square of the overworld's picture to draw in it, or None
-            "doorOutside": look.way_in and overworld.door_outside_preview(self.tracker.overworld.model, look.way_in),
+            # For an entrance's node: the square to draw in it, as overworld.preview_in_world_file gives it, or None
+            "doorOutside": door_outside and overworld.preview_in_world_file(door_outside),
             "pieces": sorted(model.pieces(node), key=lambda piece: (piece[1], piece[0])),
             "colour": look.colour,
             "pale": look.pale,
@@ -574,6 +574,7 @@ class Page:
                 "background": style.BACKGROUND,
                 "fit": dataclasses.asdict(overworld.fit(overworld.View(*view))),
                 "pictureSize": [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT],
+                "pictureWithBorder": overworld.PICTURE_WITH_BORDER,
                 "worldPictures": world_paths(model.is_inverted),
                 "caveLines": [dataclasses.asdict(line) for line in overworld.cave_lines(model, self._spot_under_mouse)],
                 "checks": checks,
