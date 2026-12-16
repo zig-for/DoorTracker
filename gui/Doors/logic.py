@@ -51,6 +51,8 @@ FLUTE_ACTIVATED = "Ocarina (Activated)"
 # The rest are not items either: each holds in a seed with one of the seed's settings, and is held along with the
 # items in such a seed (gui/Doors/seed_settings.py)
 SWORDLESS = "swordless"
+# An inverted seed: the player starts in the dark world, and is a bunny in the light world without the pearl
+INVERTED = "inverted"
 # The mirror that only works inside a dungeon. A seed with doors shuffled starts with it. The game keeps it in the
 # Magic Mirror's slot, as the value below that mirror's: with the Magic Mirror, this is held too
 MIRROR_SCROLL = "Mirror Scroll"

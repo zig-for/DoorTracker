@@ -17,6 +17,8 @@ from gui.Doors.logic import (
     NO_SWORDS,
     PRIZES,
     PROGRESS_AT,
+    FLUTE_ACTIVATED,
+    INVERTED,
     PYRAMID_OPEN,
     SWORD,
     SWORDLESS,
@@ -98,6 +100,8 @@ def facts(seed: Mapping[str, Any]) -> frozenset[str]:
     # Only a standard seed starts with Zelda still to deliver (init_open_mode_sram in the randomizer's Rom.py)
     if seed["mode"] != "standard":
         found.add(ZELDA_DELIVERED)
+    if seed["mode"] == "inverted":
+        found.add(INVERTED)
     if seed["open_pyramid"]:
         found.add(PYRAMID_OPEN)
     return frozenset(found)
@@ -113,6 +117,10 @@ def opened(seed: Mapping[str, Any], items: frozenset[str]) -> frozenset[str]:
             found.add(name)
     if len(items & CRYSTALS) >= int(seed["crystals_gt"]):
         found.add(GANONS_TOWER_CRYSTALS)
+    # An inverted seed's flute works from the start: the bird is freed in the light world, where the player cannot
+    # start (ItemList.py puts the activated flute in the pool)
+    if seed["mode"] == "inverted" and "Ocarina" in items:
+        found.add(FLUTE_ACTIVATED)
     return frozenset(found)
 
 

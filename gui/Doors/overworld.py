@@ -184,9 +184,17 @@ SANCTUARY_ROOM = overworld_reach.region_with_exit(MIRROR_ROUTE)
 # region the player is in once they have come in by the entrance), a connection as overworld_reach.reached takes one
 SANCTUARY_DOOR = (ORIGINAL_LOBBIES[SANCTUARY_ENTRANCE], DUNGEON_WAY_IN_REGIONS[SANCTUARY_ENTRANCE])
 assert overworld_reach.region_with_exit(SANCTUARY_DOOR[0]) == SANCTUARY_ROOM
-# The entrance of the house the player starts in, which is also the house's name as an interior
-STARTING_HOUSE = "Links House"
-assert STARTING_HOUSE in SINGLE_INTERIORS
+# The entrance of the house the player starts in, which is also the house's name as an interior. In an inverted seed
+# they start in the bomb shop
+STARTING_HOUSE, INVERTED_STARTING_HOUSE = "Links House", "Big Bomb Shop"
+assert {STARTING_HOUSE, INVERTED_STARTING_HOUSE} <= SINGLE_INTERIORS
+# An inverted seed with entrance shuffle off swaps what these two entrances lead to (EntranceShuffle2.py)
+INVERTED_SWAP = ("Ganons Tower", "Agahnims Tower")
+INVERTED_TARGETS = UNSHUFFLED_TARGETS | dict(zip(INVERTED_SWAP, (UNSHUFFLED_TARGETS[entrance] for entrance in reversed(INVERTED_SWAP)), strict=True))
+# The two places the player starts at inside in an inverted seed have a door out only in one: region -> that exit.
+# UNSHUFFLED_TARGETS has the region for each, as an interior with no way out
+INVERTED_WAYS_OUT = {"Big Bomb Shop": "Big Bomb Shop Exit", "Dark Sanctuary Hint": "Dark Sanctuary Hint Exit"}
+assert all(UNSHUFFLED_TARGETS[region] == region and overworld_reach.region_with_exit(way_out) == region for region, way_out in INVERTED_WAYS_OUT.items())
 # Interiors the player falls into. The randomizer connects every hole to one of these and no door to any of them, so
 # the interior the player entered tells whether they used a hole or a door
 HOLE_INTERIORS = {entrance.own_interior for entrance in ENTRANCES.values() if entrance.is_hole}
@@ -450,8 +458,14 @@ class Overworld:
         """What an entrance leads to: the name of an interior, or one of KINDS. None if entrance shuffle is on and
         the entrance has not been found."""
         if not self.settings["entrance_shuffle"]:
+            if self.is_inverted and entrance in INVERTED_SWAP:
+                (entrance,) = set(INVERTED_SWAP) - {entrance}
             return INTERIOR_NAMES[ENTRANCES[entrance].own_interior]
         return self.found.get(entrance)
+
+    @property
+    def is_inverted(self) -> bool:
+        return self.settings["mode"] == "inverted"
 
     def interiors_found(self) -> frozenset[str]:
         """The interiors that an entrance has been found to lead to, by name. A seed puts each behind one entrance,
@@ -508,22 +522,29 @@ class Overworld:
         entrance = nearest_entrance(came_out_at.in_dark_world, came_out_at.x, came_out_at.y, ENTRANCE_REACH, False)
         return entrance is not None and self.record(entrance, interior)
 
-    def reached(self) -> overworld_reach.Reached | None:
-        """What the player can get to with the items they hold, starting from where the game lets them start. None
-        in an inverted seed, which overworld_reach does not cover.
+    def reached(self) -> overworld_reach.Reached:
+        """What the player can get to with the items they hold, starting from where the game lets them start.
 
-        In a seed with entrance shuffle only the entrances that have been found lead anywhere. The player's house
-        is taken to be behind its own entrance until either of the two is found."""
-        if self.settings["mode"] == "inverted":
-            return None
+        In a seed with entrance shuffle only the entrances that have been found lead anywhere. The house the player
+        starts in is taken to be behind its own entrance until either of the two is found."""
+        inverted = self.is_inverted
         if self.settings["entrance_shuffle"]:
             # A kind, or an interior that several entrances lead to, has no way on and no check
             targets = {entrance: UNSHUFFLED_TARGETS[leads_to] for entrance, leads_to in self.found.items() if leads_to in UNSHUFFLED_TARGETS}
-            if STARTING_HOUSE not in self.found and STARTING_HOUSE not in self.found.values():
-                targets[STARTING_HOUSE] = UNSHUFFLED_TARGETS[STARTING_HOUSE]
+            starting_house = INVERTED_STARTING_HOUSE if inverted else STARTING_HOUSE
+            if starting_house not in self.found and starting_house not in self.found.values():
+                targets[starting_house] = UNSHUFFLED_TARGETS[starting_house]
         else:
-            targets = UNSHUFFLED_TARGETS
-        connections = [connection for entrance, target in targets.items() for connection in overworld_reach.entrance_connections(entrance, target)]
+            targets = INVERTED_TARGETS if inverted else UNSHUFFLED_TARGETS
+        connections = [
+            connection for entrance, target in targets.items() for connection in overworld_reach.entrance_connections(entrance, target, inverted)
+        ]
+        if inverted:
+            connections += [
+                (INVERTED_WAYS_OUT[target], overworld_reach.region_with_exit(entrance, inverted))
+                for entrance, target in targets.items()
+                if target in INVERTED_WAYS_OUT
+            ]
         if not self.settings["lobby_shuffle"]:
             # In a seed that shuffles the lobbies, the way out of the sanctuary is whatever the castle's map shows
             connections.append(SANCTUARY_DOOR)
@@ -539,17 +560,14 @@ class Overworld:
 
     def done_outside(self) -> frozenset[str]:
         """What the player can do outside the dungeons that a rule can ask for, like opening the floodgate."""
-        reached = self.reached()
-        return frozenset() if reached is None else reached.done
+        return self.reached().done
 
     def dungeon_ways_in_reached(self) -> dict[str, bool]:
         """Way into a dungeon, by its name on the dungeons' maps -> whether the player can get to it.
 
-        A way in that this map cannot tell that of is left out: every one where reached() is None, and in a seed
-        with entrance shuffle one whose entrance has not been found."""
+        A way in that this map cannot tell that of is left out: in a seed with entrance shuffle, one whose entrance
+        has not been found."""
         reached = self.reached()
-        if reached is None:
-            return {}
         entrances_are_known = not self.settings["entrance_shuffle"]
         interiors_found = set(self.found.values())
         ways_in = {
@@ -733,9 +751,8 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     A hole's marker is the triangle of a hole in a dungeon. An entrance that has been found is drawn like a linked
     door, in another colour if there is something inside: a dungeon, a cave with another entrance, or a check
     that is not collected. Any other is drawn like a door of a dungeon that is not linked yet: one the player can
-    go in by, one their items do not let them go in by, or one nothing found so far leads to. In an inverted
-    seed, where that is not worked out, it is drawn as the last of those. One found to be a dark room has no marker:
-    map_icons has a lamp there."""
+    go in by, one their items do not let them go in by, or one nothing found so far leads to. One found to be a
+    dark room has no marker: map_icons has a lamp there."""
     reached = overworld.reached()
     drawn = []
     for entrance in entrances_drawn(overworld):
@@ -744,7 +761,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             continue
         if interior is not None:
             state = DoorState.LINKED
-        elif reached is None or entrance.name not in reached.connected_exits:
+        elif entrance.name not in reached.connected_exits:
             state = DoorState.UNROUTED
         else:
             state = DoorState.OPEN if entrance.name in reached.exits else DoorState.BLOCKED
@@ -820,14 +837,13 @@ class CheckSquare:
 
 def check_squares(overworld: Overworld, under_mouse: Spot | None) -> list[CheckSquare]:
     """The square of each check in checks_drawn, drawn like a dungeon's check: collected, one the player can
-    collect, one their items do not let them collect, or one nothing found so far leads to. In an inverted seed,
-    where that is not worked out, it is drawn as the last of those."""
+    collect, one their items do not let them collect, or one nothing found so far leads to."""
     reached = overworld.reached()
     drawn = []
     for check in checks_drawn(overworld):
         if check.name in overworld.progress.collected:
             colours = style.CHECK_COLLECTED
-        elif reached is None or check.name not in reached.connected_locations:
+        elif check.name not in reached.connected_locations:
             colours = style.CHECK_STYLES[CheckState.UNROUTED]
         else:
             colours = style.CHECK_STYLES[CheckState.OPEN if check.name in reached.locations else CheckState.BLOCKED]

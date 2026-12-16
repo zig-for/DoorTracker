@@ -10,7 +10,7 @@ randomizer's lists of what a bunny cannot do.
 
 The search does not go through the dungeons. The regions the player can get to through one are passed in.
 
-Not covered: an inverted seed, and a seed with overworld shuffle.
+Not covered: a seed with overworld shuffle.
 """
 
 from collections.abc import Iterable
@@ -22,6 +22,7 @@ from gui.Doors.logic import (
     BEAT_AGAHNIM,
     FLUTE_ACTIVATED,
     GANONS_TOWER_CRYSTALS,
+    INVERTED,
     MIRE_MEDALLION,
     OPEN_FLOODGATE,
     PRIZES,
@@ -76,33 +77,35 @@ class Region:
     locations: tuple[Location, ...]
 
 
-def _fixed_connections(region_of_exit: dict[str, str]) -> dict[str, str]:
-    """Exit -> the region it leads to in every seed whose overworld is not shuffled."""
+def _fixed_connections(region_of_exit: dict[str, str], inverted: bool) -> dict[str, str]:
+    """Exit -> the region it leads to in every seed whose overworld is not shuffled, and that is inverted or is not.
+    An inverted seed has every area of its overworld swapped."""
     leads_to = dict(OverworldShuffle.mandatory_connections)
     leads_to |= dict(EntranceShuffle2.mandatory_connections)  # from one region of a cave to another
-    # The start menu's exits, which lead to the places the player can start at. Starting in the sanctuary puts the
-    # player in the sanctuary's room, which is in a dungeon: where they can go from there is for whoever calls
-    # reached() to say
-    leads_to |= rules.connections_made(OverworldShuffle.link_overworld)
-    for connections, _connections_if_swapped in OverworldShuffle.ow_connections.values():
-        leads_to |= dict(connections)
+    # The start menu's exits, which lead to the places the player can start at. Starting in the sanctuary of a seed
+    # that is not inverted puts the player in the sanctuary's room, which is in a dungeon: where they can go from
+    # there is for whoever calls reached() to say
+    leads_to |= rules.connections_made(OverworldShuffle.link_overworld, inverted)
+    for connections_by_swapped in OverworldShuffle.ow_connections.values():
+        leads_to |= dict(connections_by_swapped[inverted])
     # Two screen edges that meet: each leads to the region the other is an exit of
     for edge, other_edge in OverworldShuffle.default_connections:
         leads_to[edge], leads_to[other_edge] = region_of_exit[other_edge], region_of_exit[edge]
     for (_area, whirlpool, region), (_other_area, other_whirlpool, other_region) in OverworldShuffle.default_whirlpool_connections:
         leads_to[whirlpool], leads_to[other_whirlpool] = other_region, region
     for spot_number, area in enumerate(default_flute_connections, start=1):
-        (light_world_region, _dark_world_region), *_placement = flute_data[area]
-        leads_to[f"Flute Spot {spot_number}"] = light_world_region
+        region_by_swapped, *_placement = flute_data[area]
+        leads_to[f"Flute Spot {spot_number}"] = region_by_swapped[inverted]
     return leads_to
 
 
 @cache
-def layout() -> dict[str, Region]:
-    """Every region of the randomizer, by name, with its exits and locations and their rules."""
-    randomizer_regions = regions_by_name()
+def layout(inverted: bool) -> dict[str, Region]:
+    """Every region of the randomizer, by name, with its exits and locations and their rules, for a seed that is
+    inverted or is not. A rule that differs between the two asks for logic.INVERTED."""
+    randomizer_regions = regions_by_name(inverted)
     ways_out = [(way_out, name) for name, region in randomizer_regions.items() for way_out in region.exits]
-    leads_to = _fixed_connections({way_out.name: name for way_out, name in ways_out})
+    leads_to = _fixed_connections({way_out.name: name for way_out, name in ways_out}, inverted)
     # The exits for the mirror and the flute come connected: see randomizer.regions_by_name
     leads_to |= {way_out.name: way_out.connected_region.name for way_out, _name in ways_out if way_out.connected_region is not None}
 
@@ -154,9 +157,10 @@ def layout() -> dict[str, Region]:
     # The exits Rules.py adds: where the player starts in a standard seed until Zelda is delivered
     for way_out, region_added_to, region_led_to, holds_in_seeds_with_it in rules.connections_added():
         passages[region_added_to].append(Passage(way_out, region_led_to, holds_in_seeds_with_it, True))
-    activation, activation_region, activation_event = FLUTE_ACTIVATION
-    # Kakariko is in the light world, where the player is no bunny
-    locations[activation_region].append(Location(activation, location_rules[activation], True, activation_event))
+    if not inverted:
+        activation, activation_region, activation_event = FLUTE_ACTIVATION
+        # Kakariko is in the light world, where the player is no bunny
+        locations[activation_region].append(Location(activation, location_rules[activation], True, activation_event))
 
     return {
         name: Region(name, region.type, region.terrain == Terrain.Water, tuple(passages[name]), tuple(locations[name]))
@@ -165,23 +169,24 @@ def layout() -> dict[str, Region]:
 
 
 @cache
-def _region_of_exit() -> dict[str, str]:
-    return {passage.name: name for name, region in layout().items() for passage in region.passages}
+def _region_of_exit(inverted: bool) -> dict[str, str]:
+    return {passage.name: name for name, region in layout(inverted).items() for passage in region.passages}
 
 
-def region_with_exit(way_out: str) -> str:
-    """The region an exit is a way out of."""
-    return _region_of_exit()[way_out]
+def region_with_exit(way_out: str, inverted: bool = False) -> str:
+    """The region an exit is a way out of. Only the pyramid's two entrances are in another region in an inverted
+    seed."""
+    return _region_of_exit(inverted)[way_out]
 
 
-def entrance_connections(entrance: str, target: str) -> list[tuple[str, str]]:
+def entrance_connections(entrance: str, target: str, inverted: bool = False) -> list[tuple[str, str]]:
     """What an entrance connects, as [(exit, the region it leads to)].
 
     target: what the entrance leads to, as EntranceShuffle2's maps name it: a region, or the exit that leads back out
     through the entrance. With an exit, the way back out is connected too."""
-    if target in layout():
+    if target in layout(inverted):
         return [(entrance, target)]
-    region_of_exit = _region_of_exit()
+    region_of_exit = _region_of_exit(inverted)
     return [(entrance, region_of_exit[target]), (target, region_of_exit[entrance])]
 
 
@@ -200,12 +205,15 @@ class Reached:
 
 @lru_cache(maxsize=8)
 def reached(held: frozenset[str], connections: frozenset[tuple[str, str]], also_from: frozenset[str] = frozenset()) -> Reached:
-    """What the player can get to from the places they can start at.
+    """What the player can get to from the places they can start at. The seed is inverted if logic.INVERTED is held.
 
     held: the items the player holds, with what is read from the game of the things the randomizer counts as held.
     connections: (exit, the region it leads to) for the exits a seed connects; see entrance_connections.
     also_from: regions the player can get to by ways the search does not follow: through a dungeon."""
-    regions = layout()
+    inverted = INVERTED in held
+    regions = layout(inverted)
+    # The world the player is a bunny in without the pearl
+    bunny_world = RegionType.LightWorld if inverted else RegionType.DarkWorld
     seed_connections = dict(connections)
     # Whether the player is a bunny in one of also_from does not matter: each is inside a dungeon's entrance, and
     # what they are once outside goes by where they come out
@@ -230,12 +238,12 @@ def reached(held: frozenset[str], connections: frozenset[tuple[str, str]], also_
                     exits_used.add(passage.name)
                     continue
                 destination = regions[leads_to]
-                # The player is Link in the light world, and a bunny in the dark world without the pearl. Inside,
-                # they stay what they were when they went in
-                if destination.kind == RegionType.LightWorld:
-                    arrives_as_bunny = False
-                elif destination.kind == RegionType.DarkWorld:
+                # The player is Link in one world, and a bunny in the other without the pearl. Inside, they stay
+                # what they were when they went in
+                if destination.kind == bunny_world:
                     arrives_as_bunny = not has_pearl
+                elif destination.kind in (RegionType.LightWorld, RegionType.DarkWorld):
+                    arrives_as_bunny = False
                 else:
                     arrives_as_bunny = is_bunny
                 if arrives_as_bunny and destination.is_water:

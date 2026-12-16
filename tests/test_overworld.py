@@ -636,8 +636,31 @@ def test_a_standard_seed_starts_in_the_castle_until_zelda_is_delivered():
     entrances, checks = got_to(new_overworld(entrance_shuffle=False, mode="standard"))
     assert checks == {"Link's Uncle", "Secret Passage"} and "Links House" not in entrances
     assert "Link's House" in got_to(new_overworld(entrance_shuffle=False, mode="standard", items={"Zelda Delivered"}))[1]
-    # An inverted seed's overworld is not worked out
-    assert new_overworld(mode="inverted").reached() is None
+
+
+def test_an_inverted_seed_starts_in_the_dark_world_and_the_player_is_a_bunny_in_the_light_world():
+    def inverted(*items):
+        return got_to(new_overworld(entrance_shuffle=False, mode="inverted", items=set(items)))
+
+    # The player starts in the bomb shop and in the dark world's chapel, with no way to the light world
+    entrances, checks = inverted()
+    assert {"Big Bomb Shop", "Dark Sanctuary Hint", "Thieves Town"} <= entrances and "C-Shaped House" in checks
+    assert not {"Links House", "Sanctuary", "Kakariko Shop"} & entrances
+    # A portal leads to the light world, where they are a bunny without the pearl: they can go in a door, and
+    # cannot open a chest
+    for_the_portals = ("Power Glove", "Titans Mitts", "Hammer", "Flippers", "Ocarina")
+    entrances, checks = inverted(*for_the_portals)
+    assert {"Links House", "Kakariko Shop"} <= entrances and "Link's House" not in checks and "Bottle Merchant" in checks
+    assert "Link's House" in inverted(*for_the_portals, "Moon Pearl")[1]
+    # The mirror takes them from the light world to the dark world, and not back
+    assert "Links House" not in inverted("Magic Mirror")[0]
+    # The two towers have each other's place: the one on Death Mountain is Agahnim's, and needs no crystals
+    model = new_overworld(entrance_shuffle=False, mode="inverted", items={*for_the_portals, "Moon Pearl"})
+    assert model.leads_to("Ganons Tower") == "Agahnims Tower" and model.leads_to("Agahnims Tower") == "Ganons Tower"
+    assert "Ganons Tower" in got_to(model)[0] and model.dungeon_ways_in_reached()["Agahnims Tower"]
+    # The pyramid's hole and door are on the castle's ledge
+    region_with_exit = overworld.overworld_reach.region_with_exit
+    assert region_with_exit("Pyramid Hole", True) == region_with_exit("Agahnims Tower", True) != region_with_exit("Pyramid Hole")
 
 
 def test_in_a_seed_with_entrance_shuffle_only_an_entrance_that_was_found_leads_anywhere():

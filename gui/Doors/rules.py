@@ -36,6 +36,7 @@ from gui.Doors.logic import (
     GANONS_TOWER_CRYSTALS,
     HARD_ITEMS,
     HEARTS,
+    INVERTED,
     MIRE_MEDALLION,
     MIRROR_SCROLL,
     OPEN_FLOODGATE,
@@ -49,6 +50,7 @@ from gui.Doors.logic import (
     Rule,
     combine,
     enough_magic,
+    holds,
     negated,
 )
 from gui.Doors.randomizer import doors_and_portals, dungeon_regions, syntax
@@ -88,14 +90,16 @@ SETTINGS: dict[str, Rule] = {
     # A seed whose flute has to be activated, and whose overworld has Kakariko where the bird is freed. The tracker
     # has no setting for the flute's mode, and takes the randomizer's default
     "world.flute_mode[player] not in ['active', 'pseudo'] and (not world.is_tile_swapped(24, player)) and "
-    "('Ocarina (Activated)' not in list(map(str, [i for i in world.precollected_items if i.player == player])))": True,
+    "('Ocarina (Activated)' not in list(map(str, [i for i in world.precollected_items if i.player == player])))": ("not", INVERTED),
+    # A seed with a goal of its own for getting into Ganon's Tower. The tracker cannot tell one
+    "world.custom_goals[player]['gtentry'] and 'requirements' in world.custom_goals[player]['gtentry']": False,
 }
 # How many of something a rule asks for, as the randomizer writes the number -> what is held once the player has that
 # many. Any other number is not known, and the rule is met
 ENOUGH = {"world.crystals_needed_for_gt[player]": GANONS_TOWER_CRYSTALS}
-# What the randomizer asks about the overworld's layout, by the name of the method it calls: whether it holds. The
-# tracker only has the layout of a seed that is not inverted and has no part of its overworld swapped
-LAYOUT_TESTS = {"is_tile_swapped": False, "is_atgt_swapped": False, "is_bombshop_start": False, "is_dark_chapel_start": False}
+# What the randomizer asks about the overworld's layout, by the name of the method it calls. An inverted seed has
+# every area of its overworld swapped, and each of these holds in it. No other seed the tracker knows has any swapped
+LAYOUT_TESTS = {"is_tile_swapped", "is_atgt_swapped", "is_bombshop_start", "is_dark_chapel_start"}
 # Tests whose definition asks about the seed's settings: the item that stands for them
 TESTS_BY_HAND = {
     "can_use_bombs": "Bombs",  # needs the bomb bag where there is one: read as room for bombs
@@ -282,7 +286,7 @@ def told(test: ast.expr) -> Rule | None:
         setting = told(test.operand)
         return None if setting is None else negated(setting)
     if called(test) in LAYOUT_TESTS:
-        return LAYOUT_TESTS[str(called(test))]
+        return INVERTED
     return SETTINGS.get(ast.unparse(test))
 
 
@@ -331,7 +335,17 @@ def read_rules(
                     return combine("any", [combine("all", [given, rule]), combine("all", [negated(given), had])])
                 return combine("all", [had, combine("any", [negated(given), rule])])
 
-            for key in spot(node.value.args[0], loop):
+            on = node.value.args[0]
+            picked = on.args[0] if isinstance(on, ast.Call) and on.args else None
+            setting = told(picked.test) if isinstance(picked, ast.IfExp) else None
+            if isinstance(on, ast.Call) and isinstance(picked, ast.IfExp) and setting is not None:
+                # get_entrance(one name if a setting holds else another): read as the same rule set under each
+                for name, in_seeds_with in ((picked.body, setting), (picked.orelse, negated(setting))):
+                    on_name = ast.Call(on.func, [name, *on.args[1:]], [])
+                    with_name = ast.Expr(ast.Call(node.value.func, [on_name, *node.value.args[1:]], []))
+                    statement(with_name, loop, under, combine("all", [given, in_seeds_with]))
+                return
+            for key in spot(on, loop):
                 if under is None:
                     found[key] = now(found.get(key, True))
                 else:
@@ -349,17 +363,18 @@ def read_rules(
     return found, sometimes
 
 
-def connections_made(function: types.FunctionType) -> dict[str, str]:
+def connections_made(function: types.FunctionType, inverted: bool) -> dict[str, str]:
     """Exit -> the region one of the randomizer's functions connects it to, for the connections it writes out by
-    name: connect_simple(world, exit, region, player). Where it picks one by the overworld's layout, this has the
-    one for the layout the tracker has (LAYOUT_TESTS). What is under any other "if" is left out."""
+    name: connect_simple(world, exit, region, player). Where it picks one by the overworld's layout (LAYOUT_TESTS),
+    this has the one for a seed that is inverted or is not. What is under any other "if" is left out."""
     found: dict[str, str] = {}
+    facts = frozenset({INVERTED}) if inverted else frozenset()
 
     def statement(node: ast.stmt) -> None:
         if isinstance(node, ast.If):
-            holds = told(node.test)
-            if isinstance(holds, bool):
-                for inner in node.body if holds else node.orelse:
+            setting = told(node.test)
+            if setting is not None:
+                for inner in node.body if holds(setting, facts, {}) else node.orelse:
                     statement(inner)
         elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and called(node.value) == "connect_simple":
             way_out, region = (text(argument) for argument in node.value.args[1:3])

@@ -65,8 +65,9 @@ def tables_in(function: types.FunctionType, *wanted: str) -> list:
 class _World:
     """As much of the randomizer's world as building its regions and its doors asks of one."""
 
-    def __init__(self) -> None:
-        self.mode = {1: "open"}  # the regions come out the same in standard mode
+    def __init__(self, inverted: bool = False) -> None:
+        self.inverted = inverted
+        self.mode = {1: "inverted" if inverted else "open"}  # the regions come out the same in standard mode
         self.regions: list = []
         self.doors: list = []
         self.dungeon_portals: dict[int, list] = {1: []}
@@ -100,33 +101,47 @@ class _World:
     def check_for_entrance(self, name: str, player: int) -> None:
         return None  # the doors are not tied to the regions' ways out: the tracker goes by their names
 
+    def get_entrance(self, name: str, player: int):
+        return next(way_out for region in self.regions for way_out in region.exits if way_out.name == name)
+
+    # An inverted seed has every area of its overworld swapped, and no other seed the tracker knows has any
+
     def is_dark_chapel_start(self, player: int) -> bool:
-        return False
+        return self.inverted
+
+    def is_tile_swapped(self, area: int, player: int) -> bool:
+        return self.inverted
 
 
 @cache
-def _regions() -> tuple:
-    """Every region of the randomizer, built by its own code. Each has a name and a type, and its exits and locations
-    have names.
+def _regions(inverted: bool) -> tuple:
+    """Every region of the randomizer, built by its own code, for a seed that is inverted or is not. Each has a name
+    and a type, and its exits and locations have names.
 
     The exits for using the mirror and for playing the flute are not made with the regions: the randomizer adds them
-    as it lays out the overworld. They are added here by the same functions. Each of those exits is connected to the
-    region it leads to, and a mirror's has its rule. No other exit is connected."""
+    as it lays out the overworld. They are added here by the same functions, and the pyramid's two entrances are put
+    in the region the seed has them in. Each of the added exits is connected to the region it leads to, and a
+    mirror's has its rule. No other exit is connected."""
     from ALttPDoorRandomizer import OverworldShuffle, Regions
-    from ALttPDoorRandomizer.source.overworld import FluteShuffle
+    from ALttPDoorRandomizer.source.overworld import EntranceShuffle2, FluteShuffle
 
-    world = _World()
+    world = _World(inverted)
     Regions.create_regions(world, 1)
     Regions.create_dungeon_regions(world, 1)
+    EntranceShuffle2.relocate_pyramid_entrances(world, 1)
     OverworldShuffle.create_dynamic_mirror_exits(world, 1)
     FluteShuffle.create_dynamic_flute_exits(world, 1)
     return tuple(world.regions)
 
 
 @cache
-def regions_by_name() -> dict:
-    """Every region of the randomizer, by its name. Not to be changed."""
-    return {region.name: region for region in _regions()}
+def _regions_by_name(inverted: bool) -> dict:
+    return {region.name: region for region in _regions(inverted)}
+
+
+def regions_by_name(inverted: bool = False) -> dict:
+    """Every region of the randomizer, by its name, for a seed that is inverted or is not. Not to be changed."""
+    return _regions_by_name(inverted)
 
 
 @cache
@@ -146,7 +161,7 @@ def dungeon_regions() -> tuple:
     lands."""
     from ALttPDoorRandomizer.BaseClasses import RegionType
 
-    return tuple(region for region in _regions() if region.type == RegionType.Dungeon)
+    return tuple(region for region in _regions(False) if region.type == RegionType.Dungeon)
 
 
 @cache
@@ -154,7 +169,7 @@ def cave_regions() -> tuple:
     """The randomizer's regions inside caves and houses."""
     from ALttPDoorRandomizer.BaseClasses import RegionType
 
-    return tuple(region for region in _regions() if region.type == RegionType.Cave)
+    return tuple(region for region in _regions(False) if region.type == RegionType.Cave)
 
 
 @cache
