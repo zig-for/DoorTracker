@@ -745,7 +745,7 @@ class LinkItem(QGraphicsPathItem):
         self.setPath(path)
 
         if curve.arrow is not None:
-            head = QPolygonF([QPointF(*corner) for corner in drawing.arrowhead(*curve.arrow, 16)])
+            head = QPolygonF([QPointF(*corner) for corner in drawing.arrowhead(*curve.arrow, drawing.LINK_ARROWHEAD_SIDE)])
             if self.arrow is None:
                 self.arrow = QGraphicsPolygonItem(self)
                 self.arrow.setPen(Qt.PenStyle.NoPen)

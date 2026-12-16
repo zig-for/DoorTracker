@@ -170,7 +170,8 @@ class Curve:
     start: Vector
     controls: tuple[Vector, ...]
     end: Vector
-    # (tip, tail) for a one-way line: the arrowhead is at tip and points away from tail. None for a two-way line
+    # (tip, tail) for a one-way line: the arrowhead is at tip, which is the door the line goes to, and points away
+    # from tail. The path ends at the back of the arrowhead, not at tip. None for a two-way line
     arrow: tuple[Vector, Vector] | None
 
 
@@ -195,19 +196,29 @@ def curve(line: Line, pos: Mapping[Node, Sequence[float]]) -> Curve:
         first = (first[0] + side_x * bow, first[1] + side_y * bow)
         second = (second[0] + side_x * bow, second[1] + side_y * bow)
     controls = tuple(point for point in (first, second) if point is not None)
+    start, end = (ax, ay), (bx, by)
     arrow = None
     if line.one_way is not None:
         # A Bézier curve's tangent at an end point passes through the control point next to it, so that control
         # point is the arrow's tail. A straight line's tail is its other end
-        if line.one_way == (line.edge.b, line.edge.a):
-            arrow = ((ax, ay), controls[0] if controls else (bx, by))
+        points_at_a = line.one_way == (line.edge.b, line.edge.a)
+        if points_at_a:
+            arrow = (start, controls[0] if controls else end)
         else:
-            arrow = ((bx, by), controls[-1] if controls else (ax, ay))
-    return Curve((ax, ay), controls, (bx, by), arrow)
+            arrow = (end, controls[-1] if controls else start)
+        # The line ends at the back of the arrowhead. Drawn to the door, its width would show past the head's point
+        (tip_x, tip_y), (tail_x, tail_y) = arrow
+        to_tail = math.hypot(tail_x - tip_x, tail_y - tip_y)
+        head_length = LINK_ARROWHEAD_SIDE * math.cos(ARROWHEAD_HALF_ANGLE)
+        if to_tail > head_length:
+            back = (tip_x + (tail_x - tip_x) * head_length / to_tail, tip_y + (tail_y - tip_y) * head_length / to_tail)
+            start, end = (back, end) if points_at_a else (start, back)
+    return Curve(start, controls, end, arrow)
 
 
 # Between the direction an arrowhead points in and each of its two sides, in radians
 ARROWHEAD_HALF_ANGLE = 0.4
+LINK_ARROWHEAD_SIDE = 16  # the length of each of those sides, for the arrowhead of a one-way line on a dungeon's map
 
 
 def arrowhead(tip: Vector, tail: Vector, side: float) -> tuple[Vector, ...]:

@@ -1,5 +1,7 @@
 """The paths of the lines between doors: drawing.curve, which both UIs use."""
 
+import math
+
 from gui.Doors import drawing
 from gui.Doors.graph_model import Edge
 from gui.Doors.rooms import EdgeKind, Node
@@ -28,8 +30,13 @@ def test_a_bowed_line_bends_to_the_same_side_whichever_way_round_it_is():
 
 
 def test_a_one_way_lines_arrow_is_at_the_door_it_goes_to_and_points_along_the_curve():
+    door_a, door_b = (10.0, 0.0), (390.0, 0.0)
     curve = drawing.curve(line(facing_b=(0.0, 1.0), one_way=("a", "b")), POS)
-    assert curve.arrow == (curve.end, curve.controls[-1])
+    assert curve.arrow == (door_b, curve.controls[-1])
+    # The line ends at the back of the arrowhead, which is towards the tail from the door
+    back_x, back_y = curve.end
+    assert back_x == 390.0 and 0 < back_y < drawing.LINK_ARROWHEAD_SIDE and curve.start == door_a
     curve = drawing.curve(line(one_way=("b", "a")), POS)
-    assert curve.arrow == (curve.start, curve.end)
+    assert curve.arrow == (door_a, door_b)
+    assert curve.start == (10.0 + drawing.LINK_ARROWHEAD_SIDE * math.cos(drawing.ARROWHEAD_HALF_ANGLE), 0.0) and curve.end == door_b
     assert drawing.curve(line(), POS).arrow is None
