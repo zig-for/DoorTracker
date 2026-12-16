@@ -329,7 +329,7 @@ class RoomLook:
     # True for the node of an entrance. It is drawn as a box in the pale colour, with no room's picture and no title:
     # the entrance's marker and name are drawn on it as a DoorIcon
     plain: bool = False
-    # For the node of an entrance, with the Exit Preview setting on: the entrance's name in lobby_doors. The UI draws
+    # For the node of an entrance, with the Exit Preview setting on: the entrance's LobbyDoor.way_in. The UI draws
     # overworld.door_outside_preview of it in the box, where there is one
     way_in: str | None = None
 
@@ -337,7 +337,7 @@ class RoomLook:
 def room_look(model: GraphModel, node: Node) -> RoomLook:
     if node in ENTRANCES_BY_NODE:
         colour = style.dungeon_colour(model.dungeon_name)
-        way_in = model.entrance_nodes()[node].lobby if model.settings.get("exit_preview") else None
+        way_in = model.entrance_nodes()[node].way_in if model.settings.get("exit_preview") else None
         return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, way_in=way_in)
     hidden = model.is_hidden_dark(node.tile)
     colour = style.dungeon_colour(supertile(node.tile).dungeon)

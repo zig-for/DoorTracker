@@ -612,11 +612,11 @@ def door_outside_preview(overworld: Overworld, way_in: str) -> tuple[float, floa
 def marker_is_hidden(overworld: Overworld, model: GraphModel, door: str) -> bool:
     """Whether the marker of the entrance on a door of a dungeon's map is not drawn, only its name: with the Exit
     Preview setting on, where the entrance's node shows its door outside. A click on the node is then a click on the
-    marker: see mouse.marker_under. A drop's marker is always drawn: it says whether the player can use the drop."""
+    marker: see mouse.marker_under."""
     entrance = model.entrance_nodes().get(model.marker_node(door))
-    if entrance is None or entrance.fallen_down or not model.settings.get("exit_preview"):
+    if entrance is None or not model.settings.get("exit_preview"):
         return False
-    return overworld.door_outside(entrance.lobby) is not None
+    return overworld.door_outside(entrance.way_in) is not None
 
 
 @dataclass(frozen=True)

@@ -330,7 +330,10 @@ function drawRooms(readable) {
       // An entrance's node shows the surroundings of its door outside. doorOutside is in picture pixels
       const [left, top, right, bottom] = room.pieces[0], perPicturePixel = worlds.width / scene.overworldPictureWidth;
       const [sourceLeft, sourceTop, sourceSide] = room.doorOutside.map((length) => length * perPicturePixel);
+      // The picture has a quarter of the game's pixels. Enlarged, it is drawn with hard edges: smoothed it blurs
+      context.imageSmoothingEnabled = (right - left) * cameras[shown].zoom * devicePixelRatio <= sourceSide;
       context.drawImage(worlds, sourceLeft, sourceTop, sourceSide, sourceSide, cx + left, cy + top, right - left, bottom - top);
+      context.imageSmoothingEnabled = true;
     }
     const hasPlayer = positions.player && positions.player[2] === number;
     if (room.keptExpanded) {

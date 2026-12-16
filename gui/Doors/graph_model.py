@@ -135,6 +135,12 @@ class LobbyDoor:
         """Whether the entrance is a drop from outside, not one that is walked in by."""
         return "Drop" in self.lobby or "Drop" in self.door
 
+    @property
+    def way_in(self) -> str:
+        """The entrance's name among the ways into the dungeons (overworld.DUNGEON_WAYS_IN). A drop that the player
+        marked as a place they can get to has that mark for its name, and is the drop of its door."""
+        return self.door if self.lobby == REACHABLE else self.lobby
+
 
 @dataclass
 class TileState:

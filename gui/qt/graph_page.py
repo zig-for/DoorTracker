@@ -300,7 +300,12 @@ class RoomItem(QGraphicsItem):
                 world_picture = self.page.assets.overworld()
                 per_picture_pixel = world_picture.width() / overworld.PICTURE_WIDTH
                 left, top, side = (length * per_picture_pixel for length in preview)
+                # The picture has a quarter of the game's pixels. Enlarged, it is drawn with hard edges: smoothed
+                # it blurs
+                is_enlarged = first.width() * lod * painter.device().devicePixelRatioF() > side
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, not is_enlarged)
                 painter.drawPixmap(first, world_picture, QRectF(left, top, side, side))
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         elif self.hidden:
             painter.fillRect(first, QColor("#000"))
             font = QFont()
