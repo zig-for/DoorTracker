@@ -302,6 +302,10 @@ class GraphModel:
         self.bunny_ways_out_reached: frozenset[str] = frozenset()
         # Called whenever _find_reach has run. The tracker sets it, to work out what that changes outside the dungeon
         self.reach_found: Callable[[], None] | None = None
+        # Way into the dungeon, by an entrance's way_in -> where its door outside is in the picture of its
+        # surroundings that the entrance's node shows, as 0..1 fractions of the picture's side. None where
+        # overworld.door_outside_preview is. The tracker sets it
+        self.door_in_preview: Callable[[str], tuple[float, float] | None] | None = None
         self.reset()
 
     @property
@@ -1648,6 +1652,14 @@ class GraphModel:
     def port_offset(self, door: str) -> tuple[float, float]:
         """Door position relative to its node's centre, world units."""
         node = self.rooms.node(door)
+        entrance = self.entrance_nodes().get(node)
+        if entrance is not None and self.door_in_preview is not None and self.settings.get("exit_preview"):
+            # The way in from outside is on the door in the picture of its surroundings, which is not always in
+            # the picture's middle
+            in_preview = self.door_in_preview(entrance.way_in)
+            if in_preview is not None:
+                left, top, right, bottom = self.box(node)
+                return left + in_preview[0] * (right - left), top + in_preview[1] * (bottom - top)
         fx, fy = door_fraction(door)
         if door in SHUFFLED_LANDINGS and self.settings.get("drop_shuffle"):
             fx, fy = SHUFFLED_LANDINGS[door].x, SHUFFLED_LANDINGS[door].y

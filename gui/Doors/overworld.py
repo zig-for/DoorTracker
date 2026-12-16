@@ -679,6 +679,17 @@ def door_outside_preview(overworld: Overworld, way_in: str) -> tuple[float, floa
     return left, top, DOOR_PREVIEW_SIDE
 
 
+def door_in_preview(overworld: Overworld, way_in: str) -> tuple[float, float] | None:
+    """Where the door is in door_outside_preview's square, as 0..1 fractions of the square's side. None where that
+    is."""
+    preview, entrance = door_outside_preview(overworld, way_in), overworld.door_outside(way_in)
+    if preview is None or entrance is None:
+        return None
+    left, top, side = preview
+    x, y = picture_point(entrance.in_dark_world, entrance.x, entrance.y)
+    return (x - left) / side, (y - top) / side
+
+
 def marker_is_hidden(overworld: Overworld, model: GraphModel, door: str) -> bool:
     """Whether the marker of the entrance on a door of a dungeon's map is not drawn, only its name: with the Exit
     Preview setting on, where the entrance's node shows its door outside. A click on the node is then a click on the

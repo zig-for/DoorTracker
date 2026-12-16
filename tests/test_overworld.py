@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QLabel, QToolButton
 
 from data.doors_data import door_coordinates, doors_data
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import drawing, mouse, options, overworld, pictures, style
+from gui.Doors import drawing, mouse, options, overworld, pictures, rooms, style
 from gui.Doors.choices import interior_choices
 from gui.Doors.graph_model import CheckState
 from gui.Doors.items import UNKNOWN_MEDALLION_PICTURE, picture_file
@@ -881,9 +881,20 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     hera = tracker.maps["Tower_of_Hera"]
     assert overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
     assert mouse.marker_under(hera, mouse.Hit(node=entrance_node)) == mouse.Hit(icon="Hera Lobby S")
+    # The line from the node starts on the door in the picture. The Swamp Palace's door is near the right edge of its
+    # screen, and so right of the picture's middle
+    swamp = tracker.maps["Swamp_Palace"].model
+    (swamp_entrance,) = swamp.entrance_nodes().values()
+    left, top, side = square(tracker.overworld.model, "Swamp")
+    door_x, door_y = on_picture(ENTRANCES["Swamp Palace"])
+    node_side = swamp.size(rooms.ENTRANCE_NODES[swamp_entrance.door])[0]
+    way_in_from_outside = rooms.OUTSIDE[swamp_entrance.door]
+    assert swamp.port_offset(way_in_from_outside) == pytest.approx(((door_x - left) / side * node_side - node_side / 2, (door_y - top) / side * node_side - node_side / 2))
+    assert swamp.port_offset(way_in_from_outside)[0] > 0
     # With the Exit Preview setting off, the node shows no door outside and the marker is drawn
     box_with_preview = model.box(entrance_node)
     tracker.set_option("exit_preview", False)
+    assert swamp.port_offset(way_in_from_outside) == (0, 0)
     assert drawing.room_look(model, entrance_node).way_in is None and model.box(entrance_node) != box_with_preview
     assert not overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
     assert mouse.marker_under(hera, mouse.Hit(node=entrance_node)) == mouse.Hit(node=entrance_node)
