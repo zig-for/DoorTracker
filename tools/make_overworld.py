@@ -3,6 +3,9 @@ tiles and palettes. A world is 8 areas by 8, and an area is 512 pixels each way,
 way and then reduced to the side asked for. The pictures show the map as it is when the game starts: no sprites, no
 overlays, and the animated tiles in their first frame. The sky behind Death Mountain and the pyramid is drawn.
 
+Each world is drawn twice: as it is in the game, and as an inverted seed of the door randomizer has it, which is the
+game's map with the randomizer's changes of blocks for a seed whose every area is swapped.
+
     uv run tools/make_overworld.py <the game's ROM, Japanese version 1.0> [side of each picture, 4096 if not given]
 """
 
@@ -14,10 +17,13 @@ sys.path.insert(0, str(ROOT))
 
 from PIL import Image  # noqa: E402
 
+import gui.Doors.randomizer  # noqa: E402, F401  (has to be imported before the randomizer's own modules)
+from ALttPDoorRandomizer.source.overworld import OWTileChanges  # noqa: E402
 from tools.make_numbers import SHEET_TABLES, TILE, decompress  # noqa: E402
 
 OVERWORLD = ROOT / "data" / "overworld"
-WORLD_FILES = ("lightworld.png", "darkworld.png")  # the dark world's areas are the light world's + DARK_WORLD
+WORLD_NAMES = ("lightworld", "darkworld")  # the dark world's areas are the light world's + DARK_WORLD
+INVERTED_SUFFIX = "_inverted"  # added to a world's name for the picture of it in an inverted seed
 DARK_WORLD = 0x40
 AREAS_ACROSS = 8  # a world is this many areas each way
 AREA_SIDE = 512  # of an area, in pixels
@@ -77,6 +83,46 @@ BACKDROP = {0: 0x2669, DARK_WORLD: 0x2A32}
 # An area the game draws a second map behind, where the area's own map is transparent -> the number of that map: the
 # sky of each Death Mountain and of the pyramid. The colour behind both maps is black
 BACKGROUNDS = {0x03: 0x95, 0x05: 0x95, 0x07: 0x95, 0x43: 0x9C, 0x45: 0x9C, 0x47: 0x9C, 0x5B: 0x96}
+
+# The randomizer's changes to an area's map are a list of words (see OWTileChanges). A change gives a 16 pixel block
+# and the address the game keeps that block's place at while the area is loaded: MAP_IN_MEMORY for the top left block
+# of the area, 2 more for each block to the right and ROW_IN_MEMORY more for each block down. A row in memory is as
+# long as a large area is wide, and a change to a large area is listed under its top left quarter.
+MAP_IN_MEMORY = 0x2000
+ROW_IN_MEMORY = 0x80
+# The low 2 bits of a command word are its kind, with OWW_STOP set, and bits 8 to 14 are the number of blocks of a
+# repeated one
+COMMAND_KIND = OWTileChanges.OWW_STOP | 3
+PLAYER = 1
+# The randomizer's base patch, data/base2current.bps, has a second table of changes, which is in none of its Python
+# modules: the patched ROM has an address for each area from 0x122741. Most of its changes wait for something to
+# happen in the game. These are the ones it makes to a swapped area from the start: an area -> each address and the
+# block put there.
+BASE_PATCH_CHANGES = {
+    # The ledge in front of Turtle Rock has no ladder until the area's flag 0x10 is set
+    0x07: [(0x2A20, 0x152), (0x2A22, 0x152), (0x2AA0, 0x0E3), (0x2AA2, 0x0E3)],
+    # The ground south of the pyramid where a portal is once Agahnim is beaten
+    0x5B: [(0x3BBE, 0x034)],
+}
+
+
+class InvertedSeed:
+    """As much of the randomizer's world as choosing an area's changes asks of one: an inverted seed with no glitches
+    in its logic, whose overworld is not shuffled."""
+
+    logic = {PLAYER: "noglitches"}
+    owLayout = {PLAYER: "vanilla"}
+    owCrossed = {PLAYER: "none"}
+    owMixed = {PLAYER: False}
+
+    def is_tile_swapped(self, area: int, player: int) -> bool:
+        return True
+
+    def is_atgt_swapped(self, player: int) -> bool:
+        return True
+
+    def check_for_owedge(self, name: str, player: int) -> None:
+        return None  # the randomizer takes this as an edge that is connected, which every edge of this seed is
 
 
 def read_word(rom: bytes, at: int) -> int:
@@ -212,6 +258,60 @@ def read_blocks(rom: bytes, area: int) -> list[int]:
     return blocks
 
 
+def list_block_changes(words: list[int]) -> list[tuple[int, int]]:
+    """The changes that the randomizer's list of words for an area makes, in order: the address of a block's place
+    and the block put there."""
+    changes = []
+    remaining = iter(words)
+    for command in remaining:
+        if command == OWTileChanges.OWW_END:
+            break
+        if command < OWTileChanges.OWW_STOP:  # one block, then its address
+            changes.append((next(remaining), command))
+            continue
+        kind = command & COMMAND_KIND
+        step = ROW_IN_MEMORY if command & OWTileChanges.OWW_VERTICAL else 2
+        if kind == OWTileChanges.OWW_ARB_TILE_COPY:  # one block, then every address it goes to
+            block = next(remaining)
+            for address in remaining:
+                changes.append((address & ~OWTileChanges.OWW_STOP, block))
+                if address & OWTileChanges.OWW_STOP:
+                    break
+        elif kind == OWTileChanges.OWW_STRIPE:  # an address, then the blocks of a line from it
+            address = next(remaining)
+            for block in remaining:
+                if block != OWTileChanges.OWW_SKIP:
+                    changes.append((address, block & ~OWTileChanges.OWW_STOP))
+                    if block & OWTileChanges.OWW_STOP:
+                        break
+                address += step
+        else:  # a block and an address: a line of that block, or of the blocks that follow it in number
+            first_block, address = next(remaining), next(remaining)
+            block_step = 1 if kind == OWTileChanges.OWW_STRIPE_RLE_INC else 0
+            for place in range(command >> 8 & 0x7F):
+                changes.append((address + place * step, first_block + place * block_step))
+    return changes
+
+
+def find_inverted_changes() -> dict[int, dict[int, int]]:
+    """The blocks an inverted seed of the randomizer changes: an area -> a place in the area's map, as read_blocks
+    orders them -> the block the seed has there.
+
+    Rom.py also writes the blocks and the tiles of the hole in the castle (set_inverted_mode, lines 3257 to 3272).
+    They change nothing here: the hole is not open when the game starts, and the tiles they replace are those of the
+    eye on the castle's wall, which the changes take off the map."""
+    changed_blocks: dict[int, dict[int, int]] = {}
+    seed = InvertedSeed()
+    for parent in range(DARK_WORLD * 2):
+        words = OWTileChanges.build_screen_overlay(parent, seed, PLAYER) or []
+        for address, block in list_block_changes(words) + BASE_PATCH_CHANGES.get(parent, []):
+            row, column = divmod((address - MAP_IN_MEMORY) // 2, ROW_IN_MEMORY // 2)
+            area = parent + row // (BLOCKS_ACROSS * 2) * AREAS_ACROSS + column // (BLOCKS_ACROSS * 2)
+            place = row % (BLOCKS_ACROSS * 2) * BLOCKS_ACROSS * 2 + column % (BLOCKS_ACROSS * 2)
+            changed_blocks.setdefault(area, {})[place] = block
+    return changed_blocks
+
+
 def draw_block(rom: bytes, block: int, tiles: list[list[bytes]]) -> list[bytes]:
     """The 16 rows of a 16 pixel block, a byte for each pixel: its place in the area's 256 colours."""
     halves = []
@@ -227,10 +327,14 @@ def draw_block(rom: bytes, block: int, tiles: list[list[bytes]]) -> list[bytes]:
     return [left + right for top in (0, 2) for left, right in zip(halves[top], halves[top + 1])]
 
 
-def draw_map(rom: bytes, area: int, tiles: list[list[bytes]], drawn: dict[int, list[bytes]]) -> bytes:
+def draw_map(
+    rom: bytes, area: int, tiles: list[list[bytes]], drawn: dict[int, list[bytes]], changed_blocks: dict[int, int]
+) -> bytes:
     """An area's map, a byte for each pixel: its place in the 256 colours. drawn holds the blocks drawn so far with
-    these tiles."""
+    these tiles. changed_blocks has the block to draw at each place where it is not the one in the ROM's map."""
     blocks = read_blocks(rom, area)
+    for place, block in changed_blocks.items():
+        blocks[place] = block
     pixels = bytearray()
     for row in range(BLOCKS_ACROSS * 2):
         in_row = blocks[row * BLOCKS_ACROSS * 2 :][: BLOCKS_ACROSS * 2]
@@ -242,14 +346,22 @@ def draw_map(rom: bytes, area: int, tiles: list[list[bytes]], drawn: dict[int, l
     return bytes(pixels)
 
 
-def draw_area(rom: bytes, world: int, area: int, parent: int, sheets: dict[int, bytes], drawn_blocks: dict) -> Image.Image:
+def draw_area(
+    rom: bytes,
+    world: int,
+    area: int,
+    parent: int,
+    sheets: dict[int, bytes],
+    drawn_blocks: dict,
+    changed_blocks: dict[int, int],
+) -> Image.Image:
     tileset = (rom[AREA_AUX_TILESETS + world + parent], parent in DEATH_MOUNTAIN)
     if tileset not in drawn_blocks:
         drawn_blocks[tileset] = (read_tiles(rom, world, parent, sheets), {})
     tiles, drawn = drawn_blocks[tileset]
-    pixels = draw_map(rom, world + area, tiles, drawn)
+    pixels = draw_map(rom, world + area, tiles, drawn, changed_blocks)
     if world + parent in BACKGROUNDS:
-        behind = draw_map(rom, BACKGROUNDS[world + parent], tiles, drawn)
+        behind = draw_map(rom, BACKGROUNDS[world + parent], tiles, drawn, {})
         if area >= parent + AREAS_ACROSS:
             # The background is one area high and is not repeated below itself. The lower half of a large area has
             # the background's bottom row behind it, which is the ground under the pyramid's sky
@@ -260,13 +372,15 @@ def draw_area(rom: bytes, world: int, area: int, parent: int, sheets: dict[int, 
     return picture.convert("RGB")
 
 
-def draw_world(rom: bytes, world: int) -> Image.Image:
+def draw_world(rom: bytes, world: int, changed_blocks: dict[int, dict[int, int]]) -> Image.Image:
+    """A world's picture. changed_blocks is as find_inverted_changes gives it, or empty for the game's own map."""
     parents = find_parents(rom)
     sheets: dict[int, bytes] = {}
     drawn_blocks: dict = {}
     picture = Image.new("RGB", (FULL_SIDE, FULL_SIDE))
     for area in range(DARK_WORLD):
-        drawn = draw_area(rom, world, area, parents[area], sheets, drawn_blocks)
+        changed_in_area = changed_blocks.get(world + area, {})
+        drawn = draw_area(rom, world, area, parents[area], sheets, drawn_blocks, changed_in_area)
         picture.paste(drawn, (area % AREAS_ACROSS * AREA_SIDE, area // AREAS_ACROSS * AREA_SIDE))
     return picture
 
@@ -276,15 +390,17 @@ def main():
     rom = rom[len(rom) % 0x8000 :]  # a ROM file can start with a 512 byte header
     side = int(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_SIDE
     OVERWORLD.mkdir(exist_ok=True)
-    for world, file in zip((0, DARK_WORLD), WORLD_FILES):
-        picture = draw_world(rom, world)
-        if side != FULL_SIDE:
-            picture = picture.resize((side, side), Image.Resampling.BOX)
-        # Saved with a palette of 256 colours. The full picture has fewer colours than that, so it loses nothing. A
-        # reduced one has more, from the averaging, and loses a little: under 1 in 255 on average
-        picture = picture.quantize(256, dither=Image.Dither.NONE)
-        picture.save(OVERWORLD / file, optimize=True)
-        print(f"{file}: {side} pixels each way, {(OVERWORLD / file).stat().st_size} bytes")
+    for suffix, changed_blocks in (("", {}), (INVERTED_SUFFIX, find_inverted_changes())):
+        for world, name in zip((0, DARK_WORLD), WORLD_NAMES):
+            file = f"{name}{suffix}.png"
+            picture = draw_world(rom, world, changed_blocks)
+            if side != FULL_SIDE:
+                picture = picture.resize((side, side), Image.Resampling.BOX)
+            # Saved with a palette of 256 colours. The full picture has fewer colours than that, so it loses nothing.
+            # A reduced one has more, from the averaging, and loses a little: under 1 in 255 on average
+            picture = picture.quantize(256, dither=Image.Dither.NONE)
+            picture.save(OVERWORLD / file, optimize=True)
+            print(f"{file}: {side} pixels each way, {(OVERWORLD / file).stat().st_size} bytes")
 
 
 if __name__ == "__main__":

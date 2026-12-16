@@ -27,7 +27,7 @@ from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
-from pictures import WORLD_PATHS, boss_path, enemy_path, icon_path, interior_path, item_path, number_path, room_path
+from pictures import boss_path, enemy_path, icon_path, interior_path, item_path, number_path, room_path, world_paths
 
 SNI_PORT = 8190  # SNI's gRPC-web port
 LEFT_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON = 0, 1, 2  # MouseEvent.button values
@@ -261,7 +261,7 @@ class Page:
         return json.dumps(
             {
                 "dungeons": list(self.tracker.maps),
-                "overworld": {"tab": overworld.TAB, "worldPictures": WORLD_PATHS},
+                "overworld": {"tab": overworld.TAB},
                 "panels": panels,
                 "settings": self.tracker.settings,
                 "slowOptions": list(BLOCK_OPTIONS),
@@ -379,6 +379,7 @@ class Page:
                 "thumb": THUMB,
                 "supertile": SUPERTILE,
                 "overworldPictureWidth": overworld.PICTURE_WIDTH,
+                "worldPictures": world_paths(self.tracker.overworld.model.is_inverted),
                 "doorRadius": style.DOOR_RADIUS,
                 "checkSize": CHECK_SIZE,
                 "countSize": drawing.COUNT_SIZE,
@@ -573,6 +574,7 @@ class Page:
                 "background": style.BACKGROUND,
                 "fit": dataclasses.asdict(overworld.fit(overworld.View(*view))),
                 "pictureSize": [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT],
+                "worldPictures": world_paths(model.is_inverted),
                 "caveLines": [dataclasses.asdict(line) for line in overworld.cave_lines(model, self._spot_under_mouse)],
                 "checks": checks,
                 "dots": dots,

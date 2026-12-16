@@ -18,6 +18,13 @@ ICON = 16  # side of a door icon, in pixels
 # they are the same size: the game's, 4096 pixels each way
 OVERWORLD_REDUCTION = 2  # how many times smaller than those files overworld() is
 WORLD_PICTURE_FILES = tuple(Path(__file__).parent.parent.parent / "data" / "overworld" / name for name in ("lightworld.png", "darkworld.png"))
+# The same of an inverted seed, whose overworld differs in places: the hole and the extra door on the castle, among
+# others
+INVERTED_WORLD_PICTURE_FILES = tuple(file.with_stem(f"{file.stem}_inverted") for file in WORLD_PICTURE_FILES)
+
+
+def world_picture_files(inverted: bool) -> tuple[Path, ...]:
+    return INVERTED_WORLD_PICTURE_FILES if inverted else WORLD_PICTURE_FILES
 
 
 @functools.cache
@@ -59,22 +66,23 @@ def _read_world(path: Path) -> Image.Image:
         return picture.copy()
 
 
-def overworld() -> Image.Image:
-    """The picture of the overworld: both worlds side by side, the light world on the left. They are put in one
-    picture so that no line shows where they meet when it is drawn scaled. It is half the size of the files: the
-    whole map is not drawn larger than that, and at full size it would take four times the memory."""
-    worlds = [_read_world(file).convert("RGB").reduce(OVERWORLD_REDUCTION) for file in WORLD_PICTURE_FILES]
+def overworld(inverted: bool) -> Image.Image:
+    """The picture of the overworld of a seed that is inverted or is not: both worlds side by side, the light world
+    on the left. They are put in one picture so that no line shows where they meet when it is drawn scaled. It is
+    half the size of the files: the whole map is not drawn larger than that, and at full size it would take four
+    times the memory."""
+    worlds = [_read_world(file).convert("RGB").reduce(OVERWORLD_REDUCTION) for file in world_picture_files(inverted)]
     both = Image.new("RGB", (sum(world.width for world in worlds), worlds[0].height))
     for number, world in enumerate(worlds):
         both.paste(world, (number * world.width, 0))
     return both
 
 
-def door_outside(preview: tuple[float, float, float]) -> Image.Image:
+def door_outside(preview: tuple[float, float, float], inverted: bool) -> Image.Image:
     """The square of a world's picture that overworld.door_outside_preview gave, at the file's full size."""
     left, top, side = preview
     world = int(left >= PICTURE_WORLD_SIDE)
-    picture = _read_world(WORLD_PICTURE_FILES[world])
+    picture = _read_world(world_picture_files(inverted)[world])
     per_picture_pixel = picture.width / PICTURE_WORLD_SIDE
     file_left, file_top, file_side = (round(length * per_picture_pixel) for length in (left - world * PICTURE_WORLD_SIDE, top, side))
     return picture.crop((file_left, file_top, file_left + file_side, file_top + file_side)).convert("RGB")

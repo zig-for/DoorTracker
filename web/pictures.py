@@ -1,7 +1,13 @@
 """The paths of the page's pictures. build.py writes the files, and page.py sends the paths to page.js."""
 
-# The picture of each world of the overworld, the light world first: gui/Doors/pictures.py's WORLD_PICTURE_FILES
+# The picture of each world of the overworld, the light world first, and the same of an inverted seed:
+# gui/Doors/pictures.py's WORLD_PICTURE_FILES and INVERTED_WORLD_PICTURE_FILES
 WORLD_PATHS = ("overworld/lightworld.png", "overworld/darkworld.png")
+INVERTED_WORLD_PATHS = ("overworld/lightworld_inverted.png", "overworld/darkworld_inverted.png")
+
+
+def world_paths(inverted: bool) -> tuple[str, ...]:
+    return INVERTED_WORLD_PATHS if inverted else WORLD_PATHS
 
 
 def icon_path(name: str) -> str:

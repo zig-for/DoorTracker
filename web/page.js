@@ -329,7 +329,7 @@ function drawRooms(readable) {
     // which the dark world is to the right of the light world. It is drawn from that world's own picture, which is
     // at the game's full size
     const worldSide = scene.overworldPictureWidth / 2, inDarkWorld = room.doorOutside && room.doorOutside[0] >= worldSide;
-    const world = room.doorOutside ? picture(contents.overworld.worldPictures[inDarkWorld ? 1 : 0]) : null;
+    const world = room.doorOutside ? picture(scene.worldPictures[inDarkWorld ? 1 : 0]) : null;
     if (world) {
       const [left, top, right, bottom] = room.pieces[0], perPicturePixel = world.naturalWidth / worldSide;
       const [pictureLeft, pictureTop, pictureSide] = room.doorOutside;
@@ -609,20 +609,23 @@ function overworldView() {
 // The picture of the overworld: a canvas with the picture of each world side by side, the light world on the left.
 // They are put in one picture so that no line shows where they meet when it is drawn scaled. It is half the size of
 // the worlds' pictures: the whole map is not drawn larger than that, and a canvas of their full size is larger than
-// some browsers allow. null until the worlds' pictures have loaded
+// some browsers allow. worldPictures: the URL of each world's picture, which differ in an inverted seed. null until
+// those have loaded
 const OVERWORLD_REDUCTION = 2;
-let bothWorlds = null;
-function overworldPicture() {
-  if (bothWorlds) return bothWorlds;
-  const worlds = contents.overworld.worldPictures.map((url) => picture(url));
+const bothWorldsByPictures = new Map(); // the URLs, joined -> the canvas made of them
+function overworldPicture(worldPictures) {
+  const made = bothWorldsByPictures.get(worldPictures.join());
+  if (made) return made;
+  const worlds = worldPictures.map((url) => picture(url));
   if (!worlds.every(Boolean)) return null;
   const side = worlds[0].naturalWidth / OVERWORLD_REDUCTION;
-  bothWorlds = document.createElement("canvas");
+  const bothWorlds = document.createElement("canvas");
   bothWorlds.width = side * worlds.length;
   bothWorlds.height = side;
   const reduced = bothWorlds.getContext("2d");
   reduced.imageSmoothingQuality = "high";
   worlds.forEach((world, number) => reduced.drawImage(world, number * side, 0, side, side));
+  bothWorldsByPictures.set(worldPictures.join(), bothWorlds);
   return bothWorlds;
 }
 
@@ -634,7 +637,7 @@ function drawOverworld() {
   context.setTransform(scale * ratio, 0, 0, scale * ratio, left * ratio, top * ratio);
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high"; // the picture has more pixels than a small window shows
-  const image = overworldPicture();
+  const image = overworldPicture(view.worldPictures);
   if (image) context.drawImage(image, 0, 0, ...view.pictureSize);
   context.lineCap = "round";
   for (const line of view.caveLines) {

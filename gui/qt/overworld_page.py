@@ -26,7 +26,6 @@ class OverworldPage(QWidget):
         super().__init__()
         self.top = top
         self.overworld_map = overworld_map
-        self._picture = top.assets.overworld()
         self._spot_under_mouse: overworld.Spot | None = None
         self.setMouseTracking(True)  # mouse moves are reported with no button down, for the status line
 
@@ -63,7 +62,8 @@ class OverworldPage(QWidget):
         # Everything is drawn in picture pixels, scaled to the fit
         painter.translate(fitted.left, fitted.top)
         painter.scale(fitted.scale, fitted.scale)
-        painter.drawPixmap(QRectF(0, 0, overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT), self._picture, QRectF(self._picture.rect()))
+        world_picture = self.top.assets.overworld(model.is_inverted)
+        painter.drawPixmap(QRectF(0, 0, overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT), world_picture, QRectF(world_picture.rect()))
         for line in overworld.cave_lines(model, self._spot_under_mouse):
             ends = QLineF(line.x, line.y, line.other_x, line.other_y)
             arrowhead = QPolygonF([QPointF(*corner) for corner in line.arrowhead])
