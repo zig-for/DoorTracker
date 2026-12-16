@@ -99,8 +99,13 @@ ENEMIES_ACROSS = 5  # the most of them in a row
 COMPACT_W = 104  # pass-through tiles collapse to a pill
 COMPACT_H = 26
 JOIN_GAP = 4  # gap between joined rooms
-ENTRANCE_BOX: Box = (-14.0, -14.0, 14.0, 16.0)  # the node of an entrance: its marker, a square or a triangle, with a margin
-ENTRANCE_NAME: Box = (-30.0, 16.0, 30.0, 30.0)  # where an entrance's name is drawn, under its node
+# The node of an entrance: a square that shows the surroundings of the entrance's door outside, where that door is
+# known (overworld.door_outside_preview), with the door in the middle
+ENTRANCE_BOX: Box = (-28.0, -28.0, 28.0, 28.0)
+# The centre of the entrance's marker, a square or a triangle, in that node: in its lower half, so that the door
+# outside shows above it
+ENTRANCE_MARKER_AT = (0.0, 16.0)
+ENTRANCE_NAME: Box = (-30.0, 30.0, 30.0, 46.0)  # where an entrance's name is drawn, under its node
 SNAP = THUMB / 8  # grid for joined rooms along the shared wall
 # The places tried for a block that nothing links to the map (GraphModel._free_spot_in_view): the distance between two
 # next to each other, and each place in steps of that from the middle of the view, the nearest first

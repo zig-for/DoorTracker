@@ -9,7 +9,7 @@ from data.doors_data import regions_to_doors
 from data.doors_sprite_data import REACHABLE
 from gui.Doors.checks import DROPS, checks
 from gui.Doors.graph_model import CHECKS_BY_TILE, CheckState, DoorState
-from gui.Doors import seed_settings
+from gui.Doors import drawing, seed_settings
 from gui.Doors.logic import HEARTS, ITEMS_AT, ITEMS_LENGTH, ORANGE, READABLE, holds, items_held, with_hearts
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, SPLIT, SUPERTILES, Node, tile_of
 from gui.Doors.rules import check_regions, check_rules, passage_rules, seeded_rules
@@ -723,8 +723,9 @@ def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):
     app.processEvents()
     model = page.model
     # The marker is on the drop's own node
-    x, y = model.pos[model.marker_node("Sewer Drop")]
-    marker = page.view.mapFromScene(QPointF(x, y))
+    (icon,) = [icon for icon in drawing.door_icons(model) if icon.door == "Sewer Drop"]
+    x, y = model.pos[icon.node]
+    marker = page.view.mapFromScene(QPointF(x + icon.x, y + icon.y))
     assert page.hit_at(At(marker)).icon == "Sewer Drop"
 
     # A click says it can be used, a right click takes that back; a second click changes nothing

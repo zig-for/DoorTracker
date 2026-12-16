@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import drawing, hover, mouse, pictures, view
+from gui.Doors import drawing, hover, mouse, overworld, pictures, view
 from gui.Doors.drawing import BOSS_SIZE, COUNT_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM
@@ -168,6 +168,13 @@ class Assets:
         self._thumbnails: dict[tuple[Tile, int], QPixmap] = {}
         self._interiors: dict[tuple[str, int], QPixmap] = {}
         self._pixmaps: dict[drawing.Picture, QPixmap | None] = {}
+        self._overworld: QPixmap | None = None
+
+    def overworld(self) -> QPixmap:
+        """The picture of the overworld (pictures.overworld)."""
+        if self._overworld is None:
+            self._overworld = pixmap(pictures.overworld())
+        return self._overworld
 
     def interior(self, name: str, side: int) -> QPixmap:
         """The picture of an interior's room (pictures.interior), for the overworld's entrance picker."""
@@ -258,6 +265,7 @@ class RoomItem(QGraphicsItem):
         self.hidden = look.hidden
         self.compact = node in model.compact
         self.plain = look.plain
+        self.way_in = look.way_in
         self.title = look.title
         self.pinned = node in model.fixed
         self.keep_expanded = node in model.kept_expanded
@@ -285,6 +293,14 @@ class RoomItem(QGraphicsItem):
         first = self.pieces[0]
         if self.compact or self.plain:
             painter.fillRect(first, self.pale)
+            # An entrance's node shows the surroundings of its door outside. Asked each time: the door is known
+            # once the overworld's map has it
+            preview = overworld.door_outside_preview(self.page.tracker.overworld.model, self.way_in) if self.way_in else None
+            if preview is not None:
+                world_picture = self.page.assets.overworld()
+                per_picture_pixel = world_picture.width() / overworld.PICTURE_WIDTH
+                left, top, side = (length * per_picture_pixel for length in preview)
+                painter.drawPixmap(first, world_picture, QRectF(left, top, side, side))
         elif self.hidden:
             painter.fillRect(first, QColor("#000"))
             font = QFont()

@@ -61,6 +61,9 @@ MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see Map
 LAMP_CIRCLE_FILL, LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE = "black", 2, 2
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
+# The side of the square around an entrance's door that a dungeon's map shows: see door_outside_preview. A screen of
+# the game is 64 picture pixels wide
+DOOR_PREVIEW_SIDE = 48
 # The length of each side of the arrowhead on the line of a cave that can only be walked through one way
 CAVE_ARROWHEAD_SIDE = 14
 
@@ -553,6 +556,14 @@ class Overworld:
         ways_in[MIRROR_ROUTE_ENTRANCE] = SANCTUARY_ROOM in reached.regions
         return ways_in
 
+    def door_outside(self, way_in: str) -> Entrance | None:
+        """The entrance on the overworld that leads to a way into a dungeon, by the way in's name on the dungeons'
+        maps. None for any other name, and in a seed with entrance shuffle until that entrance has been found."""
+        interior = DUNGEON_WAYS_IN.get(way_in)
+        if interior is None:
+            return None
+        return next((entrance for name, entrance in ENTRANCES.items() if self.leads_to(name) == interior), None)
+
     def reset(self) -> None:
         self.found = {}
         self.player = None
@@ -581,6 +592,21 @@ def picture_point(in_dark_world: bool, x: float, y: float) -> tuple[float, float
     """Convert a position in a world to picture pixels."""
     left = PICTURE_WORLD_SIDE if in_dark_world else 0
     return left + x / GAME_PIXELS_PER_PICTURE_PIXEL, y / GAME_PIXELS_PER_PICTURE_PIXEL
+
+
+def door_outside_preview(overworld: Overworld, way_in: str) -> tuple[float, float, float] | None:
+    """The square of the overworld's picture that a dungeon's map draws in the node of one of its entrances: the
+    surroundings of the entrance's door outside. (left, top, side) in picture pixels. None where door_outside is.
+
+    The door is in the middle of the square, unless that would take the square over the edge of the door's world."""
+    entrance = overworld.door_outside(way_in)
+    if entrance is None:
+        return None
+    x, y = picture_point(entrance.in_dark_world, entrance.x, entrance.y)
+    world_left = PICTURE_WORLD_SIDE if entrance.in_dark_world else 0
+    left = min(max(x - DOOR_PREVIEW_SIDE / 2, world_left), world_left + PICTURE_WORLD_SIDE - DOOR_PREVIEW_SIDE)
+    top = min(max(y - DOOR_PREVIEW_SIDE / 2, 0), PICTURE_WORLD_SIDE - DOOR_PREVIEW_SIDE)
+    return left, top, DOOR_PREVIEW_SIDE
 
 
 @dataclass(frozen=True)

@@ -795,5 +795,37 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     assert hera.model.door_links == []
 
 
+def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
+    def square(model, way_in):
+        preview = overworld.door_outside_preview(model, way_in)
+        assert preview is not None
+        return preview
+
+    def middle_of_square(model, way_in):
+        left, top, side = square(model, way_in)
+        return left + side / 2, top + side / 2
+
+    def on_picture(entrance):
+        return overworld.picture_point(entrance.in_dark_world, entrance.x, entrance.y)
+
+    # The door is in the middle of the square
+    unshuffled = new_overworld(entrance_shuffle=False)
+    assert middle_of_square(unshuffled, "Swamp") == on_picture(ENTRANCES["Swamp Palace"])
+    # In a seed that shuffles the entrances, the square is of the door found to lead to the entrance
+    shuffled = shuffled_overworld()
+    assert overworld.door_outside_preview(shuffled, "Swamp") is None
+    shuffled.record("Chicken House", "Swamp Palace")
+    assert middle_of_square(shuffled, "Swamp") == on_picture(ENTRANCES["Chicken House"])
+    # A square that would go over the edge of the door's world stays in it: the dark world's is the picture's right half
+    for way_in in overworld.DUNGEON_WAYS_IN:
+        left, top, side = square(unshuffled, way_in)
+        world_left = overworld.PICTURE_WORLD_SIDE if left >= overworld.PICTURE_WORLD_SIDE else 0
+        assert world_left <= left <= world_left + overworld.PICTURE_WORLD_SIDE - side and 0 <= top <= overworld.PICTURE_WORLD_SIDE - side
+    # The node of an entrance on a dungeon's map names the entrance to ask for
+    model = tracker.maps["Tower_of_Hera"].model
+    (entrance_node,) = model.entrance_nodes()
+    assert drawing.room_look(model, entrance_node).way_in == "Hera"
+
+
 def test_every_interior_has_a_name_of_its_own():
     assert len(set(INTERIOR_NAMES.values())) == len(INTERIOR_NAMES)

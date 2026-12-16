@@ -377,6 +377,7 @@ class Page:
                 "linkingColour": style.DOOR_SELECTED,
                 "thumb": THUMB,
                 "supertile": SUPERTILE,
+                "overworldPictureWidth": overworld.PICTURE_WIDTH,
                 "doorRadius": style.DOOR_RADIUS,
                 "checkSize": CHECK_SIZE,
                 "countSize": drawing.COUNT_SIZE,
@@ -399,6 +400,8 @@ class Page:
         return {
             "picture": None if look.plain else room_path(node.tile, look.trimmed),
             "plain": look.plain,
+            # For an entrance's node: the square of the overworld's picture to draw in it, or None
+            "doorOutside": look.way_in and overworld.door_outside_preview(self.tracker.overworld.model, look.way_in),
             "pieces": sorted(model.pieces(node), key=lambda piece: (piece[1], piece[0])),
             "colour": look.colour,
             "pale": look.pale,

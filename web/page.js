@@ -325,6 +325,13 @@ function drawRooms(readable) {
       }
       outline.rect(cx + left, cy + top, wide, tall);
     }
+    const worlds = room.doorOutside ? overworldPicture() : null;
+    if (worlds) {
+      // An entrance's node shows the surroundings of its door outside. doorOutside is in picture pixels
+      const [left, top, right, bottom] = room.pieces[0], perPicturePixel = worlds.width / scene.overworldPictureWidth;
+      const [sourceLeft, sourceTop, sourceSide] = room.doorOutside.map((length) => length * perPicturePixel);
+      context.drawImage(worlds, sourceLeft, sourceTop, sourceSide, sourceSide, cx + left, cy + top, right - left, bottom - top);
+    }
     const hasPlayer = positions.player && positions.player[2] === number;
     if (room.keptExpanded) {
       context.lineWidth = 6;
