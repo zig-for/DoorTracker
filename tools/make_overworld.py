@@ -12,6 +12,7 @@ game's map with the randomizer's changes of blocks for a seed whose every area i
 import math
 import sys
 from collections import Counter
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,21 +46,30 @@ WORLD_BLOCKS = AREAS_ACROSS * AREA_BLOCKS
 # The pictures go on past the game's map: the land is continued this many 16 pixel blocks beyond each world's edges,
 # but for the edge where the two worlds are drawn side by side
 BORDER_BLOCKS = round(PICTURE_BORDER * GAME_PIXELS_PER_PICTURE_PIXEL) // BLOCK_SIDE
-CANDIDATES = 16  # how many blocks are tried at each place of the border
-# What a block costs next to one that the game's map never has it next to. The cost of one that it does is the
-# logarithm of how often, and is under 9: a world has under e^9 blocks
-NEVER_ADJACENT_COST = 15.0
-# How much a block's own rarity in its area's tiles adds to its cost, for each block of distance from the game's map.
-# It makes the border settle into plain ground, woods and water as it goes out: a cliff or a cloud that could go on
-# forever is ended, and sooner where the game's map has a way to end it
-PLAIN_WEIGHT_PER_BLOCK = 0.15
-# The most that weight grows to, but over Death Mountain. A rarity is under 9, so with this the plainest block never
-# costs less beside one that the game's map never has it next to than a rare block that the map does have there
-MOST_PLAIN_WEIGHT = 1.0
-# Above each Death Mountain the border settles into open sky, which is this block in that world. RARE is the rarity
-# of a block there that is not by the sky
+CANDIDATES = 48  # how many blocks are tried at each place of the border
+# What a block costs next to one that the game's map never has it next to: more than anything else a line can cost,
+# so that it is chosen only where no block fits. The cost of a block that the map does have there is the logarithm
+# of how often, and is under 9: a world has under e^9 blocks
+NEVER_ADJACENT_COST = 100000.0
+# The same for a block on the outer side of one that the map never has it there of. It is less, so that where the
+# line before has two blocks that do not fit, this line puts in a block that fits them both rather than repeat them
+NEVER_OUTWARD_COST = 50000.0
+CANDIDATES_AFTER = 4  # how many blocks are tried after each block of a pair that does not fit
+FEWEST_TOGETHER = 3  # see count_steps_to
+STEP_COST = 8.0  # what a block costs that open ground can follow (see find_own_cost in extend_world)
+# A block is open ground if the world has at least FEWEST_OF_OPEN_GROUND of it, and at least OPEN_GROUND_SHARE of
+# them have the same block again at one of OPEN_GROUND_REPEATS across, and as many at one of them down. A forest's
+# leaves repeat every 3 blocks across and every 6 down
+FEWEST_OF_OPEN_GROUND = 50
+OPEN_GROUND_SHARE = 0.35
+OPEN_GROUND_REPEATS = [(0, 1), (0, 2), (0, 3), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0)]  # (rows on, columns on)
+# Above each Death Mountain the border settles into open sky, which is this block in that world. A block there
+# costs RARE times PLAIN_WEIGHT_PER_BLOCK for each block of distance from the game's map, and open sky next to a
+# block that the map never has it next to costs CUT_TO_OPEN_SKY_COST
 OPEN_SKY = {0: 0x110, DARK_WORLD: 0x84D}
 RARE = 8.0
+PLAIN_WEIGHT_PER_BLOCK = 0.15
+CUT_TO_OPEN_SKY_COST = 15.0
 # The four 16 pixel blocks that a 32 pixel block is made of, one table for each: top left, top right, bottom left and
 # bottom right. A table has 6 bytes for every four 32 pixel blocks: the low byte of each one's 16 pixel block, then two
 # bytes with the top 4 bits of each
@@ -384,30 +394,36 @@ def area_at(row: int, column: int) -> int:
     return nearest_row * AREAS_ACROSS + nearest_column
 
 
-def cost_of_count(counts: Counter | None, block: int) -> float:
+def cost_of_count(counts: Counter, block: int) -> float:
     """What a block costs where it is as common as counts has it: more the rarer it is."""
-    if not counts or not counts[block]:
-        return NEVER_ADJACENT_COST
     return -math.log(counts[block] / counts.total())
 
 
-def find_blocks_leading_to(outward: dict[int, Counter], last: int) -> set[int]:
-    """The blocks that the game's map has a line of blocks from to last, each on the outer side of the one before."""
-    leading = {last}
+def count_steps_to(outward: dict[int, Counter], last: frozenset[int]) -> dict[int, int]:
+    """Each block that the game's map has a line of blocks from to one of last, each on the outer side of the one
+    before -> how many blocks that line has after the first, at the least.
+
+    Two blocks that the map has together less than FEWEST_TOGETHER times are not taken as a way to go on: they are
+    an odd spot of the map. One wall of the light world is right above flat ground, and taken as a rule that would
+    let any wall stop dead."""
+    often_outward = {
+        block: {other for other, count in beside.items() if count >= FEWEST_TOGETHER} for block, beside in outward.items()
+    }
+    steps = dict.fromkeys(last, 0)
     while True:
-        more = {block for block, beside in outward.items() if block not in leading and not leading.isdisjoint(beside)}
+        more = {block for block, beside in often_outward.items() if block not in steps and not steps.keys().isdisjoint(beside)}
         if not more:
-            return leading
-        leading |= more
+            return steps
+        steps |= dict.fromkeys(more, max(steps.values()) + 1)
 
 
 def continue_line(
     inner: list[int],
-    rarity: list[dict[int, float]],
+    own_cost: list[dict[int, float]],
     outward: dict[int, Counter],
     along: dict[int, Counter],
-    plain_weight: list[float],
-    leading_to_open_sky: set[int],
+    open_sky: int,
+    leading_to_settled: Sequence[Collection[int]],
 ) -> list[int]:
     """The line of blocks that goes best on the outer side of a line of blocks, inner.
 
@@ -417,31 +433,51 @@ def continue_line(
     the game's map has a block beside another, the line has it there too, and a tree or a cliff that the edge cut
     is finished the way the game finishes it.
 
-    rarity has, for each place, the blocks that can be drawn there and how rare each is, and plain_weight how much
-    of that is added to a block's cost there. Open sky has a rarity of 0. It can follow any block, at the cost of
-    two that are never adjacent, and at no cost a block that is not in leading_to_open_sky: the game's map cuts
-    such a thing off at its edge, as it does the Tower of Hera, and has no way to finish it."""
+    own_cost has, for each place, the blocks that can be drawn there and what each costs apart from its neighbours.
+    The ones that cost nothing are what the border settles into there: open ground, or open sky. They follow at no
+    cost a block of inner that is not in leading_to_settled for its place: the game's map cuts such a thing off at
+    its edge, as it does the Tower of Hera, and has no way to finish it. Open sky can follow any other block too,
+    at CUT_TO_OPEN_SKY_COST."""
+    settled_with_own_cost = {id(costs): [block for block, cost in costs.items() if not cost] for costs in own_cost}
+    settled = [settled_with_own_cost[id(costs)] for costs in own_cost]
     candidates = []
     for place, inner_block in enumerate(inner):
-        beside = [block for block, _ in outward.get(inner_block, Counter()).most_common() if block in rarity[place]]
-        tried = beside[:CANDIDATES] or sorted(rarity[place], key=rarity[place].__getitem__)[:CANDIDATES]
-        candidates.append(tried + [block for block, how_rare in rarity[place].items() if not how_rare and block not in tried])
+        beside = [block for block, _ in outward.get(inner_block, Counter()).most_common() if block in own_cost[place]]
+        tried = beside[:CANDIDATES] or sorted(own_cost[place], key=own_cost[place].__getitem__)[:CANDIDATES]
+        candidates.append(tried + [block for block in settled[place] if block not in tried])
+    # Where two blocks of inner are a pair that the game's map never has, one area of the game meets another and
+    # their land does not fit: the face of a cliff runs up into flat ground. The blocks that the map has after
+    # the first of the pair are tried in place of the second, so that the cliff gets its rim there
+    for place in range(1, len(inner)):
+        if not along.get(inner[place - 1], Counter())[inner[place]]:
+            for before in candidates[place - 1][:]:
+                after = [block for block, _ in along.get(before, Counter()).most_common(CANDIDATES_AFTER) if block in own_cost[place]]
+                candidates[place] += [block for block in after if block not in candidates[place]]
+
+    def cost_beside(counts: Counter | None, block: int, never_cost: float, is_by_open_sky: bool) -> float:
+        if counts and counts[block]:
+            return cost_of_count(counts, block)
+        return CUT_TO_OPEN_SKY_COST if is_by_open_sky else never_cost
 
     def cost_at(place: int, block: int) -> float:
-        if not rarity[place][block] and inner[place] not in leading_to_open_sky:
+        is_settled = not own_cost[place][block]
+        if is_settled and inner[place] not in leading_to_settled[place]:
             return 0.0
-        return cost_of_count(outward.get(inner[place]), block) + plain_weight[place] * rarity[place][block]
+        return cost_beside(outward.get(inner[place]), block, NEVER_OUTWARD_COST, block == open_sky) + own_cost[place][block]
 
-    cost = cost_of_count
     # best[block]: the least cost of a line that ends in block at this place, and that line. A line is kept as (the
     # line before its last block, its last block), so that the lines of a place share what they have in common
     best = {block: (cost_at(0, block), (None, block)) for block in candidates[0]}
     for place in range(1, len(inner)):
         best_here = {}
         for block in candidates[place]:
-            before = min(best, key=lambda end: best[end][0] + cost(along.get(end), block))
-            total = best[before][0] + cost(along.get(before), block) + cost_at(place, block)
-            best_here[block] = (total, (best[before][1], block))
+
+            def cost_after(before: int) -> float:
+                is_by_open_sky = open_sky in (block, before)
+                return best[before][0] + cost_beside(along.get(before), block, NEVER_ADJACENT_COST, is_by_open_sky)
+
+            before = min(best, key=cost_after)
+            best_here[block] = (cost_after(before) + cost_at(place, block), (best[before][1], block))
         best = best_here
     _, line = min(best.values(), key=lambda end: end[0])
     blocks = []
@@ -451,44 +487,88 @@ def continue_line(
     return blocks[::-1]
 
 
-def extend_world(rom: bytes, world: int, in_world: dict[tuple[int, int], int], parents: list[int]) -> None:
-    """Add the border to a world's map: BORDER_BLOCKS more blocks on the world's outer side, above it and below it."""
+def extend_world(
+    rom: bytes, world: int, in_world: dict[tuple[int, int], int], parents: list[int]
+) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    """Add the border to a world's map: BORDER_BLOCKS more blocks on the world's outer side, above it and below it.
+    Returns the misfits of the border: each two places next to each other, at least one of them in the border,
+    whose blocks the game's map never has next to each other that way. An edge of the land is unfinished there."""
     left_of, right_of, above, below = ({} for _ in range(4))
     used_with_tileset: dict[tuple, Counter] = {}
+    # Two blocks are counted as adjacent only where they are in the same area, or the same large one. Where one area
+    # meets another the game's land does not always fit: the face of a cliff can run up into the flat ground of
+    # the area above
     for (row, column), block in in_world.items():
-        used_with_tileset.setdefault(find_tileset(rom, world, parents[area_at(row, column)]), Counter())[block] += 1
-        if column + 1 < WORLD_BLOCKS:
+        parent = parents[area_at(row, column)]
+        used_with_tileset.setdefault(find_tileset(rom, world, parent), Counter())[block] += 1
+        if column + 1 < WORLD_BLOCKS and parents[area_at(row, column + 1)] == parent:
             right = in_world[row, column + 1]
             right_of.setdefault(block, Counter())[right] += 1
             left_of.setdefault(right, Counter())[block] += 1
-        if row + 1 < WORLD_BLOCKS:
+        if row + 1 < WORLD_BLOCKS and parents[area_at(row + 1, column)] == parent:
             under = in_world[row + 1, column]
             below.setdefault(block, Counter())[under] += 1
             above.setdefault(under, Counter())[block] += 1
 
-    # How rare each block of a tileset is. On Death Mountain it is how far the block is from open sky: the cloud
-    # around the mountain is as common as the sky, and it is the sky that the border has to settle into. A block
-    # that the game's map has next to open sky is the edge of a cloud or of the land, and half as rare as the rest,
-    # so that a cloud narrows as it goes out
     open_sky = OPEN_SKY[world]
+    # Open ground is what the land is filled with: grass, sand, water, the flat top of the high land, and the
+    # leaves of a forest. Its blocks are the ones that the game's map mostly has again a few blocks on, both across
+    # and down: the next block for plain ground, and up to OPEN_GROUND_REPEATS on for a forest, whose leaves repeat
+    # every few blocks. The side of a cliff or a row of trunks comes again one way only
+    used_in_world = Counter(in_world.values())
+    same_again = {step: Counter() for step in OPEN_GROUND_REPEATS}  # (rows on, columns on) -> a block -> how often
+    for (row, column), block in in_world.items():
+        for rows_on, columns_on in same_again:
+            if in_world.get((row + rows_on, column + columns_on)) == block:
+                same_again[rows_on, columns_on][block] += 1
+    open_ground = frozenset(
+        block
+        for block, count in used_in_world.items()
+        if count >= FEWEST_OF_OPEN_GROUND
+        and all(
+            any(same_again[step][block] >= OPEN_GROUND_SHARE * count for step in same_again if step[is_across] > 0)
+            for is_across in (0, 1)
+        )
+    )
     beside_open_sky = {block for counts in (left_of, right_of, above, below) for block, beside in counts.items() if beside[open_sky]}
-    rarity_with_tileset = {}
-    for tileset, used in used_with_tileset.items():
+    steps_to_block: dict[tuple[int, frozenset[int]], dict[int, int]] = {}  # (which of the four counts, last) -> count_steps_to
+
+    def count_steps(outward: dict[int, Counter], last: frozenset[int]) -> dict[int, int]:
+        if (id(outward), last) not in steps_to_block:
+            steps_to_block[id(outward), last] = count_steps_to(outward, last)
+        return steps_to_block[id(outward), last]
+
+    def find_own_cost(tileset: tuple[int, bool], outward: dict[int, Counter], distance: int) -> dict[int, float]:
+        """What each block of a tileset costs in a line that is distance blocks out from the game's map, apart
+        from its neighbours."""
+        used = used_with_tileset[tileset]
         if tileset[1]:
-            rarity = {block: RARE / 2 if block in beside_open_sky else RARE for block in used} | {open_sky: 0.0}
-        else:
-            rarity = {block: cost_of_count(used, block) for block in used}
-        rarity_with_tileset[tileset] = rarity
-    leading_to_open_sky = {id(outward): find_blocks_leading_to(outward, open_sky) for outward in (left_of, right_of, above, below)}
+            # On Death Mountain the border settles into open sky. A block that the game's map has next to open sky
+            # is the edge of a cloud or of the land, and costs half of what the others do, so that a cloud narrows
+            # as it goes out. The cost grows with the distance: far enough out, open sky follows whatever is still
+            # there
+            weight = PLAIN_WEIGHT_PER_BLOCK * distance
+            return {block: weight * (RARE / 2 if block in beside_open_sky else RARE) for block in used} | {open_sky: 0.0}
+        # Elsewhere it settles into open ground, which costs nothing. A block that open ground can follow costs
+        # STEP_COST. One that it cannot follow would go on to the end of the border, as a wall or a cliff's face
+        # does: it costs STEP_COST for each of the lines that are left. With that a cliff is closed where the
+        # game's map has a block that closes it in the next line. One that needs more lines than that costs the
+        # same whatever is done with it, and so runs on as it is
+        steps = count_steps(outward, open_ground)
+        lines_left = BORDER_BLOCKS - distance
+        cost_of_lines_needed = (0.0, STEP_COST, STEP_COST * (1 + lines_left))
+        return {block: cost_of_lines_needed[min(steps.get(block, 2), 2)] for block in used}
 
     def add_line(places: list[tuple[int, int]], inner_step: tuple[int, int], outward: dict, along: dict, distance: int) -> None:
         tilesets = [find_tileset(rom, world, parents[area_at(*place)]) for place in places]
-        rarity = [rarity_with_tileset[tileset] for tileset in tilesets]
+        own_cost_with_tileset = {tileset: find_own_cost(tileset, outward, distance) for tileset in set(tilesets)}
+        own_cost = [own_cost_with_tileset[tileset] for tileset in tilesets]
         inner = [in_world[row + inner_step[0], column + inner_step[1]] for row, column in places]
-        # Over Death Mountain the weight has no limit: far enough out, open sky follows whatever is still there
-        weight = PLAIN_WEIGHT_PER_BLOCK * distance
-        plain_weight = [weight if on_death_mountain else min(weight, MOST_PLAIN_WEIGHT) for _, on_death_mountain in tilesets]
-        chosen = continue_line(inner, rarity, outward, along, plain_weight, leading_to_open_sky[id(outward)])
+        leading_to_settled = [
+            count_steps(outward, frozenset({open_sky}) if on_death_mountain else open_ground).keys()
+            for _, on_death_mountain in tilesets
+        ]
+        chosen = continue_line(inner, own_cost, outward, along, open_sky, leading_to_settled)
         in_world.update(zip(places, chosen))
 
     rows = range(WORLD_BLOCKS)
@@ -501,6 +581,18 @@ def extend_world(rom: bytes, world: int, in_world: dict[tuple[int, int], int], p
     for distance in range(1, BORDER_BLOCKS + 1):
         add_line([(-distance, column) for column in columns], (1, 0), above, right_of, distance)
         add_line([(WORLD_BLOCKS - 1 + distance, column) for column in columns], (-1, 0), below, right_of, distance)
+
+    def is_in_map(row: int, column: int) -> bool:
+        return 0 <= row < WORLD_BLOCKS and 0 <= column < WORLD_BLOCKS
+
+    misfits = []
+    for (row, column), block in in_world.items():
+        for step, counts in (((0, 1), right_of), ((1, 0), below)):
+            beside = (row + step[0], column + step[1])
+            both_in_map = is_in_map(row, column) and is_in_map(*beside)
+            if beside in in_world and not both_in_map and not counts.get(block, Counter())[in_world[beside]]:
+                misfits.append(((row, column), beside))
+    return misfits
 
 
 def find_tileset(rom: bytes, world: int, parent: int) -> tuple[int, bool]:
@@ -544,12 +636,12 @@ def draw_part(
     return picture.convert("RGB")
 
 
-def draw_world(rom: bytes, world: int, changed_blocks: dict[int, dict[int, int]]) -> Image.Image:
-    """A world's picture, with its border. changed_blocks is as find_inverted_changes gives it, or empty for the
-    game's own map."""
+def draw_world(rom: bytes, world: int, changed_blocks: dict[int, dict[int, int]]) -> tuple[Image.Image, int]:
+    """A world's picture, with its border, and how many misfits the border has (see extend_world). changed_blocks is
+    as find_inverted_changes gives it, or empty for the game's own map."""
     parents = find_parents(rom)
     in_world = read_world_blocks(rom, world, changed_blocks)
-    extend_world(rom, world, in_world, parents)
+    misfits = extend_world(rom, world, in_world, parents)
     top, left = min(in_world)
     bottom, right = max(in_world)
     # The map is drawn an area at a time, and the border beside each area with it
@@ -564,7 +656,7 @@ def draw_world(rom: bytes, world: int, changed_blocks: dict[int, dict[int, int]]
             if rows and columns:
                 drawn = draw_part(rom, world, in_world, rows, columns, parents, sheets, drawn_blocks)
                 picture.paste(drawn, ((columns[0] - left) * BLOCK_SIDE, (rows[0] - top) * BLOCK_SIDE))
-    return picture
+    return picture, len(misfits)
 
 
 def main():
@@ -575,7 +667,7 @@ def main():
     for suffix, changed_blocks in (("", {}), (INVERTED_SUFFIX, find_inverted_changes())):
         for world, name in zip((0, DARK_WORLD), WORLD_NAMES):
             file = f"{name}{suffix}.png"
-            picture = draw_world(rom, world, changed_blocks)
+            picture, misfits = draw_world(rom, world, changed_blocks)
             if side != FULL_SIDE:
                 reduced_size = (picture.width * side // FULL_SIDE, picture.height * side // FULL_SIDE)
                 picture = picture.resize(reduced_size, Image.Resampling.BOX)
@@ -583,7 +675,8 @@ def main():
             # A reduced one has more, from the averaging, and loses a little: under 1 in 255 on average
             picture = picture.quantize(256, dither=Image.Dither.NONE)
             picture.save(OVERWORLD / file, optimize=True)
-            print(f"{file}: {picture.width} by {picture.height} pixels, {(OVERWORLD / file).stat().st_size} bytes")
+            size = (OVERWORLD / file).stat().st_size
+            print(f"{file}: {picture.width} by {picture.height} pixels, {size} bytes, {misfits} misfits in the border")
 
 
 if __name__ == "__main__":
