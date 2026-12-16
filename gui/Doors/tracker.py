@@ -671,21 +671,27 @@ class Tracker:
         outside = self.overworld.model
 
         def found() -> tuple:
-            return outside.ways_out_of_dungeons, outside.done_in_dungeons, [(model.ways_in_reached, model.done_outside) for model in models]
+            inside = [(model.ways_in_reached, model.bunny_ways_in, model.done_outside) for model in models]
+            return outside.ways_out_of_dungeons, outside.bunny_ways_out_of_dungeons, outside.done_in_dungeons, inside
 
         before = found()
         self._finding_reach = True
         try:
             outside.set_reached_in_dungeons(frozenset(), frozenset())
+            # Each round reaches at least what the last did, but for an entrance that changes from one the player
+            # walks to as a bunny to one they walk to as Link, which happens once for each
             while True:
                 ways_in, done_outside = outside.dungeon_ways_in_reached(), outside.done_outside()
+                as_bunny = outside.dungeon_ways_in_as_bunny()
                 for model in models:
                     # Only the dungeon's own, so that it is walked again only when they change
                     own = {entrance.lobby: ways_in[entrance.lobby] for entrance in model.lobby_doors if entrance.lobby in ways_in}
-                    model.set_reached_outside(own, done_outside)
+                    model.set_reached_outside(own, done_outside, as_bunny & own.keys())
                 ways_out = frozenset(way_out for model in models for way_out in model.ways_out_reached)
+                # An entrance one dungeon's map leads to as a bunny and another's as Link is walked to as Link
+                bunny_ways_out = frozenset(way_out for model in models for way_out in model.bunny_ways_out_reached) - ways_out
                 done = frozenset(event for model in models for event in model.done_inside())
-                if not outside.set_reached_in_dungeons(ways_out, done):
+                if not outside.set_reached_in_dungeons(ways_out, done, bunny_ways_out):
                     break
         finally:
             self._finding_reach = False

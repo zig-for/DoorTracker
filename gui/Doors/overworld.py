@@ -467,6 +467,8 @@ class Overworld:
         # inside a dungeon, by their names in DUNGEON_WAYS_IN, and what they can do in the dungeons that a rule
         # asks for. Set by set_reached_in_dungeons
         self.ways_out_of_dungeons: frozenset[str] = frozenset()
+        # More of those entrances, which the player can only walk to as a bunny
+        self.bunny_ways_out_of_dungeons: frozenset[str] = frozenset()
         self.done_in_dungeons: frozenset[str] = frozenset()
 
     def leads_to(self, entrance: str) -> str | None:
@@ -569,14 +571,25 @@ class Overworld:
             # In a seed that shuffles the lobbies, the way out of the sanctuary is whatever the castle's map shows
             connections.append(SANCTUARY_DOOR)
         held = self.progress.items | seed_settings.facts(self.settings) | seed_settings.opened(self.settings, self.progress.items) | self.done_in_dungeons
-        inside_dungeon_entrances = frozenset(DUNGEON_WAY_IN_REGIONS[way_in] for way_in in self.ways_out_of_dungeons if way_in in DUNGEON_WAY_IN_REGIONS)
-        return overworld_reach.reached(held, frozenset(connections), inside_dungeon_entrances)
+        inside_dungeon_entrances, inside_as_bunny = (
+            frozenset(DUNGEON_WAY_IN_REGIONS[way_in] for way_in in ways_out if way_in in DUNGEON_WAY_IN_REGIONS)
+            for ways_out in (self.ways_out_of_dungeons, self.bunny_ways_out_of_dungeons)
+        )
+        return overworld_reach.reached(held, frozenset(connections), inside_dungeon_entrances, inside_as_bunny)
 
-    def set_reached_in_dungeons(self, ways_out: frozenset[str], done: frozenset[str]) -> bool:
-        """Set ways_out_of_dungeons and done_in_dungeons. Returns True if either changed."""
-        changed = (ways_out, done) != (self.ways_out_of_dungeons, self.done_in_dungeons)
-        self.ways_out_of_dungeons, self.done_in_dungeons = ways_out, done
+    def set_reached_in_dungeons(self, ways_out: frozenset[str], done: frozenset[str], bunny_ways_out: frozenset[str] = frozenset()) -> bool:
+        """Set ways_out_of_dungeons, done_in_dungeons and bunny_ways_out_of_dungeons. Returns True if any changed."""
+        now = (ways_out, done, bunny_ways_out)
+        changed = now != (self.ways_out_of_dungeons, self.done_in_dungeons, self.bunny_ways_out_of_dungeons)
+        self.ways_out_of_dungeons, self.done_in_dungeons, self.bunny_ways_out_of_dungeons = now
         return changed
+
+    def dungeon_ways_in_as_bunny(self) -> frozenset[str]:
+        """The ways into a dungeon, by their names on the dungeons' maps, that the player can only get to as a bunny."""
+        reached = self.reached()
+        return frozenset(
+            way_in for way_in, region in DUNGEON_WAY_IN_REGIONS.items() if region in reached.regions and region not in reached.regions_as_link
+        )
 
     def done_outside(self) -> frozenset[str]:
         """What the player can do outside the dungeons that a rule can ask for, like opening the floodgate."""

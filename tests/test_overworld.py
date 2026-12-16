@@ -770,6 +770,18 @@ def test_the_mirror_leads_from_the_sanctuarys_room_to_the_entrance_of_the_dungeo
     assert [(link.door, link.linked_door) for link in castle.model.door_links] == [(MIRROR_ROUTE, "Hyrule Castle Lobby S")]
 
 
+def test_a_dungeons_map_is_told_which_entrances_the_player_only_gets_to_as_a_bunny(tracker):
+    # In an inverted seed the player starts in the dark world, and is a bunny in the light world without the pearl
+    tracker.set_option("mode", "inverted")
+    thieves_town, eastern = tracker.maps["Thieves_Town"].model, tracker.maps["Eastern_Palace"].model
+    assert thieves_town.ways_out_reached == {"Thieves Town"} and not thieves_town.bunny_ways_in
+    for_the_portals = {"Titans Mitts", "Power Glove", "Hammer", "Flippers", "Ocarina"}
+    tracker.set_held(frozenset(for_the_portals), {})
+    assert eastern.bunny_ways_in == eastern.bunny_ways_out_reached == {"Eastern"} and not eastern.ways_out_reached
+    tracker.set_held(frozenset(for_the_portals | {"Moon Pearl"}), {})
+    assert not eastern.bunny_ways_in and eastern.ways_out_reached == {"Eastern"}
+
+
 def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it_is_linked_to(tracker):
     # A seed that shuffles the lobbies and has the sanctuary's room in Desert Palace, which has four entrances
     tracker.set_option("lobby_shuffle", True)

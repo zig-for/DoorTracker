@@ -35,6 +35,7 @@ from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, cle
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
 from gui.Doors.rules import (
+    BUNNY_IMPASSABLE,
     Condition,
     big_key_passages,
     check_regions,
@@ -295,6 +296,10 @@ class GraphModel:
         self.done_outside: frozenset[str] = frozenset()  # what the player can do outside that a rule can ask for
         # The entrances the player's items let them walk to inside the dungeon, by the same names: see _find_reach
         self.ways_out_reached: frozenset[str] = frozenset()
+        # The ones of ways_in_reached the player can only get to as a bunny, and the entrances they can only walk
+        # to inside as one. A bunny collects nothing, fights nothing and cannot go through BUNNY_IMPASSABLE
+        self.bunny_ways_in: frozenset[str] = frozenset()
+        self.bunny_ways_out_reached: frozenset[str] = frozenset()
         # Called whenever _find_reach has run. The tracker sets it, to work out what that changes outside the dungeon
         self.reach_found: Callable[[], None] | None = None
         self.reset()
@@ -338,6 +343,7 @@ class GraphModel:
         self._routed: dict[str, int] = {}  # regions the map leads to; see _find_reach
         # and those of them the player's items let them walk to, each with the crystal barriers that can be down
         self._reachable: dict[str, int] = {}
+        self._reachable_as_link: frozenset[str] = frozenset()  # the regions of _reachable walked to without being a bunny
         self._held: frozenset[str] = frozenset()  # the items, and what the player can do with them; see _find_reach
         self._held_unrouted: frozenset[str] = frozenset()  # the same, for a check with no way to it
         self._routed_doors: set[str] = set()  # the doors and passages the map leads to
@@ -706,14 +712,15 @@ class GraphModel:
         """
         return self.entrance_only(door) and not any(self.is_way_in(entrance) for entrance in self.lobby_doors if entrance.door == door)
 
-    def set_reached_outside(self, ways_in: dict[str, bool], done: frozenset[str]) -> None:
+    def set_reached_outside(self, ways_in: dict[str, bool], done: frozenset[str], bunny_ways_in: frozenset[str] = frozenset()) -> None:
         """Set what the overworld's map says of the player outside the dungeon, and work out again what they can walk
         to inside it.
 
         ways_in: entrance, by its name in lobby_doors -> whether they can get to it. See ways_in_reached.
-        done: what they can do outside that a rule can ask for, like opening the floodgate."""
-        if (ways_in, done) != (self.ways_in_reached, self.done_outside):
-            self.ways_in_reached, self.done_outside = ways_in, done
+        done: what they can do outside that a rule can ask for, like opening the floodgate.
+        bunny_ways_in: the entrances they can only get to as a bunny."""
+        if (ways_in, done, bunny_ways_in) != (self.ways_in_reached, self.done_outside, self.bunny_ways_in):
+            self.ways_in_reached, self.done_outside, self.bunny_ways_in = ways_in, done, bunny_ways_in
             self._find_reach()
 
     def dropped_in(self, tile: Tile, x: float, y: float, drop: str | None = None) -> bool:
@@ -1401,7 +1408,9 @@ class GraphModel:
                     leads[hole] = list(leads[door])
         return leads
 
-    def _walk(self, starts: list[str], items: frozenset[str] | None, falls: bool | None = None) -> tuple[dict[str, int], frozenset[str], set[str]]:
+    def _walk(
+        self, starts: list[str], items: frozenset[str] | None, falls: bool | None = None, as_bunny: bool = False
+    ) -> tuple[dict[str, int], frozenset[str], set[str]]:
         """Walk from some doors as the randomizer does, going through each door and passage only the way it goes.
 
         Returns the regions reached, each with the crystal barriers that can be down on getting there (BLUE,
@@ -1418,6 +1427,8 @@ class GraphModel:
 
         items: what the player holds. None for no rules and no barriers.
         falls: whether a hole lands where it does in the original game. None for what the option says.
+        as_bunny: the player walks as a bunny. They do not go through a door of BUNNY_IMPASSABLE or one marked as a
+        door to bomb or dash through, beat no boss, kill no enemies, and get nothing done on the way.
         """
         leads = self._leads(not self.settings.get("drop_shuffle") if falls is None else falls)
         reached: dict[str, int] = {}
@@ -1433,6 +1444,7 @@ class GraphModel:
         seeded, marked = self._seeded_rules(), self._mark_rules()
         # Doors a Trap Door mark blocks: all but the ones in open_trap_doors, which the randomizer keeps passable
         trapped = {door for door, icon in self.special_doors.items() if icon == "Trap Door" and door not in open_trap_doors}
+        bunny_blocked = BUNNY_IMPASSABLE | {door for door, icon in self.special_doors.items() if icon in DOOR_KINDS}
 
         def arrive(name: str, down: int) -> None:
             for region in regions_at(name):
@@ -1466,6 +1478,7 @@ class GraphModel:
                         beaten.get(way_out, True),
                         killed.get(way_out, True),
                         big_key if way_out in big_key_passages else True,
+                        not as_bunny or not (bunny_blocked & {way_out, door} or way_out in beaten or way_out in killed),
                     )
                     if items is None or ((not barrier or down & barrier) and all(holds(rule, held, reached) for rule in rules)):
                         # The door whose dot stands for this way out is recorded too: door_state() reads this set to
@@ -1478,6 +1491,8 @@ class GraphModel:
                 break
             now = (len(reached), sum(reached.values()))
             if now == tried:
+                if as_bunny:
+                    break
                 done = {event for event, (region, rule) in events.items() if region in reached and holds(rule, held, reached)}
                 if done <= held:
                     break
@@ -1489,14 +1504,28 @@ class GraphModel:
     def _find_reach(self) -> None:
         """Work out which regions the map leads to, and which of them the player's items let them walk to."""
         # Only an entrance is a place to start from: a room nothing leads to has no way to it yet
-        starts = [entrance.door for entrance in self.lobby_doors if self.is_way_in(entrance)]
+        ways_in = [entrance for entrance in self.lobby_doors if self.is_way_in(entrance)]
+        starts = [entrance.door for entrance in ways_in]
         self._routed, _, self._routed_doors = self._walk(starts, None)
         # The rules ask for what holds in the seed, and for what is done outside the dungeon, as they ask for items
         held = self.progress.items | seed_settings.facts(self.settings) | self.done_outside
-        self._reachable, self._held, self._passable_doors = self._walk(starts, held)
-        self.ways_out_reached = frozenset(
-            entrance.lobby for entrance in self.lobby_doors if any(region in self._reachable for region in regions_at(entrance.door))
-        )
+        # A door the player comes in by as Link and as a bunny is one they come in by as Link
+        link_starts = [entrance.door for entrance in ways_in if entrance.lobby not in self.bunny_ways_in]
+        bunny_starts = [door for door in starts if door not in link_starts]
+        self._reachable, self._held, self._passable_doors = self._walk(link_starts, held)
+        self._reachable_as_link = frozenset(self._reachable)
+        if bunny_starts:
+            # What gets done on the way as Link, like draining the swamp, is done for the bunny too
+            reached_as_bunny, _, doors_passed_as_bunny = self._walk(bunny_starts, self._held, as_bunny=True)
+            self._reachable = {
+                region: self._reachable.get(region, 0) | reached_as_bunny.get(region, 0) for region in (*self._reachable, *reached_as_bunny)
+            }
+            self._passable_doors |= doors_passed_as_bunny
+        def walked_to(reachable: Iterable[str]) -> frozenset[str]:
+            return frozenset(entrance.lobby for entrance in self.lobby_doors if any(region in reachable for region in regions_at(entrance.door)))
+
+        self.ways_out_reached = walked_to(self._reachable_as_link)
+        self.bunny_ways_out_reached = walked_to(self._reachable) - self.ways_out_reached
         # For a check the map does not lead to, what gets done on the way to it is not known: only items are asked
         self._held_unrouted = self._held | EVENTS
         self._unkilled = {room: self._unkillable(room) for room in KILL_ROOMS}
@@ -1527,7 +1556,7 @@ class GraphModel:
         else:
             # Nor is it known what would be reached by then: what the rule asks of a region is taken as met
             opens = holds(rule, self._held_unrouted)
-        if opens and region in self._reachable:
+        if opens and region in self._reachable_as_link:
             return CheckState.OPEN
         if routed:
             return CheckState.BLOCKED

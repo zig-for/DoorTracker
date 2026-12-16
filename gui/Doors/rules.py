@@ -100,6 +100,9 @@ ENOUGH = {"world.crystals_needed_for_gt[player]": GANONS_TOWER_CRYSTALS}
 # What the randomizer asks about the overworld's layout, by the name of the method it calls. An inverted seed has
 # every area of its overworld swapped, and each of these holds in it. No other seed the tracker knows has any swapped
 LAYOUT_TESTS = {"is_tile_swapped", "is_atgt_swapped", "is_bombshop_start", "is_dark_chapel_start"}
+# The doors and passages of the dungeons that the randomizer lets no bunny through (Rules.set_bunny_rules). It also
+# lets none through a door the seed makes a trap door, which the player's Trap Door mark already blocks for anyone
+BUNNY_IMPASSABLE = frozenset(Rules.bunny_impassible_doors)
 # Tests whose definition asks about the seed's settings: the item that stands for them
 TESTS_BY_HAND = {
     "can_use_bombs": "Bombs",  # needs the bomb bag where there is one: read as room for bombs

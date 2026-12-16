@@ -195,6 +195,7 @@ class Reached:
     """What the player can get to, by the randomizer's names."""
 
     regions: frozenset[str]  # the regions the player can get to
+    regions_as_link: frozenset[str]  # the ones of those they can get to without being a bunny there
     exits: frozenset[str]  # the exits the player can go out by
     locations: frozenset[str]  # the locations whose item the player can collect
     done: frozenset[str]  # what the player can do at those locations that a rule can ask for, like opening the floodgate
@@ -204,20 +205,24 @@ class Reached:
 
 
 @lru_cache(maxsize=8)
-def reached(held: frozenset[str], connections: frozenset[tuple[str, str]], also_from: frozenset[str] = frozenset()) -> Reached:
+def reached(
+    held: frozenset[str],
+    connections: frozenset[tuple[str, str]],
+    also_from: frozenset[str] = frozenset(),
+    also_from_as_bunny: frozenset[str] = frozenset(),
+) -> Reached:
     """What the player can get to from the places they can start at. The seed is inverted if logic.INVERTED is held.
 
     held: the items the player holds, with what is read from the game of the things the randomizer counts as held.
     connections: (exit, the region it leads to) for the exits a seed connects; see entrance_connections.
-    also_from: regions the player can get to by ways the search does not follow: through a dungeon."""
+    also_from: regions the player can get to by ways the search does not follow: through a dungeon.
+    also_from_as_bunny: more of those, which they can only get to as a bunny."""
     inverted = INVERTED in held
     regions = layout(inverted)
     # The world the player is a bunny in without the pearl
     bunny_world = RegionType.LightWorld if inverted else RegionType.DarkWorld
     seed_connections = dict(connections)
-    # Whether the player is a bunny in one of also_from does not matter: each is inside a dungeon's entrance, and
-    # what they are once outside goes by where they come out
-    first_states = {(START, False), *((name, False) for name in also_from)}
+    first_states = {(START, False), *((name, False) for name in also_from), *((name, True) for name in also_from_as_bunny)}
 
     def search(holding: frozenset[str] | None, regions_reached: dict[str, int]) -> tuple[set[tuple[str, bool]], set[str]]:
         """({(region, whether the player is a bunny there)}, the exits the player can go out by).
@@ -278,6 +283,7 @@ def reached(held: frozenset[str], connections: frozenset[tuple[str, str]], also_
     connected_states, connected_exits = search(None, {})
     return Reached(
         frozenset(regions_reached),
+        frozenset(name for name, is_bunny in states if not is_bunny),
         frozenset(exits_used),
         frozenset(location.name for location in collectable),
         events,

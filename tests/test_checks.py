@@ -693,6 +693,11 @@ def test_a_drop_or_the_mirror_route_is_no_way_in_until_the_player_can_get_to_it_
     assert not model.assumed("Sewer Drop") and model.check_state(name) is CheckState.OPEN
     model.set_reached_outside({"Sewer Drop": False}, frozenset())
     assert model.check_state(name) is CheckState.UNROUTED
+    # A player who can only get to it as a bunny lands in the room, and opens no chest there
+    model.set_reached_outside({"Sewer Drop": True}, frozenset(), frozenset({"Sewer Drop"}))
+    assert model.check_state(name) is CheckState.BLOCKED
+    assert model.bunny_ways_out_reached == {"Sewer Drop"} and "Sewer Drop" not in model.ways_out_reached
+    model.set_reached_outside({"Sewer Drop": False}, frozenset())
 
     # Marked as a place the player can get to, which is kept with the map
     model.annotate("Sewer Drop", REACHABLE, [])
