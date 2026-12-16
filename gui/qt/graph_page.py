@@ -169,12 +169,33 @@ class Assets:
         self._interiors: dict[tuple[str, int], QPixmap] = {}
         self._pixmaps: dict[drawing.Picture, QPixmap | None] = {}
         self._overworld: QPixmap | None = None
+        self._door_previews: dict[tuple[int, int, int], QPixmap] = {}
 
     def overworld(self) -> QPixmap:
         """The picture of the overworld (pictures.overworld)."""
         if self._overworld is None:
             self._overworld = pixmap(pictures.overworld())
         return self._overworld
+
+    def door_preview(self, preview: tuple[float, float, float], wanted_px: float) -> QPixmap:
+        """The square of the overworld's picture that overworld.door_outside_preview gave, for drawing wanted_px wide.
+
+        The painter's own smoothing skips pixels when it shrinks a picture to under half its size. So the square is
+        halved here, with a filter that does not, until the painter has less than that left to shrink it by."""
+        halvings = 0
+        world_picture = self.overworld()
+        per_picture_pixel = world_picture.width() / overworld.PICTURE_WIDTH
+        left, top, side = (round(length * per_picture_pixel) for length in preview)
+        while side / 2 ** (halvings + 1) >= wanted_px:
+            halvings += 1
+        key = (left, top, halvings)
+        if key not in self._door_previews:
+            square = world_picture.copy(left, top, side, side)
+            if halvings:
+                smaller_side = side // 2**halvings
+                square = square.scaled(smaller_side, smaller_side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            self._door_previews[key] = square
+        return self._door_previews[key]
 
     def interior(self, name: str, side: int) -> QPixmap:
         """The picture of an interior's room (pictures.interior), for the overworld's entrance picker."""
@@ -297,14 +318,11 @@ class RoomItem(QGraphicsItem):
             # once the overworld's map has it
             preview = overworld.door_outside_preview(self.page.tracker.overworld.model, self.way_in) if self.way_in else None
             if preview is not None:
-                world_picture = self.page.assets.overworld()
-                per_picture_pixel = world_picture.width() / overworld.PICTURE_WIDTH
-                left, top, side = (length * per_picture_pixel for length in preview)
-                # The picture has a quarter of the game's pixels. Enlarged, it is drawn with hard edges: smoothed
-                # it blurs
-                is_enlarged = first.width() * lod * painter.device().devicePixelRatioF() > side
-                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, not is_enlarged)
-                painter.drawPixmap(first, world_picture, QRectF(left, top, side, side))
+                wanted_px = first.width() * lod * painter.device().devicePixelRatioF()
+                square = self.page.assets.door_preview(preview, wanted_px)
+                # Enlarged, it is drawn with hard edges: smoothed it blurs
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, wanted_px <= square.width())
+                painter.drawPixmap(first, square, QRectF(square.rect()))
                 painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         elif self.hidden:
             painter.fillRect(first, QColor("#000"))
