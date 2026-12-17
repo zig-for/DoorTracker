@@ -12,7 +12,7 @@ game's map with the randomizer's changes of blocks for a seed whose every area i
 import math
 import sys
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,6 +57,8 @@ NEVER_OUTWARD_COST = 50000.0
 CANDIDATES_AFTER = 4  # how many blocks are tried after each block of a pair that does not fit
 FEWEST_TOGETHER = 3  # see count_steps_to
 STEP_COST = 8.0  # what a block costs that open ground can follow (see find_own_cost in extend_world)
+PLAIN_GROUND_COST = 3.0  # what a block of open ground costs that is not a forest's leaves
+CLOSE_FOREST_COST = 15.0  # see leaves in extend_world
 # A block is open ground if the world has at least FEWEST_OF_OPEN_GROUND of it, and at least OPEN_GROUND_SHARE of
 # them have the same block again at one of OPEN_GROUND_REPEATS across, and as many at one of them down. A forest's
 # leaves repeat every 3 blocks across and every 6 down
@@ -423,7 +425,9 @@ def continue_line(
     outward: dict[int, Counter],
     along: dict[int, Counter],
     open_sky: int,
-    leading_to_settled: Sequence[Collection[int]],
+    leading_to_settled: Sequence[dict[int, int]],
+    leaves: frozenset[int],
+    cost_of_leaves_after: dict[int, float],
 ) -> list[int]:
     """The line of blocks that goes best on the outer side of a line of blocks, inner.
 
@@ -434,12 +438,17 @@ def continue_line(
     is finished the way the game finishes it.
 
     own_cost has, for each place, the blocks that can be drawn there and what each costs apart from its neighbours.
-    The ones that cost nothing are what the border settles into there: open ground, or open sky. They follow at no
-    cost a block of inner that is not in leading_to_settled for its place: the game's map cuts such a thing off at
-    its edge, as it does the Tower of Hera, and has no way to finish it. Open sky can follow any other block too,
-    at CUT_TO_OPEN_SKY_COST."""
-    settled_with_own_cost = {id(costs): [block for block, cost in costs.items() if not cost] for costs in own_cost}
-    settled = [settled_with_own_cost[id(costs)] for costs in own_cost]
+    leading_to_settled has, for each place, what count_steps_to gives for what the border settles into there: open
+    ground, or open sky. Those follow at their own cost alone a block of inner that is not in leading_to_settled:
+    the game's map cuts such a thing off at its edge, as it does the Tower of Hera, and has no way to finish it.
+    Open sky can follow any other block too, at CUT_TO_OPEN_SKY_COST.
+
+    leaves are the blocks of a forest's leaves, and cost_of_leaves_after has the blocks that they can follow
+    without the map having them there, and what that costs."""
+    settled_with_steps = {id(steps): [block for block, lines in steps.items() if not lines] for steps in leading_to_settled}
+    settled = [
+        [block for block in settled_with_steps[id(steps)] if block in costs] for steps, costs in zip(leading_to_settled, own_cost)
+    ]
     candidates = []
     for place, inner_block in enumerate(inner):
         beside = [block for block, _ in outward.get(inner_block, Counter()).most_common() if block in own_cost[place]]
@@ -454,16 +463,26 @@ def continue_line(
                 after = [block for block, _ in along.get(before, Counter()).most_common(CANDIDATES_AFTER) if block in own_cost[place]]
                 candidates[place] += [block for block in after if block not in candidates[place]]
 
-    def cost_beside(counts: Counter | None, block: int, never_cost: float, is_by_open_sky: bool) -> float:
-        if counts and counts[block]:
-            return cost_of_count(counts, block)
-        return CUT_TO_OPEN_SKY_COST if is_by_open_sky else never_cost
+    def cost_beside(counts_beside: dict[int, Counter], place: int, first: int, block: int, never_cost: float) -> float:
+        """What block costs next to first, by how often the map has it there."""
+        # The map has a great deal of open ground. A block that it has next to open ground less than
+        # FEWEST_TOGETHER times is an odd spot of it and does not count as going with it: one wall of the light
+        # world is right above flat ground, and taken as a rule that would stop any wall dead
+        is_by_open_ground = open_sky not in own_cost[place] and (first in settled[place] or block in settled[place])
+        count = counts_beside.get(first, Counter())[block]
+        if count >= (FEWEST_TOGETHER if is_by_open_ground else 1):
+            return cost_of_count(counts_beside[first], block)
+        return CUT_TO_OPEN_SKY_COST if open_sky in (first, block) else never_cost
 
     def cost_at(place: int, block: int) -> float:
-        is_settled = not own_cost[place][block]
+        is_settled = block in settled[place]
         if is_settled and inner[place] not in leading_to_settled[place]:
-            return 0.0
-        return cost_beside(outward.get(inner[place]), block, NEVER_OUTWARD_COST, block == open_sky) + own_cost[place][block]
+            return own_cost[place][block]
+        # A forest's leaves can follow some blocks that the map never has them after, so that the forest of the
+        # line before goes on sideways over the gaps in it, and the border's forest is solid
+        if block in leaves and inner[place] in cost_of_leaves_after and not outward.get(inner[place], Counter())[block]:
+            return cost_of_leaves_after[inner[place]]
+        return cost_beside(outward, place, inner[place], block, NEVER_OUTWARD_COST) + own_cost[place][block]
 
     # best[block]: the least cost of a line that ends in block at this place, and that line. A line is kept as (the
     # line before its last block, its last block), so that the lines of a place share what they have in common
@@ -473,8 +492,7 @@ def continue_line(
         for block in candidates[place]:
 
             def cost_after(before: int) -> float:
-                is_by_open_sky = open_sky in (block, before)
-                return best[before][0] + cost_beside(along.get(before), block, NEVER_ADJACENT_COST, is_by_open_sky)
+                return best[before][0] + cost_beside(along, place, before, block, NEVER_ADJACENT_COST)
 
             before = min(best, key=cost_after)
             best_here[block] = (cost_after(before) + cost_at(place, block), (best[before][1], block))
@@ -530,6 +548,21 @@ def extend_world(
             for is_across in (0, 1)
         )
     )
+    is_mostly_beside_itself = {
+        step: {block for block in open_ground if same_again[step][block] >= OPEN_GROUND_SHARE * used_in_world[block]}
+        for step in ((0, 1), (1, 0))
+    }
+    plain_ground = is_mostly_beside_itself[0, 1] & is_mostly_beside_itself[1, 0]
+    # A forest's leaves are the open ground that is beside itself neither way. They follow plain ground at no cost,
+    # and the edge of a forest at CLOSE_FOREST_COST: a block that the map has beside leaves
+    leaves = open_ground - is_mostly_beside_itself[0, 1] - is_mostly_beside_itself[1, 0]
+    beside_leaves = {
+        block
+        for counts in (left_of, right_of, above, below)
+        for block, beside in counts.items()
+        if any(beside[leaf] >= FEWEST_TOGETHER for leaf in leaves)
+    }
+    cost_of_leaves_after = dict.fromkeys(beside_leaves, CLOSE_FOREST_COST) | dict.fromkeys(plain_ground, 0.0)
     beside_open_sky = {block for counts in (left_of, right_of, above, below) for block, beside in counts.items() if beside[open_sky]}
     steps_to_block: dict[tuple[int, frozenset[int]], dict[int, int]] = {}  # (which of the four counts, last) -> count_steps_to
 
@@ -557,7 +590,10 @@ def extend_world(
         steps = count_steps(outward, open_ground)
         lines_left = BORDER_BLOCKS - distance
         cost_of_lines_needed = (0.0, STEP_COST, STEP_COST * (1 + lines_left))
-        return {block: cost_of_lines_needed[min(steps.get(block, 2), 2)] for block in used}
+        own_cost = {block: cost_of_lines_needed[min(steps.get(block, 2), 2)] for block in used}
+        # Plain ground costs a little, and a forest's leaves nothing, so that the gap between two clumps of a
+        # forest closes as the forest goes out
+        return own_cost | {block: PLAIN_GROUND_COST for block in used if block in open_ground - leaves}
 
     def add_line(places: list[tuple[int, int]], inner_step: tuple[int, int], outward: dict, along: dict, distance: int) -> None:
         tilesets = [find_tileset(rom, world, parents[area_at(*place)]) for place in places]
@@ -565,10 +601,10 @@ def extend_world(
         own_cost = [own_cost_with_tileset[tileset] for tileset in tilesets]
         inner = [in_world[row + inner_step[0], column + inner_step[1]] for row, column in places]
         leading_to_settled = [
-            count_steps(outward, frozenset({open_sky}) if on_death_mountain else open_ground).keys()
+            count_steps(outward, frozenset({open_sky}) if on_death_mountain else open_ground)
             for _, on_death_mountain in tilesets
         ]
-        chosen = continue_line(inner, own_cost, outward, along, open_sky, leading_to_settled)
+        chosen = continue_line(inner, own_cost, outward, along, open_sky, leading_to_settled, leaves, cost_of_leaves_after)
         in_world.update(zip(places, chosen))
 
     rows = range(WORLD_BLOCKS)
