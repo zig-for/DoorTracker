@@ -58,7 +58,7 @@ CANDIDATES_AFTER = 4  # how many blocks are tried after each block of a pair tha
 FEWEST_TOGETHER = 3  # see count_steps_to
 STEP_COST = 8.0  # what a block costs that open ground can follow (see find_own_cost in extend_world)
 PLAIN_GROUND_COST = 3.0  # what a block of open ground costs that is not a forest's leaves
-CLOSE_FOREST_COST = 15.0  # see leaves in extend_world
+CLOSE_FOREST_COST = 2.0  # see leaves in extend_world
 # A block is open ground if the world has at least FEWEST_OF_OPEN_GROUND of it, and at least OPEN_GROUND_SHARE of
 # them have the same block again at one of OPEN_GROUND_REPEATS across, and as many at one of them down. A forest's
 # leaves repeat every 3 blocks across and every 6 down
@@ -548,14 +548,15 @@ def extend_world(
             for is_across in (0, 1)
         )
     )
-    is_mostly_beside_itself = {
+    comes_again_at = {
         step: {block for block in open_ground if same_again[step][block] >= OPEN_GROUND_SHARE * used_in_world[block]}
-        for step in ((0, 1), (1, 0))
+        for step in same_again
     }
-    plain_ground = is_mostly_beside_itself[0, 1] & is_mostly_beside_itself[1, 0]
-    # A forest's leaves are the open ground that is beside itself neither way. They follow plain ground at no cost,
-    # and the edge of a forest at CLOSE_FOREST_COST: a block that the map has beside leaves
-    leaves = open_ground - is_mostly_beside_itself[0, 1] - is_mostly_beside_itself[1, 0]
+    plain_ground = comes_again_at[0, 1] & comes_again_at[1, 0]
+    # A forest's leaves are the open ground that comes again no sooner than 3 blocks on, either way: ground with a
+    # pattern of dots or flowers comes again after 2. Leaves follow plain ground at no cost, and the edge of a
+    # forest at CLOSE_FOREST_COST: a block that the map has beside leaves
+    leaves = open_ground.difference(*(comes_again_at[step] for step in ((0, 1), (0, 2), (1, 0), (2, 0))))
     beside_leaves = {
         block
         for counts in (left_of, right_of, above, below)
