@@ -59,6 +59,11 @@ FEWEST_TOGETHER = 3  # see count_steps_to
 STEP_COST = 8.0  # what a block costs that open ground can follow (see find_own_cost in extend_world)
 PLAIN_GROUND_COST = 3.0  # what a block of open ground costs that is not a forest's leaves
 LEAVES_BESIDE_ANY_COST = 15.0  # see cost_after in continue_line
+# A cliff meets the top edge of each world's map between the woods and Death Mountain, in the same columns of both
+# worlds. The forest rules would close it over, so it is set by hand: in the border above the map the two blocks of
+# the cliff's side are repeated straight up, and those columns and the high ground behind them are not made forest
+CLIFF_BESIDE_WOODS = (81, 82)
+NOT_FOREST_ABOVE_MAP = range(81, 96)
 EDGE_OF_FOREST_SHARE = 0.1  # of a block's neighbours in the map are leaves, if it is the edge of a forest
 FOREST_SHARE = 0.1  # see forests in extend_world
 GROUND_OF_FOREST_SHARE = 0.1  # see ground_of_forest in extend_world
@@ -502,8 +507,9 @@ def continue_line(
             def cost_after(before: int) -> float:
                 # A forest's leaves can be next to any block in the line that is not open ground, so that a
                 # forest fills the border up to the cliff beside it and does not narrow away from it
-                beside_leaves = [other for leaf, other in ((before, block), (block, before)) if leaf in leaves[place]]
-                is_cut_by_leaves = len(beside_leaves) == 1 and beside_leaves[0] not in settled[place]
+                is_leaf_before, is_leaf = before in leaves[place - 1], block in leaves[place]
+                other = block if is_leaf_before else before
+                is_cut_by_leaves = is_leaf_before != is_leaf and other not in settled[place]
                 never_cost = LEAVES_BESIDE_ANY_COST if is_cut_by_leaves else NEVER_ADJACENT_COST
                 return best[before][0] + cost_beside(along, place, before, block, never_cost)
 
@@ -626,11 +632,20 @@ def extend_world(
         own_cost_with_tileset = {tileset: find_own_cost(tileset, outward, distance) for tileset in set(tilesets)}
         own_cost = [own_cost_with_tileset[tileset] for tileset in tilesets]
         inner = [in_world[row + inner_step[0], column + inner_step[1]] for row, column in places]
+        is_above_map = inner_step == (1, 0)
+        for index, (_, column) in enumerate(places):
+            if is_above_map and column in CLIFF_BESIDE_WOODS:
+                own_cost[index] = {inner[index]: 0.0}
         leading_to_settled = [
             count_steps(outward, frozenset({open_sky}) if on_death_mountain else open_ground)
             for _, on_death_mountain in tilesets
         ]
-        leaves_at = [leaves if parents[area_at(*place)] in forests else frozenset() for place in places]
+        leaves_at = [
+            leaves
+            if parents[area_at(row, column)] in forests and not (is_above_map and column in NOT_FOREST_ABOVE_MAP)
+            else frozenset()
+            for row, column in places
+        ]
         chosen = continue_line(inner, own_cost, outward, along, open_sky, leading_to_settled, leaves_at, cost_of_leaves_after)
         in_world.update(zip(places, chosen))
 
