@@ -9,6 +9,7 @@ game's map with the randomizer's changes of blocks for a seed whose every area i
     uv run tools/make_overworld.py <the game's ROM, Japanese version 1.0> [side of each picture, 4096 if not given]
 """
 
+import json
 import math
 import sys
 from collections import Counter
@@ -26,6 +27,9 @@ from gui.Doors.overworld import GAME_PIXELS_PER_PICTURE_PIXEL, PICTURE_BORDER  #
 from tools.make_numbers import SHEET_TABLES, TILE, decompress  # noqa: E402
 
 OVERWORLD = ROOT / "data" / "overworld"
+# The border of each world, as tools/edit_overworld_border.py saves it. While the file is there the pictures have its
+# border, and without it they have the one that extend_world makes
+BORDER_FILE = ROOT / "tools" / "overworld_border.json"
 WORLD_NAMES = ("lightworld", "darkworld")  # the dark world's areas are the light world's + DARK_WORLD
 INVERTED_SUFFIX = "_inverted"  # added to a world's name for the picture of it in an inverted seed
 DARK_WORLD = 0x40
@@ -714,27 +718,87 @@ def draw_part(
     return picture.convert("RGB")
 
 
-def draw_world(rom: bytes, world: int, changed_blocks: dict[int, dict[int, int]]) -> tuple[Image.Image, int]:
-    """A world's picture, with its border, and how many misfits the border has (see extend_world). changed_blocks is
-    as find_inverted_changes gives it, or empty for the game's own map."""
-    parents = find_parents(rom)
+def find_border_places(world: int) -> list[tuple[int, int]]:
+    """The places of a world's border, row by row from the top, and each row from the left."""
+    rows = range(-BORDER_BLOCKS, WORLD_BLOCKS + BORDER_BLOCKS)
+    columns = range(WORLD_BLOCKS + BORDER_BLOCKS) if world == DARK_WORLD else range(-BORDER_BLOCKS, WORLD_BLOCKS)
+    in_map = range(WORLD_BLOCKS)
+    return [(row, column) for row in rows for column in columns if row not in in_map or column not in in_map]
+
+
+def read_saved_borders() -> dict[int, dict[tuple[int, int], int]]:
+    """BORDER_FILE: a world -> the block of each place of its border. The file has, for each world's name, its
+    border's rows from the top, and a row is the blocks of its border places from the left, in hexadecimal."""
+    if not BORDER_FILE.exists():
+        return {}
+    saved = json.loads(BORDER_FILE.read_text())
+    borders = {}
+    for world, name in zip((0, DARK_WORLD), WORLD_NAMES):
+        if name in saved:
+            blocks = [int(block, 16) for row in saved[name] for block in row.split()]
+            borders[world] = dict(zip(find_border_places(world), blocks, strict=True))
+    return borders
+
+
+def save_borders(in_worlds: dict[int, dict[tuple[int, int], int]]) -> None:
+    """Write BORDER_FILE from each world's blocks, which are those of its map and its border."""
+    saved = {}
+    for world, name in zip((0, DARK_WORLD), WORLD_NAMES):
+        blocks_of_row: dict[int, list[str]] = {}
+        for row, column in find_border_places(world):
+            blocks_of_row.setdefault(row, []).append(f"{in_worlds[world][row, column]:03X}")
+        saved[name] = [" ".join(blocks) for blocks in blocks_of_row.values()]
+    BORDER_FILE.write_text(json.dumps(saved, indent=1) + "\n")
+
+
+def read_world_with_border(
+    rom: bytes, world: int, changed_blocks: dict[int, dict[int, int]], parents: list[int]
+) -> tuple[dict[tuple[int, int], int], int | None]:
+    """The blocks of a world's map and of its border, and how many misfits the border has (see extend_world). The
+    border is the one in BORDER_FILE if the file has one for the world, and then the misfits are not counted.
+    Otherwise it is made by extend_world."""
     in_world = read_world_blocks(rom, world, changed_blocks)
-    misfits = extend_world(rom, world, in_world, parents)
+    saved_border = read_saved_borders().get(world)
+    if saved_border:
+        return in_world | saved_border, None
+    return in_world, len(extend_world(rom, world, in_world, parents))
+
+
+def split_at_areas(places: range) -> list[range]:
+    """A range of rows or of columns, in the parts of it that are each in one area, or in the border on one side."""
+    edges = [-BORDER_BLOCKS, *range(0, WORLD_BLOCKS + 1, AREA_BLOCKS), WORLD_BLOCKS + BORDER_BLOCKS]
+    parts = [range(max(start, places.start), min(end, places.stop)) for start, end in zip(edges, edges[1:])]
+    return [part for part in parts if part]
+
+
+def draw_places(
+    rom: bytes,
+    world: int,
+    in_world: dict[tuple[int, int], int],
+    rows: range,
+    columns: range,
+    parents: list[int],
+    sheets: dict[int, bytes],
+    drawn_blocks: dict,
+) -> Image.Image:
+    """The picture of a rectangle of a world's map and border. It is drawn an area at a time, and the border beside
+    each area with it."""
+    picture = Image.new("RGB", (len(columns) * BLOCK_SIDE, len(rows) * BLOCK_SIDE))
+    for rows_of_part in split_at_areas(rows):
+        for columns_of_part in split_at_areas(columns):
+            drawn = draw_part(rom, world, in_world, rows_of_part, columns_of_part, parents, sheets, drawn_blocks)
+            picture.paste(drawn, ((columns_of_part[0] - columns[0]) * BLOCK_SIDE, (rows_of_part[0] - rows[0]) * BLOCK_SIDE))
+    return picture
+
+
+def draw_world(rom: bytes, world: int, changed_blocks: dict[int, dict[int, int]]) -> tuple[Image.Image, int | None]:
+    """A world's picture, with its border, and the border's misfits as read_world_with_border gives them.
+    changed_blocks is as find_inverted_changes gives it, or empty for the game's own map."""
+    parents = find_parents(rom)
+    in_world, misfits = read_world_with_border(rom, world, changed_blocks, parents)
     top, left = min(in_world)
     bottom, right = max(in_world)
-    # The map is drawn an area at a time, and the border beside each area with it
-    area_starts = range(0, WORLD_BLOCKS, AREA_BLOCKS)
-    spans_of_rows = [range(top, 0), *(range(start, start + AREA_BLOCKS) for start in area_starts), range(WORLD_BLOCKS, bottom + 1)]
-    spans_of_columns = [range(left, 0), *(range(start, start + AREA_BLOCKS) for start in area_starts), range(WORLD_BLOCKS, right + 1)]
-    sheets: dict[int, bytes] = {}
-    drawn_blocks: dict = {}
-    picture = Image.new("RGB", ((right + 1 - left) * BLOCK_SIDE, (bottom + 1 - top) * BLOCK_SIDE))
-    for rows in spans_of_rows:
-        for columns in spans_of_columns:
-            if rows and columns:
-                drawn = draw_part(rom, world, in_world, rows, columns, parents, sheets, drawn_blocks)
-                picture.paste(drawn, ((columns[0] - left) * BLOCK_SIDE, (rows[0] - top) * BLOCK_SIDE))
-    return picture, len(misfits)
+    return draw_places(rom, world, in_world, range(top, bottom + 1), range(left, right + 1), parents, {}, {}), misfits
 
 
 def main():
@@ -754,7 +818,8 @@ def main():
             picture = picture.quantize(256, dither=Image.Dither.NONE)
             picture.save(OVERWORLD / file, optimize=True)
             size = (OVERWORLD / file).stat().st_size
-            print(f"{file}: {picture.width} by {picture.height} pixels, {size} bytes, {misfits} misfits in the border")
+            border = f"border from {BORDER_FILE.name}" if misfits is None else f"{misfits} misfits in the border"
+            print(f"{file}: {picture.width} by {picture.height} pixels, {size} bytes, {border}")
 
 
 if __name__ == "__main__":

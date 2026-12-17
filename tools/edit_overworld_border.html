@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overworld border</title>
+<style>
+  body { margin: 0; font: 13px sans-serif; background: #222; color: #ddd; }
+  #bar { position: fixed; top: 0; left: 0; right: 0; z-index: 2; display: flex; gap: 10px; align-items: center;
+         padding: 6px 10px; background: #333; border-bottom: 1px solid #555; }
+  #bar button, #bar select { font: inherit; }
+  #stamp { image-rendering: pixelated; border: 1px solid #888; max-height: 48px; max-width: 160px; }
+  #view { position: absolute; top: 44px; left: 0; }
+  #picture { display: block; image-rendering: pixelated; cursor: crosshair; }
+  #outline { position: absolute; pointer-events: none; box-sizing: border-box; border: 1px solid #fff;
+             outline: 1px solid #000; display: none; }
+  #status { margin-left: auto; font-family: monospace; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <select id="world"><option value="lightworld">Light world</option><option value="darkworld">Dark world</option></select>
+  <select id="zoom"><option value="0.25">25%</option><option value="0.5">50%</option><option value="1" selected>100%</option>
+    <option value="2">200%</option><option value="3">300%</option></select>
+  <button id="undo">Undo</button>
+  <button id="save">Save</button>
+  <canvas id="stamp" width="16" height="16"></canvas>
+  <span id="status"></span>
+</div>
+<div id="view"><canvas id="picture"></canvas><div id="outline"></div></div>
+<script>
+const picture = document.getElementById("picture")
+const context = picture.getContext("2d")
+const outline = document.getElementById("outline")
+const stampCanvas = document.getElementById("stamp")
+const status = document.getElementById("status")
+const worldSelect = document.getElementById("world")
+const zoomSelect = document.getElementById("zoom")
+
+let world = null      // what /blocks gave: top, left, side, blockSide, blocks
+let stamp = null      // the brush: rows of {block, row, column}, the place being where the block was picked up
+let drag = null       // {button, start: [row, column], changed: Map of "row,column" -> {block, pixels} as it was before}
+let strokes = []      // for undo: each a Map as drag.changed
+let hasUnsavedChanges = false
+
+const keyOf = (row, column) => row + "," + column
+const blockAt = (row, column) => world.blocks[row - world.top][column - world.left]
+const isInWorld = (row, column) => world.blocks[row - world.top]?.[column - world.left] !== undefined
+const isInBorder = (row, column) =>
+  isInWorld(row, column) && (row < 0 || row >= world.side || column < 0 || column >= world.side)
+const xOf = column => (column - world.left) * world.blockSide
+const yOf = row => (row - world.top) * world.blockSide
+
+function placeOf(event) {
+  const zoom = Number(zoomSelect.value)
+  const box = picture.getBoundingClientRect()
+  return [Math.floor((event.clientY - box.top) / zoom / world.blockSide) + world.top,
+          Math.floor((event.clientX - box.left) / zoom / world.blockSide) + world.left]
+}
+
+function setZoom() {
+  const zoom = Number(zoomSelect.value)
+  picture.style.width = picture.width * zoom + "px"
+  picture.style.height = picture.height * zoom + "px"
+}
+
+async function loadWorld() {
+  status.textContent = "Loading"
+  const name = worldSelect.value
+  world = await (await fetch("/blocks/" + name)).json()
+  const image = await createImageBitmap(await (await fetch("/picture/" + name)).blob())
+  picture.width = image.width
+  picture.height = image.height
+  context.drawImage(image, 0, 0)
+  setZoom()
+  strokes = []
+  setStamp(0, 0, 0, 0)
+  status.textContent = ""
+}
+
+// The brush becomes the blocks of a rectangle of the world, given by two of its corners
+function setStamp(row, column, otherRow, otherColumn) {
+  const [top, bottom] = [Math.min(row, otherRow), Math.max(row, otherRow)]
+  const [left, right] = [Math.min(column, otherColumn), Math.max(column, otherColumn)]
+  stamp = []
+  for (let stampRow = top; stampRow <= bottom; stampRow++) {
+    const blocks = []
+    for (let stampColumn = left; stampColumn <= right; stampColumn++)
+      blocks.push({block: blockAt(stampRow, stampColumn), row: stampRow, column: stampColumn})
+    stamp.push(blocks)
+  }
+  const side = world.blockSide
+  stampCanvas.width = stamp[0].length * side
+  stampCanvas.height = stamp.length * side
+  stampCanvas.getContext("2d").drawImage(picture, xOf(left), yOf(top), stampCanvas.width, stampCanvas.height,
+                                         0, 0, stampCanvas.width, stampCanvas.height)
+}
+
+// Paint the brush where the pointer is. While dragging, the brush is laid as tiles that start where the drag did,
+// so that a pattern of several blocks goes on unbroken
+function paintAt(row, column) {
+  const [height, width] = [stamp.length, stamp[0].length]
+  const top = drag.start[0] + Math.floor((row - drag.start[0]) / height) * height
+  const left = drag.start[1] + Math.floor((column - drag.start[1]) / width) * width
+  const side = world.blockSide
+  for (let stampRow = 0; stampRow < height; stampRow++) {
+    for (let stampColumn = 0; stampColumn < width; stampColumn++) {
+      const [paintedRow, paintedColumn] = [top + stampRow, left + stampColumn]
+      const picked = stamp[stampRow][stampColumn]
+      if (!isInBorder(paintedRow, paintedColumn) || blockAt(paintedRow, paintedColumn) === picked.block) continue
+      const key = keyOf(paintedRow, paintedColumn)
+      if (!drag.changed.has(key)) {
+        const pixels = context.getImageData(xOf(paintedColumn), yOf(paintedRow), side, side)
+        drag.changed.set(key, {block: blockAt(paintedRow, paintedColumn), pixels})
+      }
+      world.blocks[paintedRow - world.top][paintedColumn - world.left] = picked.block
+      // Shown at once as the block looks where it was picked up. The server's picture of it follows, which has
+      // the colours of the area it is now in
+      context.drawImage(stampCanvas, stampColumn * side, stampRow * side, side, side,
+                        xOf(paintedColumn), yOf(paintedRow), side, side)
+    }
+  }
+}
+
+// Tell the server the blocks of the given places, and draw its picture of them
+async function sendPlaces(keys) {
+  if (!keys.length) return
+  const changes = keys.map(key => key.split(",").map(Number)).map(([row, column]) => [row, column, blockAt(row, column)])
+  hasUnsavedChanges = true
+  try {
+    const response = await fetch("/paint/" + worldSelect.value, {method: "POST", body: JSON.stringify(changes)})
+    const image = await createImageBitmap(await response.blob())
+    context.drawImage(image, Number(response.headers.get("X-Left")), Number(response.headers.get("X-Top")))
+    status.textContent = "Not saved"
+  } catch {
+    showServerIsGone()
+  }
+}
+
+function showServerIsGone() {
+  status.textContent = "Server not responding"
+  status.style.color = "#f66"
+}
+
+function undo() {
+  const changed = strokes.pop()
+  if (!changed) return
+  for (const [key, {block, pixels}] of changed) {
+    const [row, column] = key.split(",").map(Number)
+    world.blocks[row - world.top][column - world.left] = block
+    context.putImageData(pixels, xOf(column), yOf(row))
+  }
+  sendPlaces([...changed.keys()])
+}
+
+function showOutline(row, column) {
+  const zoom = Number(zoomSelect.value)
+  const side = world.blockSide * zoom
+  let [top, left, height, width] = [row, column, stamp.length, stamp[0].length]
+  if (drag?.button === 2) {
+    [top, left] = [Math.min(row, drag.start[0]), Math.min(column, drag.start[1])]
+    ;[height, width] = [Math.abs(row - drag.start[0]) + 1, Math.abs(column - drag.start[1]) + 1]
+  }
+  Object.assign(outline.style, {display: "block", top: yOf(top) * zoom + "px", left: xOf(left) * zoom + "px",
+                                height: height * side + "px", width: width * side + "px"})
+}
+
+picture.addEventListener("contextmenu", event => event.preventDefault())
+picture.addEventListener("mousedown", event => {
+  const [row, column] = placeOf(event)
+  if (!isInWorld(row, column)) return
+  drag = {button: event.button, start: [row, column], changed: new Map()}
+  if (event.button === 0) paintAt(row, column)
+  event.preventDefault()
+})
+picture.addEventListener("mousemove", event => {
+  const [row, column] = placeOf(event)
+  if (!isInWorld(row, column)) return
+  if (drag?.button === 0) paintAt(row, column)
+  showOutline(row, column)
+  const number = blockAt(row, column).toString(16).toUpperCase().padStart(3, "0")
+  status.textContent = `row ${row} column ${column} block ${number}` + (hasUnsavedChanges ? " | Not saved" : "")
+})
+window.addEventListener("mouseup", event => {
+  if (!drag) return
+  const finished = drag
+  drag = null
+  if (finished.button === 2) {
+    const [row, column] = placeOf(event)
+    if (isInWorld(row, column)) setStamp(...finished.start, row, column)
+  } else if (finished.changed.size) {
+    strokes.push(finished.changed)
+    sendPlaces([...finished.changed.keys()])
+  }
+})
+picture.addEventListener("mouseleave", () => { outline.style.display = "none" })
+
+document.getElementById("undo").addEventListener("click", undo)
+window.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "z") { undo(); event.preventDefault() }
+  if ((event.ctrlKey || event.metaKey) && event.key === "s") { save(); event.preventDefault() }
+})
+async function save() {
+  try {
+    await fetch("/save", {method: "POST"})
+    hasUnsavedChanges = false
+    status.textContent = "Saved"
+  } catch {
+    showServerIsGone()
+  }
+}
+document.getElementById("save").addEventListener("click", save)
+zoomSelect.addEventListener("change", setZoom)
+worldSelect.addEventListener("change", loadWorld)
+window.addEventListener("beforeunload", event => { if (hasUnsavedChanges) event.preventDefault() })
+loadWorld()
+</script>
+</body>
+</html>
