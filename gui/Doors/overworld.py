@@ -657,6 +657,24 @@ PICTURE_BORDER = 64.0
 PICTURE_WITH_BORDER = (-PICTURE_BORDER, -PICTURE_BORDER, PICTURE_WIDTH + 2 * PICTURE_BORDER, PICTURE_HEIGHT + 2 * PICTURE_BORDER)
 
 
+# Past that border the picture is continued by repeating the strip along each of its edges. The border's land repeats
+# every 6 of the game's blocks at its outer edges, which is EDGE_STRIP, and the sky above the light world's Death
+# Mountain every 16, which is SKY_STRIP. SKY_ACROSS is that sky's left and right. All in picture pixels
+EDGE_STRIP = 6 * 16 / GAME_PIXELS_PER_PICTURE_PIXEL
+SKY_STRIP = 16 * 16 / GAME_PIXELS_PER_PICTURE_PIXEL
+SKY_ACROSS = (3 * AREA_SIDE / GAME_PIXELS_PER_PICTURE_PIXEL, float(PICTURE_WORLD_SIDE))
+
+
+@dataclass(frozen=True)
+class FillPastPicture:
+    """A part of the view outside the picture, and the part of the picture to fill it with: tile, repeated both
+    ways from where it is. Both as (left, top, width, height) in picture pixels. The filled part goes under the
+    picture as far as the tile does, so that no line shows where they meet if the picture is drawn after it."""
+
+    tile: tuple[float, float, float, float]
+    filled: tuple[float, float, float, float]
+
+
 def preview_in_world_file(preview: tuple[float, float, float]) -> tuple[int, int, int, int]:
     """Where door_outside_preview's square is in the file of its world's picture: (0 for the light world's file and 1
     for the dark world's, left, top, side), in the file's pixels. A file is at the game's size and has the border on
@@ -762,6 +780,36 @@ def fit(view: View) -> Fit:
     left, top, width, height = max(left_of_panels, between_panels, key=scale_in)
     scale = scale_in((left, top, width, height))
     return Fit(scale, left + (width - PICTURE_WIDTH * scale) / 2, top + (height - PICTURE_HEIGHT * scale) / 2)
+
+
+def fills_past_picture(view: View) -> list[FillPastPicture]:
+    """What to draw where a view shows more than the picture with its border."""
+    fitted = fit(view)
+    if not fitted.scale:
+        return []
+    view_left, view_top = fitted.picture_point(0, 0)
+    view_right, view_bottom = fitted.picture_point(view.width, view.height)
+    left, top, width, height = PICTURE_WITH_BORDER
+    right, bottom = left + width, top + height
+    # Each part across the view and each part down it: (where it starts, where it ends, where its tile starts, how
+    # long its tile is). The parts along the picture take a tile as long as they are
+    before_across = (view_left, left + EDGE_STRIP, left, EDGE_STRIP)
+    after_across = (right - EDGE_STRIP, view_right, right - EDGE_STRIP, EDGE_STRIP)
+    before_down = (view_top, top + EDGE_STRIP, top, EDGE_STRIP)
+    after_down = (bottom - EDGE_STRIP, view_bottom, bottom - EDGE_STRIP, EDGE_STRIP)
+    along_across = (left, right, left, width)
+    along_down = (top, bottom, top, height)
+    sky_left, sky_right = SKY_ACROSS
+    parts = [(across, down) for across in (before_across, after_across) for down in (before_down, along_down, after_down)]
+    parts.append((along_across, after_down))
+    # Above the picture the sky takes a deeper strip than the land on either side of it
+    parts += [((start, end, start, end - start), before_down) for start, end in ((left, sky_left), (sky_right, right))]
+    parts.append(((sky_left, sky_right, sky_left, sky_right - sky_left), (view_top, top + SKY_STRIP, top, SKY_STRIP)))
+    return [
+        FillPastPicture((tile_left, tile_top, tile_width, tile_height), (start_across, start_down, end_across - start_across, end_down - start_down))
+        for (start_across, end_across, tile_left, tile_width), (start_down, end_down, tile_top, tile_height) in parts
+        if end_across > start_across and end_down > start_down
+    ]
 
 
 def spot_picture_point(spot: Spot) -> tuple[float, float]:

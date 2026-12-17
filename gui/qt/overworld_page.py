@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import QWidget
 
 from gui.Doors import overworld
@@ -63,6 +63,17 @@ class OverworldPage(QWidget):
         painter.translate(fitted.left, fitted.top)
         painter.scale(fitted.scale, fitted.scale)
         world_picture = self.top.assets.overworld(model.is_inverted)
+        picture_left, picture_top, picture_width, _picture_height = overworld.PICTURE_WITH_BORDER
+        pixmap_pixels_per_picture_pixel = world_picture.width() / picture_width
+        # The picture repeated where the page shows more than the picture. Before the picture, as each fill goes a
+        # little under it
+        for fill in overworld.fills_past_picture(self.view()):
+            tile_left, tile_top, tile_width, tile_height = fill.tile
+            in_picture = (tile_left - picture_left, tile_top - picture_top, tile_width, tile_height)
+            in_pixmap = QRect(*(round(length * pixmap_pixels_per_picture_pixel) for length in in_picture))
+            brush = QBrush(self.top.assets.overworld_tile(model.is_inverted, in_pixmap))
+            brush.setTransform(QTransform.fromTranslate(tile_left, tile_top).scale(1 / pixmap_pixels_per_picture_pixel, 1 / pixmap_pixels_per_picture_pixel))
+            painter.fillRect(QRectF(*fill.filled), brush)
         painter.drawPixmap(QRectF(*overworld.PICTURE_WITH_BORDER), world_picture, QRectF(world_picture.rect()))
         for line in overworld.cave_lines(model, self._spot_under_mouse):
             ends = QLineF(line.x, line.y, line.other_x, line.other_y)

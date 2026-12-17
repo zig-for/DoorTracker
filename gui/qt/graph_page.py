@@ -9,7 +9,7 @@ from collections import deque
 from typing import TYPE_CHECKING
 
 from PIL import Image
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -169,6 +169,8 @@ class Assets:
         self._interiors: dict[tuple[str, int], QPixmap] = {}
         self._pixmaps: dict[drawing.Picture, QPixmap | None] = {}
         self._overworld: dict[bool, QPixmap] = {}  # whether the seed is inverted -> the picture of its overworld
+        # (whether the seed is inverted, (left, top, width, height) in that picture) -> that part of it
+        self._overworld_tiles: dict[tuple[bool, tuple[int, int, int, int]], QPixmap] = {}
         # (overworld.door_outside_preview's square, whether the seed is inverted, how many times the square is
         # halved) -> its picture: see door_preview
         self._door_previews: dict[tuple[tuple[float, float, float], bool, int], QPixmap] = {}
@@ -178,6 +180,13 @@ class Assets:
         if inverted not in self._overworld:
             self._overworld[inverted] = pixmap(pictures.overworld(inverted))
         return self._overworld[inverted]
+
+    def overworld_tile(self, inverted: bool, in_picture: QRect) -> QPixmap:
+        """A part of overworld()'s picture, for repeating past the picture's edges."""
+        place = (inverted, (in_picture.x(), in_picture.y(), in_picture.width(), in_picture.height()))
+        if place not in self._overworld_tiles:
+            self._overworld_tiles[place] = self.overworld(inverted).copy(in_picture)
+        return self._overworld_tiles[place]
 
     def door_preview(self, preview: tuple[float, float, float], inverted: bool, wanted_px: float) -> QPixmap:
         """The square of the overworld's picture that overworld.door_outside_preview gave, in a seed that is inverted

@@ -575,6 +575,7 @@ class Page:
                 "fit": dataclasses.asdict(overworld.fit(overworld.View(*view))),
                 "pictureSize": [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT],
                 "pictureWithBorder": overworld.PICTURE_WITH_BORDER,
+                "fillsPastPicture": [dataclasses.asdict(fill) for fill in overworld.fills_past_picture(overworld.View(*view))],
                 "worldPictures": world_paths(model.is_inverted),
                 "caveLines": [dataclasses.asdict(line) for line in overworld.cave_lines(model, self._spot_under_mouse)],
                 "checks": checks,

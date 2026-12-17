@@ -629,51 +629,29 @@ function overworldPicture(worldPictures) {
   return bothWorlds;
 }
 
-// The land of the pictures' border repeats every 6 of the game's 16 pixel blocks at each outer edge, so the picture
-// is continued past an edge by repeating its outermost strip of that width. This is the strip's width in the pixels
-// of overworldPicture's canvas
-const OVERWORLD_EDGE_STRIP = (6 * 16) / OVERWORLD_REDUCTION;
-const overworldEdgeTiles = new WeakMap(); // overworldPicture's canvas -> "column,row" of a fill -> the tile it repeats
+const overworldTiles = new WeakMap(); // overworldPicture's canvas -> a tile's place in it, joined -> the tile's canvas
 
-// Fills the canvas around the overworld's picture with the picture's edges repeated. image: overworldPicture's.
-// [left, top, width, height]: where the picture is drawn, and visible: the part of the canvas that shows, both in the
-// units that the context draws in. The picture is to be drawn after this, as each fill goes one strip under it, so
-// that no line shows where they meet
-function drawPastOverworldEdges(image, [left, top, width, height], visible) {
-  const unitsPerPixel = width / image.width, strip = OVERWORLD_EDGE_STRIP * unitsPerPixel;
-  // For each axis: where the fills before the picture, along it and after it start and end, and where in the
-  // picture the strip is that each repeats
-  const spansAcross = [
-    { start: visible.left, end: left + strip, stripStart: left },
-    { start: left, end: left + width, stripStart: left },
-    { start: left + width - strip, end: visible.right, stripStart: left + width - strip },
-  ];
-  const spansDown = [
-    { start: visible.top, end: top + strip, stripStart: top },
-    { start: top, end: top + height, stripStart: top },
-    { start: top + height - strip, end: visible.bottom, stripStart: top + height - strip },
-  ];
-  spansAcross.forEach((across, column) => {
-    spansDown.forEach((down, row) => {
-      const isPicture = column === 1 && row === 1;
-      if (isPicture || across.end <= across.start || down.end <= down.start) return;
-      // The tile that is repeated: the strip at the picture's edge, as long as the edge, or a square of the corner
-      const tiles = overworldEdgeTiles.get(image) ?? overworldEdgeTiles.set(image, new Map()).get(image);
-      let tile = tiles.get(column + "," + row);
-      if (!tile) {
-        tile = document.createElement("canvas");
-        tile.width = column === 1 ? image.width : OVERWORLD_EDGE_STRIP;
-        tile.height = row === 1 ? image.height : OVERWORLD_EDGE_STRIP;
-        const tileLeft = (across.stripStart - left) / unitsPerPixel, tileTop = (down.stripStart - top) / unitsPerPixel;
-        tile.getContext("2d").drawImage(image, tileLeft, tileTop, tile.width, tile.height, 0, 0, tile.width, tile.height);
-        tiles.set(column + "," + row, tile);
-      }
-      const pattern = context.createPattern(tile, "repeat");
-      pattern.setTransform(new DOMMatrix().translate(across.stripStart, down.stripStart).scale(unitsPerPixel));
-      context.fillStyle = pattern;
-      context.fillRect(across.start, down.start, across.end - across.start, down.end - down.start);
-    });
-  });
+// Draws overworld.fills_past_picture's fills (gui/Doors/overworld.py): the picture repeated where the canvas shows
+// more than the picture. image: overworldPicture's, and [left, top, width]: where it is drawn, in picture pixels
+function drawPastOverworldPicture(image, [left, top, width], fills) {
+  const imagePixelsPerPicturePixel = image.width / width;
+  const tiles = overworldTiles.get(image) ?? overworldTiles.set(image, new Map()).get(image);
+  for (const { tile: placeOfTile, filled } of fills) {
+    const [tileLeft, tileTop, tileWidth, tileHeight] = placeOfTile;
+    let tile = tiles.get(placeOfTile.join());
+    if (!tile) {
+      tile = document.createElement("canvas");
+      tile.width = tileWidth * imagePixelsPerPicturePixel;
+      tile.height = tileHeight * imagePixelsPerPicturePixel;
+      const inImage = [tileLeft - left, tileTop - top].map((length) => length * imagePixelsPerPicturePixel);
+      tile.getContext("2d").drawImage(image, ...inImage, tile.width, tile.height, 0, 0, tile.width, tile.height);
+      tiles.set(placeOfTile.join(), tile);
+    }
+    const pattern = context.createPattern(tile, "repeat");
+    pattern.setTransform(new DOMMatrix().translate(tileLeft, tileTop).scale(1 / imagePixelsPerPicturePixel));
+    context.fillStyle = pattern;
+    context.fillRect(...filled);
+  }
 }
 
 function drawOverworld() {
@@ -686,8 +664,8 @@ function drawOverworld() {
   context.imageSmoothingQuality = "high"; // the picture has more pixels than a small window shows
   const image = overworldPicture(view.worldPictures);
   if (image) {
-    const visible = { left: -left / scale, top: -top / scale, right: (canvas.clientWidth - left) / scale, bottom: (canvas.clientHeight - top) / scale };
-    drawPastOverworldEdges(image, view.pictureWithBorder, visible);
+    // Before the picture, as each fill goes a little under it
+    drawPastOverworldPicture(image, view.pictureWithBorder, view.fillsPastPicture);
     context.drawImage(image, ...view.pictureWithBorder);
   }
   context.lineCap = "round";
