@@ -58,6 +58,10 @@ CANDIDATES_AFTER = 4  # how many blocks are tried after each block of a pair tha
 FEWEST_TOGETHER = 3  # see count_steps_to
 STEP_COST = 8.0  # what a block costs that open ground can follow (see find_own_cost in extend_world)
 PLAIN_GROUND_COST = 3.0  # what a block of open ground costs that is not a forest's leaves
+LEAVES_BESIDE_ANY_COST = 15.0  # see cost_after in continue_line
+EDGE_OF_FOREST_SHARE = 0.1  # of a block's neighbours in the map are leaves, if it is the edge of a forest
+FOREST_SHARE = 0.1  # see forests in extend_world
+GROUND_OF_FOREST_SHARE = 0.1  # see ground_of_forest in extend_world
 CLOSE_FOREST_COST = 2.0  # see leaves in extend_world
 # A block is open ground if the world has at least FEWEST_OF_OPEN_GROUND of it, and at least OPEN_GROUND_SHARE of
 # them have the same block again at one of OPEN_GROUND_REPEATS across, and as many at one of them down. A forest's
@@ -426,7 +430,7 @@ def continue_line(
     along: dict[int, Counter],
     open_sky: int,
     leading_to_settled: Sequence[dict[int, int]],
-    leaves: frozenset[int],
+    leaves: Sequence[frozenset[int]],
     cost_of_leaves_after: dict[int, float],
 ) -> list[int]:
     """The line of blocks that goes best on the outer side of a line of blocks, inner.
@@ -443,8 +447,9 @@ def continue_line(
     the game's map cuts such a thing off at its edge, as it does the Tower of Hera, and has no way to finish it.
     Open sky can follow any other block too, at CUT_TO_OPEN_SKY_COST.
 
-    leaves are the blocks of a forest's leaves, and cost_of_leaves_after has the blocks that they can follow
-    without the map having them there, and what that costs."""
+    leaves has, for each place, the blocks of a forest's leaves if the place is in a forest and no blocks if not.
+    There they can follow any block without the map having them after it: cost_of_leaves_after has what that
+    costs for some blocks, and for the others it is LEAVES_BESIDE_ANY_COST."""
     settled_with_steps = {id(steps): [block for block, lines in steps.items() if not lines] for steps in leading_to_settled}
     settled = [
         [block for block in settled_with_steps[id(steps)] if block in costs] for steps, costs in zip(leading_to_settled, own_cost)
@@ -480,8 +485,11 @@ def continue_line(
             return own_cost[place][block]
         # A forest's leaves can follow some blocks that the map never has them after, so that the forest of the
         # line before goes on sideways over the gaps in it, and the border's forest is solid
-        if block in leaves and inner[place] in cost_of_leaves_after and not outward.get(inner[place], Counter())[block]:
-            return cost_of_leaves_after[inner[place]]
+        if block in leaves[place] and not outward.get(inner[place], Counter())[block]:
+            # After any other block they cost more than that block does, so that a cliff several blocks wide
+            # goes on with leaves on both sides of it, and a single path or trunk is closed over
+            cost_after_any = own_cost[place].get(inner[place], 0.0) + LEAVES_BESIDE_ANY_COST
+            return cost_of_leaves_after.get(inner[place], cost_after_any)
         return cost_beside(outward, place, inner[place], block, NEVER_OUTWARD_COST) + own_cost[place][block]
 
     # best[block]: the least cost of a line that ends in block at this place, and that line. A line is kept as (the
@@ -492,7 +500,12 @@ def continue_line(
         for block in candidates[place]:
 
             def cost_after(before: int) -> float:
-                return best[before][0] + cost_beside(along, place, before, block, NEVER_ADJACENT_COST)
+                # A forest's leaves can be next to any block in the line that is not open ground, so that a
+                # forest fills the border up to the cliff beside it and does not narrow away from it
+                beside_leaves = [other for leaf, other in ((before, block), (block, before)) if leaf in leaves[place]]
+                is_cut_by_leaves = len(beside_leaves) == 1 and beside_leaves[0] not in settled[place]
+                never_cost = LEAVES_BESIDE_ANY_COST if is_cut_by_leaves else NEVER_ADJACENT_COST
+                return best[before][0] + cost_beside(along, place, before, block, never_cost)
 
             before = min(best, key=cost_after)
             best_here[block] = (cost_after(before) + cost_at(place, block), (best[before][1], block))
@@ -557,13 +570,25 @@ def extend_world(
     # pattern of dots or flowers comes again after 2. Leaves follow plain ground at no cost, and the edge of a
     # forest at CLOSE_FOREST_COST: a block that the map has beside leaves
     leaves = open_ground.difference(*(comes_again_at[step] for step in ((0, 1), (0, 2), (1, 0), (2, 0))))
+    beside_block = {block: sum((counts.get(block, Counter()) for counts in (left_of, right_of, above, below)), Counter()) for block in used_in_world}
     beside_leaves = {
         block
-        for counts in (left_of, right_of, above, below)
-        for block, beside in counts.items()
-        if any(beside[leaf] >= FEWEST_TOGETHER for leaf in leaves)
+        for block, beside in beside_block.items()
+        if sum(beside[leaf] for leaf in leaves) >= EDGE_OF_FOREST_SHARE * beside.total() > 0
     }
-    cost_of_leaves_after = dict.fromkeys(beside_leaves, CLOSE_FOREST_COST) | dict.fromkeys(plain_ground, 0.0)
+    # The forest is made solid only in the border of an area that is a forest: one that has leaves in at least
+    # FOREST_SHARE of its blocks
+    blocks_of_area: dict[int, Counter] = {}
+    for (row, column), block in in_world.items():
+        blocks_of_area.setdefault(parents[area_at(row, column)], Counter())[block in leaves] += 1
+    forests = {parent for parent, is_leaf in blocks_of_area.items() if is_leaf[True] >= FOREST_SHARE * is_leaf.total()}
+    # The ground of a forest is the plain ground that is next to the edges of forests: a kind of it that has at
+    # least GROUND_OF_FOREST_SHARE of all the places where plain ground is next to one. The flat top of a cliff
+    # is plain ground too, and leaves do not follow it
+    edges_of_forest = beside_leaves - leaves
+    beside_edges = Counter({block: sum(beside_block[block][edge] for edge in edges_of_forest) for block in plain_ground})
+    ground_of_forest = {block for block, count in beside_edges.items() if count >= GROUND_OF_FOREST_SHARE * beside_edges.total()}
+    cost_of_leaves_after = dict.fromkeys(edges_of_forest, CLOSE_FOREST_COST) | dict.fromkeys(ground_of_forest, 0.0)
     beside_open_sky = {block for counts in (left_of, right_of, above, below) for block, beside in counts.items() if beside[open_sky]}
     steps_to_block: dict[tuple[int, frozenset[int]], dict[int, int]] = {}  # (which of the four counts, last) -> count_steps_to
 
@@ -605,7 +630,8 @@ def extend_world(
             count_steps(outward, frozenset({open_sky}) if on_death_mountain else open_ground)
             for _, on_death_mountain in tilesets
         ]
-        chosen = continue_line(inner, own_cost, outward, along, open_sky, leading_to_settled, leaves, cost_of_leaves_after)
+        leaves_at = [leaves if parents[area_at(*place)] in forests else frozenset() for place in places]
+        chosen = continue_line(inner, own_cost, outward, along, open_sky, leading_to_settled, leaves_at, cost_of_leaves_after)
         in_world.update(zip(places, chosen))
 
     rows = range(WORLD_BLOCKS)
