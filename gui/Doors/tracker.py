@@ -527,7 +527,8 @@ class OverworldMap:
         self.tracker.save_later()
 
     def option_changed(self, name: str) -> None:
-        if name in ("show_checks", "cave_lines", *seed_settings.DEFAULTS):  # the seed's settings: what the player can get to
+        # The seed's settings: what the player can get to. COUNTED's: which pots and enemies the dungeons' counts have
+        if name in ("show_checks", "cave_lines", *seed_settings.DEFAULTS, *COUNTED.values()):
             self.tracker.ui.overworld_changed()
 
     def save(self) -> dict[str, Any]:
@@ -654,7 +655,7 @@ class Tracker:
         self.shown: str | None = None  # the tab on screen, a dungeon's name or overworld.TAB; see show
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
         self.overworld = OverworldMap(self)
-        self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts() for name, dungeon in self.maps.items()}
+        self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts(self.drop_checks) for name, dungeon in self.maps.items()}
         self._finding_reach = False  # True while find_reach runs, and while several_maps_changing holds it off
         self._find_reach()
         for dungeon in self.maps.values():
@@ -1184,6 +1185,10 @@ class Tracker:
 
         While a game is connected, game_drops says which are checks. Otherwise the Pottery and Enemy Drops settings do.
         """
+        return [drop for drop in self.drop_checks(tile) if drop.name not in self.progress.collected]
+
+    def drop_checks(self, tile: Tile) -> list[Drop]:
+        """The pots and enemies of a supertile that are checks, collected or not. See drops_left."""
         tables = self.game_drops
 
         def is_check(drop: Drop) -> bool:
@@ -1191,7 +1196,7 @@ class Tracker:
                 return self.settings[COUNTED[drop.kind]] in drop.modes
             return bool(int.from_bytes(tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & drop.mask)
 
-        return [drop for drop in DROPS.get(tile, ()) if is_check(drop) and drop.name not in self.progress.collected]
+        return [drop for drop in DROPS.get(tile, ()) if is_check(drop)]
 
     def can_set(self, option: str) -> bool:
         """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while game_drops is set."""

@@ -217,7 +217,7 @@ class CheckState(Enum):
 
 @dataclass(frozen=True)
 class CheckCounts:
-    """Counts of a dungeon's checks: the squares on its map, not its pots and enemies."""
+    """Counts of a dungeon's checks: the squares on its map, and its pots and enemies that are checks."""
 
     collected: int
     possible: int  # the collected ones, and those the player can collect now
@@ -1575,14 +1575,25 @@ class GraphModel:
             return CheckState.BLOCKED
         return CheckState.UNROUTED if opens else CheckState.UNROUTED_BLOCKED
 
-    def check_counts(self) -> CheckCounts:
+    def check_counts(self, drop_checks: Callable[[Tile], Sequence[Drop]]) -> CheckCounts:
         """How many of the dungeon's checks are collected, and how many are collected or can be collected now: of
-        the checks drawn on the map. The total is known once the map is the seed's own."""
-        drawn = {spot.name for node in self.nodes() for spot in self.check_spots(node)}
+        the checks drawn on the map and the pots and enemies counted on it. The total is known once the map is the
+        seed's own.
+
+        drop_checks: gives the pots and enemies of a supertile that are checks. One can be collected now if the
+        player can walk to a door of its node. What it takes to get to it from there, or to kill it, is not looked
+        at."""
+        nodes = self.nodes()
+        drawn = {spot.name for node in nodes for spot in self.check_spots(node)}
+        open_now = {name for name in drawn if self.check_state(name) is CheckState.OPEN}
+        for node in nodes:
+            drops = {drop.name for drop in self.drops_on(node, drop_checks(node.tile))}
+            drawn |= drops
+            if any(region in self._reachable_as_link for door in self.rooms.doors(node) for region in regions_at(door)):
+                open_now |= drops
         collected = drawn & self.progress.collected
-        open_now = [name for name in drawn - collected if self.check_state(name) is CheckState.OPEN]
-        total = sum(len(CHECKS_BY_TILE.get(tile, ())) for tile in self.tiles) if self.revealed else None
-        return CheckCounts(len(collected), len(collected) + len(open_now), total)
+        total = sum(len(CHECKS_BY_TILE.get(tile, ())) + len(drop_checks(tile)) for tile in self.tiles) if self.revealed else None
+        return CheckCounts(len(collected), len(collected | open_now), total)
 
     def _compact_nodes(self) -> set[Node]:
         """Nodes to collapse: fully linked, single-route supertiles."""
