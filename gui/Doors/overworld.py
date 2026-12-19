@@ -1048,14 +1048,13 @@ DUNGEON_COUNT_PLACES = {
     "Turtle_Rock": ("Turtle Rock", 0, 12),
     "Ganons_Tower": ("Ganons Tower", 0, 12),
 }
-DUNGEON_COUNT_HEIGHT = 9  # of the text, in picture pixels
-UNKNOWN_COUNT = "?"
+DUNGEON_COUNT_HEIGHT = 9  # of a line of the text, in picture pixels
 
 
 @dataclass(frozen=True)
 class DungeonCount:
-    """A dungeon's counts of checks as drawn on the map: collected/in logic/out of logic. Everything is in picture
-    pixels."""
+    """A line of a dungeon's counts as drawn on the map: its checks as collected/in logic/out of logic, or under
+    that how many of its doors are not linked yet. Everything is in picture pixels."""
 
     x: float  # the text's centre
     y: float
@@ -1066,15 +1065,21 @@ class DungeonCount:
 
 
 def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
-    """The counts of each dungeon, near its entrance in the original game. None if the Checks setting is off."""
+    """The counts of each dungeon, near its entrance in the original game: its checks, and on a second line its
+    doors not linked yet, if it has any. None if the Checks setting is off."""
     if not overworld.settings["show_checks"]:
         return []
     drawn = []
     for dungeon, counts in overworld.dungeon_check_counts().items():
         entrance, right_of_entrance, below_entrance = DUNGEON_COUNT_PLACES[dungeon]
         x, y = spot_picture_point(ENTRANCES[entrance])
-        out_of_logic = UNKNOWN_COUNT if counts.out_of_logic is None else counts.out_of_logic
-        drawn.append(DungeonCount(x + right_of_entrance, y + below_entrance, f"{counts.collected}/{counts.in_logic}/{out_of_logic}"))
+        x, y = x + right_of_entrance, y + below_entrance
+        lines = [f"{counts.collected}/{counts.in_logic}/{counts.out_of_logic}"]
+        if counts.unlinked_doors:
+            lines.append("1 door" if counts.unlinked_doors == 1 else f"{counts.unlinked_doors} doors")
+        # Counts above their entrance go up from the position, so that the second line is not on the entrance
+        top = y - (len(lines) - 1) * DUNGEON_COUNT_HEIGHT if below_entrance < 0 else y
+        drawn.extend(DungeonCount(x, top + place * DUNGEON_COUNT_HEIGHT, line) for place, line in enumerate(lines))
     return drawn
 
 
