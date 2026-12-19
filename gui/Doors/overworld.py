@@ -62,7 +62,11 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 CHECK_ROW_ABOVE_ENTRANCE = 14
 # The groups that are moved from that place: entrance -> how far its group is moved right and down, in picture
 # pixels. The Waterfall Fairy's would cover Paradox Cave's, so it is drawn under its entrance
-CHECK_GROUP_OFFSETS = {"Waterfall of Wishing": (0, 2 * CHECK_ROW_ABOVE_ENTRANCE), "Paradox Cave (Bottom)": (CHECK_SIDE, 0)}
+CHECK_GROUP_OFFSETS = {
+    "Waterfall of Wishing": (0, 2 * CHECK_ROW_ABOVE_ENTRANCE),
+    "Paradox Cave (Bottom)": (CHECK_SIDE, 0),
+    "Hookshot Cave": (-CHECK_SIDE, -CHECK_SIDE),
+}
 MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
 # The circle around a dark room's lamp: its fill, how far it is from the sides of the lamp's picture, and its
 # outline's width
