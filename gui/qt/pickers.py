@@ -132,12 +132,13 @@ class InteriorPicker(Picker):
             next_row += 1
 
     def _with_text(self, picture: QPixmap, text: str) -> QPixmap:
-        """A square of INTERIOR_PICTURE_SIDE with picture in the middle and text across the bottom, on a dark band."""
+        """A square of INTERIOR_PICTURE_SIDE with picture at the top of it, so that the text covers less of it, and
+        text across the bottom, on a dark band."""
         square = QRect(0, 0, INTERIOR_PICTURE_SIDE, INTERIOR_PICTURE_SIDE)
         with_text = QPixmap(square.size())
         with_text.fill(Qt.GlobalColor.transparent)
         painter = QPainter(with_text)
-        painter.drawPixmap((square.width() - picture.width()) // 2, (square.height() - picture.height()) // 2, picture)
+        painter.drawPixmap((square.width() - picture.width()) // 2, 0, picture)
         font = painter.font()
         font.setPixelSize(self.TEXT_ON_PICTURE_PIXELS)
         painter.setFont(font)

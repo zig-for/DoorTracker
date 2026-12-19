@@ -131,4 +131,6 @@ dialog a { color: #8ab8ff; }
 #picker.cancel-in-last-row .choices { margin-bottom: 0; }
 #picker.cancel-in-last-row .answers { position: relative; width: fit-content; margin-left: auto; margin-top: calc(-1 * var(--choice-size)); height: var(--choice-size); align-items: center; }
 .choices img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* A picture with a text across its bottom is at the top of its button, so that the text covers less of it */
+.choices img:has(+ .label) { object-position: top; }
 .choices .pixels { image-rendering: pixelated; }
