@@ -354,6 +354,8 @@ class GraphModel:
         self.blocks = Blocks()
         self.doors_available: set[str] = set()
         self._routed: dict[str, int] = {}  # regions the map leads to; see _find_reach
+        # Regions the map leads to from any of its entrances, whether or not the player can come in by it
+        self._regions_on_map: frozenset[str] = frozenset()
         # and those of them the player's items let them walk to, each with the crystal barriers that can be down
         self._reachable: dict[str, int] = {}
         self._reachable_as_link: frozenset[str] = frozenset()  # the regions of _reachable walked to without being a bunny
@@ -1520,6 +1522,7 @@ class GraphModel:
         ways_in = [entrance for entrance in self.lobby_doors if self.is_way_in(entrance)]
         starts = [entrance.door for entrance in ways_in]
         self._routed, _, self._routed_doors = self._walk(starts, None)
+        self._regions_on_map = frozenset(self._walk([entrance.door for entrance in self.lobby_doors], None)[0])
         # The rules ask for what holds in the seed, and for what is done outside the dungeon, as they ask for items
         held = self.progress.items | seed_settings.facts(self.settings) | self.done_outside
         # A door the player comes in by as Link and as a bunny is one they come in by as Link
@@ -1577,10 +1580,10 @@ class GraphModel:
 
     def check_counts(self, drop_checks: Callable[[Tile], Sequence[Drop]]) -> CheckCounts:
         """How many of the dungeon's checks are collected, and how many are collected or can be collected now: of
-        the checks in the regions the map leads to from its entrances, as _find_reach walked them, and of the pots
-        and enemies there that are checks. How a room is drawn does not matter, and a region of a split supertile
-        that the map does not lead to is not counted: it can be in another dungeon. The total is known once the
-        map is the seed's own.
+        the checks in the regions the map leads to from any of its entrances, as _find_reach walked them, and of
+        the pots and enemies there that are checks. Whether the player can come in by an entrance does not matter,
+        nor how a room is drawn. A region of a split supertile that the map does not lead to is not counted: it
+        can be in another dungeon. The total is known once the map is the seed's own.
 
         drop_checks: gives the pots and enemies of a supertile that are checks. One can be collected now if the
         player can walk to its region. What killing an enemy takes is not looked at."""
@@ -1588,12 +1591,12 @@ class GraphModel:
         open_now: set[str] = set()
         for tile in self.tiles:
             for name in CHECKS_BY_TILE.get(tile, ()):
-                if check_regions[name] in self._routed:
+                if check_regions[name] in self._regions_on_map:
                     led_to.add(name)
                     if self.check_state(name) is CheckState.OPEN:
                         open_now.add(name)
             for drop in drop_checks(tile):
-                if drop.region in self._routed:
+                if drop.region in self._regions_on_map:
                     led_to.add(drop.name)
                     if drop.region in self._reachable_as_link:
                         open_now.add(drop.name)
