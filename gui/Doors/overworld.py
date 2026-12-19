@@ -1049,12 +1049,12 @@ DUNGEON_COUNT_PLACES = {
     "Ganons_Tower": ("Ganons Tower", 0, 12),
 }
 DUNGEON_COUNT_HEIGHT = 9  # of the text, in picture pixels
-UNKNOWN_TOTAL = "?"
+UNKNOWN_COUNT = "?"
 
 
 @dataclass(frozen=True)
 class DungeonCount:
-    """A dungeon's counts of checks as drawn on the map: collected/possible/total. Everything is in picture
+    """A dungeon's counts of checks as drawn on the map: collected/in logic/out of logic. Everything is in picture
     pixels."""
 
     x: float  # the text's centre
@@ -1073,8 +1073,8 @@ def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
     for dungeon, counts in overworld.dungeon_check_counts().items():
         entrance, right_of_entrance, below_entrance = DUNGEON_COUNT_PLACES[dungeon]
         x, y = spot_picture_point(ENTRANCES[entrance])
-        total = UNKNOWN_TOTAL if counts.total is None else counts.total
-        drawn.append(DungeonCount(x + right_of_entrance, y + below_entrance, f"{counts.collected}/{counts.possible}/{total}"))
+        out_of_logic = UNKNOWN_COUNT if counts.out_of_logic is None else counts.out_of_logic
+        drawn.append(DungeonCount(x + right_of_entrance, y + below_entrance, f"{counts.collected}/{counts.in_logic}/{out_of_logic}"))
     return drawn
 
 

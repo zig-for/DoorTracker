@@ -217,11 +217,12 @@ class CheckState(Enum):
 
 @dataclass(frozen=True)
 class CheckCounts:
-    """Counts of a dungeon's checks: the squares on its map, and its pots and enemies that are checks."""
+    """Counts of a dungeon's checks: the squares on its map, and its pots and enemies that are checks. Each check
+    is in one of the three."""
 
     collected: int
-    possible: int  # the collected ones, and those the player can collect now
-    total: int | None  # None while it is not known: the dungeon may have rooms that are not on the map yet
+    in_logic: int  # not collected, and the player can collect it with what they hold
+    out_of_logic: int | None  # the rest. None while not known: the dungeon may have rooms that are not on the map yet
 
 
 def plate_places(count: int, x: float, y: float, checks: Sequence[CheckSpot]) -> list[tuple[float, float]]:
@@ -1579,11 +1580,11 @@ class GraphModel:
         return CheckState.UNROUTED if opens else CheckState.UNROUTED_BLOCKED
 
     def check_counts(self, drop_checks: Callable[[Tile], Sequence[Drop]]) -> CheckCounts:
-        """How many of the dungeon's checks are collected, and how many are collected or can be collected now: of
-        the checks in the regions the map leads to from any of its entrances, as _find_reach walked them, and of
+        """How many of the dungeon's checks are collected, how many of the rest the player can collect with what
+        they hold, and how many they cannot: of the checks in the regions the map leads to from any of its entrances, as _find_reach walked them, and of
         the pots and enemies there that are checks. Whether the player can come in by an entrance does not matter,
         nor how a room is drawn. A region of a split supertile that the map does not lead to is not counted: it
-        can be in another dungeon. The total is known once the map is the seed's own.
+        can be in another dungeon. How many they cannot collect is known once the map is the seed's own.
 
         drop_checks: gives the pots and enemies of a supertile that are checks. One can be collected now if the
         player can walk to its region. What killing an enemy takes is not looked at."""
@@ -1601,7 +1602,8 @@ class GraphModel:
                     if drop.region in self._reachable_as_link:
                         open_now.add(drop.name)
         collected = led_to & self.progress.collected
-        return CheckCounts(len(collected), len(collected | open_now), len(led_to) if self.revealed else None)
+        in_logic = open_now - collected
+        return CheckCounts(len(collected), len(in_logic), len(led_to - collected - in_logic) if self.revealed else None)
 
     def _compact_nodes(self) -> set[Node]:
         """Nodes to collapse: fully linked, single-route supertiles."""
