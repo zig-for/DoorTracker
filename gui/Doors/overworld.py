@@ -1058,7 +1058,7 @@ class DungeonCount:
 
     x: float  # the text's centre
     y: float
-    text: str
+    text: str  # drawn in a monospace font
     height: float = DUNGEON_COUNT_HEIGHT
     colour: str = "white"
     edge: str = "black"  # the text is outlined in it, so that it shows on any part of the picture
@@ -1066,9 +1066,9 @@ class DungeonCount:
 
 DUNGEON_COUNT_PICTURE_SIDE = 9  # of the picture before a line of counts, in picture pixels
 DUNGEON_COUNT_PICTURE_GAP = 1.5  # between the picture and the text
-# How wide a character of the text is taken to be, as a fraction of the text's height: the UIs' fonts differ, and
-# the picture is placed before the text without measuring it
-DIGIT_WIDTH, OTHER_CHARACTER_WIDTH = 0.56, 0.3
+# How wide a character of the text is taken to be, as a fraction of the text's height. The UIs draw the text in
+# their monospace fonts, which differ, and the picture is placed before the text without measuring it
+CHARACTER_WIDTH = 0.6
 
 
 def _dungeon_count_lines(overworld: Overworld) -> list[tuple[DungeonCount, MapIcon]]:
@@ -1088,7 +1088,7 @@ def _dungeon_count_lines(overworld: Overworld) -> list[tuple[DungeonCount, MapIc
         # Counts above their entrance go up from the position, so that the second line is not on the entrance
         top = y - (len(lines) - 1) * DUNGEON_COUNT_HEIGHT if below_entrance < 0 else y
         for place, (picture, text) in enumerate(lines):
-            text_width = DUNGEON_COUNT_HEIGHT * sum(DIGIT_WIDTH if character.isdigit() else OTHER_CHARACTER_WIDTH for character in text)
+            text_width = DUNGEON_COUNT_HEIGHT * CHARACTER_WIDTH * len(text)
             left = x - (DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width) / 2
             line_y = top + place * DUNGEON_COUNT_HEIGHT
             text_x = left + DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width / 2

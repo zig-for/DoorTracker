@@ -707,7 +707,7 @@ function drawOverworld() {
   context.lineJoin = "round";
   context.lineWidth = 2;
   for (const count of view.dungeonCounts) {
-    context.font = `bold ${count.height}px sans-serif`;
+    context.font = `bold ${count.height}px monospace`;
     context.strokeStyle = count.edge;
     context.fillStyle = count.colour;
     context.strokeText(count.text, count.x, count.y);

@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF, QTransform
+from PySide6.QtGui import QBrush, QColor, QFontDatabase, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import QWidget
 
 from gui.Doors import overworld
@@ -105,7 +105,7 @@ class OverworldPage(QWidget):
                 item = picture(icon.picture)
                 painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
         for count in overworld.dungeon_counts(model):
-            font = painter.font()
+            font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
             font.setBold(True)
             font.setPixelSize(round(count.height))
             # The text as a shape, so that it can be outlined, with its middle on the count's position
