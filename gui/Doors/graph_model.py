@@ -220,7 +220,7 @@ class CheckCounts:
     """Counts of a dungeon's checks: the squares on its map, not its pots and enemies."""
 
     collected: int
-    possible: int  # not collected, and the player can collect them now
+    possible: int  # the collected ones, and those the player can collect now
     total: int | None  # None while it is not known: the dungeon may have rooms that are not on the map yet
 
 
@@ -1576,13 +1576,13 @@ class GraphModel:
         return CheckState.UNROUTED if opens else CheckState.UNROUTED_BLOCKED
 
     def check_counts(self) -> CheckCounts:
-        """How many of the dungeon's checks are collected, and how many the player can collect now: of the checks
-        drawn on the map. The total is known once the map is the seed's own."""
+        """How many of the dungeon's checks are collected, and how many are collected or can be collected now: of
+        the checks drawn on the map. The total is known once the map is the seed's own."""
         drawn = {spot.name for node in self.nodes() for spot in self.check_spots(node)}
         collected = drawn & self.progress.collected
-        possible = [name for name in drawn - collected if self.check_state(name) is CheckState.OPEN]
+        open_now = [name for name in drawn - collected if self.check_state(name) is CheckState.OPEN]
         total = sum(len(CHECKS_BY_TILE.get(tile, ())) for tile in self.tiles) if self.revealed else None
-        return CheckCounts(len(collected), len(possible), total)
+        return CheckCounts(len(collected), len(collected) + len(open_now), total)
 
     def _compact_nodes(self) -> set[Node]:
         """Nodes to collapse: fully linked, single-route supertiles."""
