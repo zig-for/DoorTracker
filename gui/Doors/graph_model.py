@@ -1577,23 +1577,28 @@ class GraphModel:
 
     def check_counts(self, drop_checks: Callable[[Tile], Sequence[Drop]]) -> CheckCounts:
         """How many of the dungeon's checks are collected, and how many are collected or can be collected now: of
-        the checks drawn on the map and the pots and enemies counted on it. The total is known once the map is the
-        seed's own.
+        the checks in the regions the map leads to from its entrances, as _find_reach walked them, and of the pots
+        and enemies there that are checks. How a room is drawn does not matter, and a region of a split supertile
+        that the map does not lead to is not counted: it can be in another dungeon. The total is known once the
+        map is the seed's own.
 
         drop_checks: gives the pots and enemies of a supertile that are checks. One can be collected now if the
-        player can walk to a door of its node. What it takes to get to it from there, or to kill it, is not looked
-        at."""
-        nodes = self.nodes()
-        drawn = {spot.name for node in nodes for spot in self.check_spots(node)}
-        open_now = {name for name in drawn if self.check_state(name) is CheckState.OPEN}
-        for node in nodes:
-            drops = {drop.name for drop in self.drops_on(node, drop_checks(node.tile))}
-            drawn |= drops
-            if any(region in self._reachable_as_link for door in self.rooms.doors(node) for region in regions_at(door)):
-                open_now |= drops
-        collected = drawn & self.progress.collected
-        total = sum(len(CHECKS_BY_TILE.get(tile, ())) + len(drop_checks(tile)) for tile in self.tiles) if self.revealed else None
-        return CheckCounts(len(collected), len(collected | open_now), total)
+        player can walk to its region. What killing an enemy takes is not looked at."""
+        led_to: set[str] = set()
+        open_now: set[str] = set()
+        for tile in self.tiles:
+            for name in CHECKS_BY_TILE.get(tile, ()):
+                if check_regions[name] in self._routed:
+                    led_to.add(name)
+                    if self.check_state(name) is CheckState.OPEN:
+                        open_now.add(name)
+            for drop in drop_checks(tile):
+                if drop.region in self._routed:
+                    led_to.add(drop.name)
+                    if drop.region in self._reachable_as_link:
+                        open_now.add(drop.name)
+        collected = led_to & self.progress.collected
+        return CheckCounts(len(collected), len(collected | open_now), len(led_to) if self.revealed else None)
 
     def _compact_nodes(self) -> set[Node]:
         """Nodes to collapse: fully linked, single-route supertiles."""
