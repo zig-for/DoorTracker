@@ -333,16 +333,17 @@ def test_a_check_on_the_overworld_is_collected_by_a_click_and_uncollected_by_a_r
     assert overworld.spot_at(model, *view_point_of(maze_race), VIEW) is None
 
 
-def test_the_checks_of_a_cave_are_drawn_in_a_row_above_its_entrance_in_the_original_game():
+def test_the_checks_of_a_cave_are_drawn_in_a_group_above_its_entrance_in_the_original_game():
     hideout = ENTRANCES["Blinds Hideout"]
     in_hideout = [check for check in CHECKS.values() if check.name.startswith("Blind's Hideout")]
     assert len(in_hideout) == 5
     entrance_x, entrance_y = overworld.spot_picture_point(hideout)
-    points = sorted(overworld.spot_picture_point(check) for check in in_hideout)
-    # One row, above the entrance and centred on it, with no two squares touching
-    assert {y for _x, y in points} == {entrance_y - overworld.CHECK_ROW_ABOVE_ENTRANCE}
-    assert points[2][0] == pytest.approx(entrance_x)
-    assert all(right - left > overworld.CHECK_SIDE for (left, _), (right, _) in zip(points, points[1:]))
+    points = [overworld.spot_picture_point(check) for check in in_hideout]
+    # A row of four squares that touch, centred on the entrance, and the fifth in a row under it, above the entrance
+    side = overworld.CHECK_SIDE
+    lower_row = entrance_y - overworld.CHECK_ROW_ABOVE_ENTRANCE
+    first_x = entrance_x - 1.5 * side
+    assert points == [pytest.approx((first_x + place * side, lower_row - side)) for place in range(4)] + [pytest.approx((first_x, lower_row))]
     # Kakariko Well's drop is beside the picture's left edge. Its row is moved to keep every square on the picture
     well_x = sorted(overworld.spot_picture_point(check)[0] for check in CHECKS.values() if check.name.startswith("Kakariko Well"))
     assert len(well_x) == 5 and well_x[0] >= overworld.CHECK_SIDE / 2

@@ -57,9 +57,10 @@ ENTRANCE_REACH = 64
 CLICK_REACH = 8
 # A check's square: its side, how much longer the side is while the mouse is over it, and the width of its outline
 CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
-# The checks of a cave or house are drawn in a row above its entrance: the distance between the centres of two
-# squares next to each other, and how far the row's centre line is above the entrance's position
-CHECK_ROW_PITCH, CHECK_ROW_ABOVE_ENTRANCE = CHECK_SIDE + 2, 14
+# The checks of a cave or house are drawn as a group above its entrance: rows of squares side by side, as a kill
+# room's enemies are on a dungeon's map. The most squares in a row, and how far the centre line of the lowest row is
+# above the entrance's position
+CHECKS_ACROSS, CHECK_ROW_ABOVE_ENTRANCE = 4, 14
 MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
 # The circle around a dark room's lamp: its fill, how far it is from the sides of the lamp's picture, and its
 # outline's width
@@ -251,11 +252,12 @@ class Check:
     table: str  # one of CHECK_TABLES, or "room"
     word: int  # the word's number, counted from the table's start
     mask: int
-    # A check in a cave or a house is drawn in a row of squares above its entrance (check_view_point). row_length is
-    # the number of squares in that row, and place_in_row is the check's place in it, counted from 0 at the left.
-    # row_length is 0 for a check on the overworld itself, which is drawn at its own position
-    place_in_row: int = 0
-    row_length: int = 0
+    # A check in a cave or a house is drawn in a group of squares above its entrance (spot_picture_point).
+    # group_size is the number of squares in that group, and place_in_group is the check's place in it, counted from
+    # 0 along each row from the top one. group_size is 0 for a check on the overworld itself, which is drawn at its
+    # own position
+    place_in_group: int = 0
+    group_size: int = 0
     entrance: str | None = None  # that entrance, for a check in a cave or a house
 
 
@@ -340,10 +342,10 @@ def _checks() -> dict[str, Check]:
     for entrance, locations in _locations_by_entrance().items():
         # Only the locations the game flags as collected: not a shop's items, and not a pot or an event. A location
         # the tracker's own data places on the overworld is already in checks
-        in_row = [name for name in locations if name in flags and name not in checks]
+        in_group = [name for name in locations if name in flags and name not in checks]
         place = ENTRANCES[entrance]
-        for place_in_row, name in enumerate(in_row):
-            checks[name] = Check(name, place.in_dark_world, place.x, place.y, *flags[name], place_in_row, len(in_row), entrance)
+        for place_in_group, name in enumerate(in_group):
+            checks[name] = Check(name, place.in_dark_world, place.x, place.y, *flags[name], place_in_group, len(in_group), entrance)
     return checks
 
 
@@ -817,21 +819,24 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
     pixels.
 
     An entrance, and a check on the overworld itself, is drawn at its position. A medallion's icon is drawn above
-    or below the entrance of its dungeon. A check in a cave or a house is drawn
-    in its row above its entrance. The row is centred on the entrance, and moved sideways or down as far as it takes
-    to keep every square of it inside the picture of the entrance's world."""
+    or below the entrance of its dungeon. A check in a cave or a house is drawn in its group above its entrance:
+    rows of at most CHECKS_ACROSS squares, each touching the next. The group is centred on the entrance, and moved
+    sideways or down as far as it takes to keep every square of it inside the picture of the entrance's world."""
     x, y = picture_point(spot.in_dark_world, spot.x, spot.y)
     if isinstance(spot, MedallionSpot):
         return x, y + spot.below_entrance
-    if isinstance(spot, Entrance) or spot.row_length == 0:
+    if isinstance(spot, Entrance) or spot.group_size == 0:
         return x, y
     world_left, world_top = picture_point(spot.in_dark_world, 0, 0)
     world_right = world_left + PICTURE_WORLD_SIDE
-    half_square = CHECK_SIDE / 2
-    # From the row's centre to the centre of the square at either end of it
-    half_row = (spot.row_length - 1) / 2 * CHECK_ROW_PITCH
-    row_centre = min(max(x, world_left + half_square + half_row), world_right - half_square - half_row)
-    return row_centre - half_row + spot.place_in_row * CHECK_ROW_PITCH, max(y - CHECK_ROW_ABOVE_ENTRANCE, world_top + half_square)
+    squares_across = min(spot.group_size, CHECKS_ACROSS)
+    rows = math.ceil(spot.group_size / CHECKS_ACROSS)
+    row, place_in_row = divmod(spot.place_in_group, CHECKS_ACROSS)
+    group_width = squares_across * CHECK_SIDE
+    group_left = min(max(x - group_width / 2, world_left), world_right - group_width)
+    # The lowest row is CHECK_ROW_ABOVE_ENTRANCE above the entrance, and the others are above it
+    group_top = max(y - CHECK_ROW_ABOVE_ENTRANCE - (rows - 0.5) * CHECK_SIDE, world_top)
+    return group_left + (place_in_row + 0.5) * CHECK_SIDE, group_top + (row + 0.5) * CHECK_SIDE
 
 
 @dataclass(frozen=True)
