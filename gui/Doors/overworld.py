@@ -65,7 +65,8 @@ CHECK_ROW_ABOVE_ENTRANCE = 14
 CHECK_GROUP_OFFSETS = {
     "Waterfall of Wishing": (0, 2 * CHECK_ROW_ABOVE_ENTRANCE),
     "Paradox Cave (Bottom)": (CHECK_SIDE, 0),
-    "Hookshot Cave": (-CHECK_SIDE, -CHECK_SIDE),
+    # Its back entrance's marker is at the left of its lowest row
+    "Hookshot Cave": (-5, -12),
 }
 MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
 # The circle around a dark room's lamp: its fill, how far it is from the sides of the lamp's picture, and its
@@ -856,7 +857,7 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
     or below the entrance of its dungeon. A check in a cave or a house is drawn in its group above its entrance:
     rows of squares, each touching the next. Each row is centred on the entrance, and moved sideways as far as it
     takes to keep every square of it inside the picture of the entrance's world. The group is moved down for that.
-    A group in CHECK_GROUP_OFFSETS is moved by its offset first."""
+    A group in CHECK_GROUP_OFFSETS is moved by its offset instead."""
     x, y = picture_point(spot.in_dark_world, spot.x, spot.y)
     if isinstance(spot, MedallionSpot):
         return x, y + spot.below_entrance
@@ -864,11 +865,16 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
         return x, y
     world_left, world_top = picture_point(spot.in_dark_world, 0, 0)
     world_right = world_left + PICTURE_WORLD_SIDE
-    moved_right, moved_down = CHECK_GROUP_OFFSETS.get(spot.entrance or "", (0, 0))
     row_width = spot.row_length * CHECK_SIDE
-    row_left = min(max(x + moved_right - row_width / 2, world_left), world_right - row_width)
     # The lowest row is CHECK_ROW_ABOVE_ENTRANCE above the entrance, and the others are above it
-    group_top = max(y + moved_down - CHECK_ROW_ABOVE_ENTRANCE - (spot.rows_in_group - 0.5) * CHECK_SIDE, world_top)
+    row_left = x - row_width / 2
+    group_top = y - CHECK_ROW_ABOVE_ENTRANCE - (spot.rows_in_group - 0.5) * CHECK_SIDE
+    if spot.entrance in CHECK_GROUP_OFFSETS:
+        # Placed by hand, so it stays where its offset puts it, which can be on the picture's border
+        moved_right, moved_down = CHECK_GROUP_OFFSETS[spot.entrance]
+        row_left, group_top = row_left + moved_right, group_top + moved_down
+    else:
+        row_left, group_top = min(max(row_left, world_left), world_right - row_width), max(group_top, world_top)
     rows_above = spot.rows_in_group - 1 - spot.rows_under
     return row_left + (spot.place_in_row + 0.5) * CHECK_SIDE, group_top + (rows_above + 0.5) * CHECK_SIDE
 
