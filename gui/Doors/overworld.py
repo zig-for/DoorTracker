@@ -58,9 +58,8 @@ CLICK_REACH = 8
 # A check's square: its side, how much longer the side is while the mouse is over it, and the width of its outline
 CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 # The checks of a cave or house are drawn as a group above its entrance: rows of squares side by side, as a kill
-# room's enemies are on a dungeon's map. The most squares in a row, and how far the centre line of the lowest row is
-# above the entrance's position
-CHECKS_ACROSS, CHECK_ROW_ABOVE_ENTRANCE = 4, 14
+# room's enemies are on a dungeon's map. How far the centre line of the lowest row is above the entrance's position
+CHECK_ROW_ABOVE_ENTRANCE = 14
 MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
 # The circle around a dark room's lamp: its fill, how far it is from the sides of the lamp's picture, and its
 # outline's width
@@ -252,12 +251,15 @@ class Check:
     table: str  # one of CHECK_TABLES, or "room"
     word: int  # the word's number, counted from the table's start
     mask: int
-    # A check in a cave or a house is drawn in a group of squares above its entrance (spot_picture_point).
-    # group_size is the number of squares in that group, and place_in_group is the check's place in it, counted from
-    # 0 along each row from the lowest one. group_size is 0 for a check on the overworld itself, which is drawn at its
-    # own position
-    place_in_group: int = 0
-    group_size: int = 0
+    # A check in a cave or a house is drawn in a group of squares above its entrance (spot_picture_point), which has
+    # a row for each part of the cave: see _rows_of_checks. row_length is the number of squares in the check's row,
+    # and place_in_row is its place in it, counted from 0 at the left. rows_under is the number of rows of the group
+    # under that row, and rows_in_group the number of all of them. row_length is 0 for a check on the overworld
+    # itself, which is drawn at its own position
+    place_in_row: int = 0
+    row_length: int = 0
+    rows_under: int = 0
+    rows_in_group: int = 0
     entrance: str | None = None  # that entrance, for a check in a cave or a house
 
 
@@ -332,6 +334,28 @@ def _locations_by_entrance() -> dict[str, list[str]]:
     return by_entrance
 
 
+# The bits of a room's word in the "room" table that are set as its chests are opened. Its other bits are for items
+# that are not in a chest, such as one a character gives
+CHEST_FLAGS = 0x3F0
+_CAVE_REGION_OF_LOCATION = {location.name: region.name for region in CAVE_REGIONS.values() for location in region.locations}
+
+
+def _rows_of_checks(locations: list[str], flags: Mapping[str, tuple[str, int, int]]) -> list[list[str]]:
+    """The locations of one cave, as _locations_by_entrance lists them, in the rows they are drawn in, from the
+    lowest row up.
+
+    Each of the randomizer's regions of the cave has its own rows, as a region is a part of the cave that takes
+    something to get to: the chests behind a wall to bomb, or across a gap. The region the player comes into is the
+    lowest. In a region, the chests are one row, and the items that are not in a chest are a row above it."""
+    rows: dict[tuple[str, bool], list[str]] = {}
+    regions_in_order = list(dict.fromkeys(_CAVE_REGION_OF_LOCATION[name] for name in locations))
+    for name in locations:
+        table, _word, mask = flags[name]
+        is_in_chest = table == "room" and bool(mask & CHEST_FLAGS)
+        rows.setdefault((_CAVE_REGION_OF_LOCATION[name], is_in_chest), []).append(name)
+    return [rows[part] for part in sorted(rows, key=lambda part: (regions_in_order.index(part[0]), not part[1]))]
+
+
 def _checks() -> dict[str, Check]:
     flags = _check_flags()
     checks = {}
@@ -344,8 +368,11 @@ def _checks() -> dict[str, Check]:
         # the tracker's own data places on the overworld is already in checks
         in_group = [name for name in locations if name in flags and name not in checks]
         place = ENTRANCES[entrance]
-        for place_in_group, name in enumerate(in_group):
-            checks[name] = Check(name, place.in_dark_world, place.x, place.y, *flags[name], place_in_group, len(in_group), entrance)
+        rows = _rows_of_checks(in_group, flags)
+        for rows_under, row in enumerate(rows):
+            for place_in_row, name in enumerate(row):
+                in_row = (place_in_row, len(row), rows_under, len(rows))
+                checks[name] = Check(name, place.in_dark_world, place.x, place.y, *flags[name], *in_row, entrance)
     return checks
 
 
@@ -820,23 +847,21 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
 
     An entrance, and a check on the overworld itself, is drawn at its position. A medallion's icon is drawn above
     or below the entrance of its dungeon. A check in a cave or a house is drawn in its group above its entrance:
-    rows of at most CHECKS_ACROSS squares, each touching the next, filled from the lowest row up. The group is centred on the entrance, and moved
-    sideways or down as far as it takes to keep every square of it inside the picture of the entrance's world."""
+    rows of squares, each touching the next. Each row is centred on the entrance, and moved sideways as far as it
+    takes to keep every square of it inside the picture of the entrance's world. The group is moved down for that."""
     x, y = picture_point(spot.in_dark_world, spot.x, spot.y)
     if isinstance(spot, MedallionSpot):
         return x, y + spot.below_entrance
-    if isinstance(spot, Entrance) or spot.group_size == 0:
+    if isinstance(spot, Entrance) or spot.row_length == 0:
         return x, y
     world_left, world_top = picture_point(spot.in_dark_world, 0, 0)
     world_right = world_left + PICTURE_WORLD_SIDE
-    squares_across = min(spot.group_size, CHECKS_ACROSS)
-    rows = math.ceil(spot.group_size / CHECKS_ACROSS)
-    rows_under, place_in_row = divmod(spot.place_in_group, CHECKS_ACROSS)
-    group_width = squares_across * CHECK_SIDE
-    group_left = min(max(x - group_width / 2, world_left), world_right - group_width)
+    row_width = spot.row_length * CHECK_SIDE
+    row_left = min(max(x - row_width / 2, world_left), world_right - row_width)
     # The lowest row is CHECK_ROW_ABOVE_ENTRANCE above the entrance, and the others are above it
-    group_top = max(y - CHECK_ROW_ABOVE_ENTRANCE - (rows - 0.5) * CHECK_SIDE, world_top)
-    return group_left + (place_in_row + 0.5) * CHECK_SIDE, group_top + (rows - rows_under - 0.5) * CHECK_SIDE
+    group_top = max(y - CHECK_ROW_ABOVE_ENTRANCE - (spot.rows_in_group - 0.5) * CHECK_SIDE, world_top)
+    rows_above = spot.rows_in_group - 1 - spot.rows_under
+    return row_left + (spot.place_in_row + 0.5) * CHECK_SIDE, group_top + (rows_above + 0.5) * CHECK_SIDE
 
 
 @dataclass(frozen=True)

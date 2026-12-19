@@ -339,11 +339,15 @@ def test_the_checks_of_a_cave_are_drawn_in_a_group_above_its_entrance_in_the_ori
     assert len(in_hideout) == 5
     entrance_x, entrance_y = overworld.spot_picture_point(hideout)
     points = [overworld.spot_picture_point(check) for check in in_hideout]
-    # A row of four squares that touch, above the entrance and centred on it, and the fifth in a row over that one
+    # The four chests in the room the player comes into are a row of squares that touch, above the entrance and
+    # centred on it. The chest behind the wall to bomb is in a row of its own over that one
     side = overworld.CHECK_SIDE
     lower_row = entrance_y - overworld.CHECK_ROW_ABOVE_ENTRANCE
     first_x = entrance_x - 1.5 * side
-    assert points == [pytest.approx((first_x + place * side, lower_row)) for place in range(4)] + [pytest.approx((first_x, lower_row - side))]
+    assert points == [pytest.approx((first_x + place * side, lower_row)) for place in range(4)] + [pytest.approx((entrance_x, lower_row - side))]
+    # Sahasrahla, who gives his item, is in a row over his hut's three chests
+    in_hut = {name: overworld.spot_picture_point(CHECKS[name]) for name in ("Sahasrahla", "Sahasrahla's Hut - Middle")}
+    assert in_hut["Sahasrahla"] == pytest.approx((in_hut["Sahasrahla's Hut - Middle"][0], in_hut["Sahasrahla's Hut - Middle"][1] - side))
     # Kakariko Well's drop is beside the picture's left edge. Its row is moved to keep every square on the picture
     well_x = sorted(overworld.spot_picture_point(check)[0] for check in CHECKS.values() if check.name.startswith("Kakariko Well"))
     assert len(well_x) == 5 and well_x[0] >= overworld.CHECK_SIDE / 2
