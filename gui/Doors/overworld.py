@@ -17,6 +17,7 @@ import itertools
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from data.interior_rooms import interior_rooms
@@ -1049,8 +1050,10 @@ DUNGEON_COUNT_PLACES = {
     "Ganons_Tower": ("Ganons Tower", 0, 12),
 }
 DUNGEON_COUNT_HEIGHT = 9  # of a line of the text, in picture pixels
-# Monospace fonts that come with Windows and with macOS, so that both UIs draw the counts in the same one
-DUNGEON_COUNT_FONTS = ("Consolas", "Menlo", "Courier New")
+# The font of the text: a file of the tracker's own, so that both UIs draw the counts alike on any computer. It
+# is the font's bold face
+DUNGEON_COUNT_FONT = "DejaVu Sans Mono"
+DUNGEON_COUNT_FONT_FILE = Path(__file__).parent.parent.parent / "data" / "fonts" / "DejaVuSansMono-Bold.ttf"
 
 
 @dataclass(frozen=True)
@@ -1062,17 +1065,15 @@ class DungeonCount:
     y: float
     text: str
     height: float = DUNGEON_COUNT_HEIGHT
-    # The text is drawn bold in the first of these fonts the computer has, or else in its own monospace font
-    fonts: tuple[str, ...] = DUNGEON_COUNT_FONTS
+    font: str = DUNGEON_COUNT_FONT  # drawn bold. The UIs load it from DUNGEON_COUNT_FONT_FILE
     colour: str = "white"
     edge: str = "black"  # the text is outlined in it, so that it shows on any part of the picture
 
 
 DUNGEON_COUNT_PICTURE_SIDE = 9  # of the picture before a line of counts, in picture pixels
 DUNGEON_COUNT_PICTURE_GAP = 1.5  # between the picture and the text
-# How wide a character of the text is taken to be, as a fraction of the text's height. The picture is placed
-# before the text without measuring it, and the font can be any of DUNGEON_COUNT_FONTS
-CHARACTER_WIDTH = 0.6
+# How wide a character of DUNGEON_COUNT_FONT is, as a fraction of the text's height: 1233 of its 2048 units
+CHARACTER_WIDTH = 1233 / 2048
 
 
 def _dungeon_count_lines(overworld: Overworld) -> list[tuple[DungeonCount, MapIcon]]:

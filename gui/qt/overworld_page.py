@@ -3,10 +3,11 @@ square on each check."""
 
 from __future__ import annotations
 
+from functools import cache
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF, QTransform
+from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import QWidget
 
 from gui.Doors import overworld
@@ -17,6 +18,12 @@ from gui.qt.items_panel import picture
 if TYPE_CHECKING:
     from DoorsTracker import MainWindow
     from gui.Doors.tracker import OverworldMap
+
+
+@cache
+def load_dungeon_count_font() -> None:
+    """Make the font of the dungeons' counts known to Qt by its name. Done once."""
+    QFontDatabase.addApplicationFont(str(overworld.DUNGEON_COUNT_FONT_FILE))
 
 
 class OverworldPage(QWidget):
@@ -105,9 +112,8 @@ class OverworldPage(QWidget):
                 item = picture(icon.picture)
                 painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
         for count in overworld.dungeon_counts(model):
-            font = QFont()
-            font.setFamilies(list(count.fonts))
-            font.setStyleHint(QFont.StyleHint.Monospace)
+            load_dungeon_count_font()
+            font = QFont(count.font)
             font.setBold(True)
             font.setPixelSize(round(count.height))
             # The text as a shape, so that it can be outlined, with its middle on the count's position

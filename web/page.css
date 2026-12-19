@@ -7,6 +7,8 @@
   --hover: #3a3f49;
   --line: #4b515c;
 }
+/* The font of the dungeons' counts on the overworld */
+@font-face { font-family: "DejaVu Sans Mono"; font-weight: bold; src: url("fonts/DejaVuSansMono-Bold.ttf"); }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bar); color: var(--text); font: 13px system-ui, sans-serif; }
 button, select, input { font: inherit; }

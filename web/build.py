@@ -95,6 +95,9 @@ def build_pictures() -> None:
     for name in bosses.BOSSES:
         pictures.boss(name).save(DIST / boss_path(name))
     shutil.copytree(kill_rooms.PICTURES, DIST / "enemies")
+    (DIST / "fonts").mkdir()
+    shutil.copy(overworld.DUNGEON_COUNT_FONT_FILE, DIST / "fonts")
+    shutil.copy(overworld.DUNGEON_COUNT_FONT_FILE.with_name("LICENSE"), DIST / "fonts" / "DejaVu-LICENSE.txt")
     (DIST / "overworld").mkdir()
     for inverted in (False, True):
         for file, path in zip(pictures.world_picture_files(inverted), world_paths(inverted), strict=True):

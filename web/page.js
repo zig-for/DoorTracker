@@ -654,6 +654,8 @@ function drawPastOverworldPicture(image, [left, top, width], fills) {
   }
 }
 
+let countFontAsked = false; // whether the font of the dungeons' counts has been asked for
+
 function drawOverworld() {
   const view = JSON.parse(ui.overworld_scene(...overworldView()));
   clearCanvas(view.background);
@@ -707,8 +709,13 @@ function drawOverworld() {
   context.lineJoin = "round";
   context.lineWidth = 2;
   for (const count of view.dungeonCounts) {
-    const fonts = [...count.fonts.map((font) => `"${font}"`), "monospace"].join(", ");
-    context.font = `bold ${count.height}px ${fonts}`;
+    context.font = `bold ${count.height}px "${count.font}", monospace`;
+    // The font's file is fetched when it is first asked for. Until it has come the text is in the browser's own
+    // monospace font
+    if (!countFontAsked) {
+      countFontAsked = true;
+      document.fonts.load(context.font).then(redraw);
+    }
     context.strokeStyle = count.edge;
     context.fillStyle = count.colour;
     context.strokeText(count.text, count.x, count.y);
