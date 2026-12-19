@@ -60,9 +60,9 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 # The checks of a cave or house are drawn as a group above its entrance: rows of squares side by side, as a kill
 # room's enemies are on a dungeon's map. How far the centre line of the lowest row is above the entrance's position
 CHECK_ROW_ABOVE_ENTRANCE = 14
-# The entrances whose group is drawn somewhere else, as it would cover the group of the entrance next to them:
-# entrance -> how far the centre line of its lowest row is above the entrance's position. Under it, if negative
-CHECK_ROW_ABOVE_ONE_ENTRANCE = {"Waterfall of Wishing": -CHECK_ROW_ABOVE_ENTRANCE}
+# The entrances whose group is drawn below them, as above them it would cover the group of the entrance next to
+# them. The centre line of its top row is CHECK_ROW_ABOVE_ENTRANCE below the entrance's position
+ENTRANCES_WITH_CHECKS_BELOW = frozenset({"Waterfall of Wishing"})
 MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
 # The circle around a dark room's lamp: its fill, how far it is from the sides of the lamp's picture, and its
 # outline's width
@@ -861,9 +861,11 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
     world_right = world_left + PICTURE_WORLD_SIDE
     row_width = spot.row_length * CHECK_SIDE
     row_left = min(max(x - row_width / 2, world_left), world_right - row_width)
-    # The lowest row is CHECK_ROW_ABOVE_ENTRANCE above the entrance, and the others are above it
-    lowest_row_above_entrance = CHECK_ROW_ABOVE_ONE_ENTRANCE.get(spot.entrance or "", CHECK_ROW_ABOVE_ENTRANCE)
-    group_top = max(y - lowest_row_above_entrance - (spot.rows_in_group - 0.5) * CHECK_SIDE, world_top)
+    if spot.entrance in ENTRANCES_WITH_CHECKS_BELOW:
+        group_top = y + CHECK_ROW_ABOVE_ENTRANCE - CHECK_SIDE / 2
+    else:
+        # The lowest row is CHECK_ROW_ABOVE_ENTRANCE above the entrance, and the others are above it
+        group_top = max(y - CHECK_ROW_ABOVE_ENTRANCE - (spot.rows_in_group - 0.5) * CHECK_SIDE, world_top)
     rows_above = spot.rows_in_group - 1 - spot.rows_under
     return row_left + (spot.place_in_row + 0.5) * CHECK_SIDE, group_top + (rows_above + 0.5) * CHECK_SIDE
 
