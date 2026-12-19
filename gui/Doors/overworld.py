@@ -60,9 +60,9 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 # The checks of a cave or house are drawn as a group above its entrance: rows of squares side by side, as a kill
 # room's enemies are on a dungeon's map. How far the centre line of the lowest row is above the entrance's position
 CHECK_ROW_ABOVE_ENTRANCE = 14
-# The entrances whose group is drawn below them, as above them it would cover the group of the entrance next to
-# them. The centre line of its top row is CHECK_ROW_ABOVE_ENTRANCE below the entrance's position
-ENTRANCES_WITH_CHECKS_BELOW = frozenset({"Waterfall of Wishing"})
+# The groups that are moved from that place: entrance -> how far its group is moved right and down, in picture
+# pixels. The Waterfall Fairy's would cover Paradox Cave's, so it is drawn under its entrance
+CHECK_GROUP_OFFSETS = {"Waterfall of Wishing": (0, 2 * CHECK_ROW_ABOVE_ENTRANCE)}
 MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
 # The circle around a dark room's lamp: its fill, how far it is from the sides of the lamp's picture, and its
 # outline's width
@@ -851,7 +851,8 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
     An entrance, and a check on the overworld itself, is drawn at its position. A medallion's icon is drawn above
     or below the entrance of its dungeon. A check in a cave or a house is drawn in its group above its entrance:
     rows of squares, each touching the next. Each row is centred on the entrance, and moved sideways as far as it
-    takes to keep every square of it inside the picture of the entrance's world. The group is moved down for that."""
+    takes to keep every square of it inside the picture of the entrance's world. The group is moved down for that.
+    A group in CHECK_GROUP_OFFSETS is moved by its offset first."""
     x, y = picture_point(spot.in_dark_world, spot.x, spot.y)
     if isinstance(spot, MedallionSpot):
         return x, y + spot.below_entrance
@@ -859,13 +860,11 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
         return x, y
     world_left, world_top = picture_point(spot.in_dark_world, 0, 0)
     world_right = world_left + PICTURE_WORLD_SIDE
+    moved_right, moved_down = CHECK_GROUP_OFFSETS.get(spot.entrance or "", (0, 0))
     row_width = spot.row_length * CHECK_SIDE
-    row_left = min(max(x - row_width / 2, world_left), world_right - row_width)
-    if spot.entrance in ENTRANCES_WITH_CHECKS_BELOW:
-        group_top = y + CHECK_ROW_ABOVE_ENTRANCE - CHECK_SIDE / 2
-    else:
-        # The lowest row is CHECK_ROW_ABOVE_ENTRANCE above the entrance, and the others are above it
-        group_top = max(y - CHECK_ROW_ABOVE_ENTRANCE - (spot.rows_in_group - 0.5) * CHECK_SIDE, world_top)
+    row_left = min(max(x + moved_right - row_width / 2, world_left), world_right - row_width)
+    # The lowest row is CHECK_ROW_ABOVE_ENTRANCE above the entrance, and the others are above it
+    group_top = max(y + moved_down - CHECK_ROW_ABOVE_ENTRANCE - (spot.rows_in_group - 0.5) * CHECK_SIDE, world_top)
     rows_above = spot.rows_in_group - 1 - spot.rows_under
     return row_left + (spot.place_in_row + 0.5) * CHECK_SIDE, group_top + (rows_above + 0.5) * CHECK_SIDE
 
