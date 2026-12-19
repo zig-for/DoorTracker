@@ -86,15 +86,24 @@ class OverworldPage(QWidget):
                 painter.setPen(QPen(QColor(colour), arrowhead_outline) if arrowhead_outline else Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(colour))
                 painter.drawPolygon(arrowhead)
-        for square in overworld.check_squares(model, self._spot_under_mouse):
-            draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)
-        for marker in overworld.markers(model, self._spot_under_mouse):
-            draw_dot(painter, marker.x, marker.y, marker.look)
-        for icon in overworld.map_icons(model, self._spot_under_mouse):
-            if icon.disc is not None:
-                draw_dot(painter, icon.x, icon.y, icon.disc)
-            item = picture(icon.picture)
-            painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
+        squares = overworld.check_squares(model, self._spot_under_mouse)
+        markers = overworld.markers(model, self._spot_under_mouse)
+        icons = overworld.map_icons(model, self._spot_under_mouse)
+        # The one the mouse is over is drawn after all the others, on top of them
+        for is_under_mouse in (False, True):
+            for square in squares:
+                if square.is_under_mouse == is_under_mouse:
+                    draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)
+            for marker in markers:
+                if marker.is_under_mouse == is_under_mouse:
+                    draw_dot(painter, marker.x, marker.y, marker.look)
+            for icon in icons:
+                if icon.is_under_mouse != is_under_mouse:
+                    continue
+                if icon.disc is not None:
+                    draw_dot(painter, icon.x, icon.y, icon.disc)
+                item = picture(icon.picture)
+                painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
         player = overworld.player_on_picture(model)
         if player is not None:
             draw_player(painter, *player, self.top.player_head())

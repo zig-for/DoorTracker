@@ -690,12 +690,16 @@ function drawOverworld() {
     }
   }
   context.lineCap = "butt";
-  for (const check of view.checks) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
-  for (const dot of view.dots) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
-  for (const icon of view.icons) {
-    if (icon.disc) drawDot(icon.x, icon.y, icon.disc, icon.disc.radius, icon.disc.outline);
-    const item = picture(icon.picture);
-    if (item) context.drawImage(item, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
+  // The one the mouse is over is drawn after all the others, on top of them
+  for (const isUnderMouse of [false, true]) {
+    const drawnNow = (drawn) => drawn.is_under_mouse === isUnderMouse;
+    for (const check of view.checks.filter(drawnNow)) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
+    for (const dot of view.dots.filter(drawnNow)) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
+    for (const icon of view.icons.filter(drawnNow)) {
+      if (icon.disc) drawDot(icon.x, icon.y, icon.disc, icon.disc.radius, icon.disc.outline);
+      const item = picture(icon.picture);
+      if (item) context.drawImage(item, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
+    }
   }
   drawPlayer(view.player, view.playerHead);
   $("hover").textContent = view.status;

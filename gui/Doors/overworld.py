@@ -62,7 +62,7 @@ CHECK_SIDE, HOT_CHECK_GROWTH, CHECK_OUTLINE = CHECK_SIZE, 4, 1.5
 CHECK_ROW_ABOVE_ENTRANCE = 14
 # The groups that are moved from that place: entrance -> how far its group is moved right and down, in picture
 # pixels. The Waterfall Fairy's would cover Paradox Cave's, so it is drawn under its entrance
-CHECK_GROUP_OFFSETS = {"Waterfall of Wishing": (0, 2 * CHECK_ROW_ABOVE_ENTRANCE)}
+CHECK_GROUP_OFFSETS = {"Waterfall of Wishing": (0, 2 * CHECK_ROW_ABOVE_ENTRANCE), "Paradox Cave (Bottom)": (CHECK_SIDE, 0)}
 MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
 # The circle around a dark room's lamp: its fill, how far it is from the sides of the lamp's picture, and its
 # outline's width
@@ -877,6 +877,7 @@ class Marker:
     x: float  # the dot's centre
     y: float
     look: DoorLook
+    is_under_mouse: bool = False  # the one the mouse is over is drawn on top of everything else on the map
 
 
 def entrances_drawn(overworld: Overworld) -> list[Entrance]:
@@ -915,7 +916,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             look = dataclasses.replace(look, fill=style.ENTRANCE_WITH_SOMETHING_INSIDE)
         if entrance == under_mouse:
             look = drawing.under_mouse(look)
-        drawn.append(Marker(entrance.name, *spot_picture_point(entrance), look))
+        drawn.append(Marker(entrance.name, *spot_picture_point(entrance), look, entrance == under_mouse))
     return drawn
 
 
@@ -978,6 +979,7 @@ class CheckSquare:
     side: float
     outline: float  # width of the square's outline
     colours: style.CheckStyle
+    is_under_mouse: bool = False  # as Marker's
 
 
 def check_squares(overworld: Overworld, under_mouse: Spot | None) -> list[CheckSquare]:
@@ -994,7 +996,7 @@ def check_squares(overworld: Overworld, under_mouse: Spot | None) -> list[CheckS
             colours = style.CHECK_STYLES[CheckState.OPEN if check.name in reached.locations else CheckState.BLOCKED]
         hot = check == under_mouse
         side, outline = (CHECK_SIDE + HOT_CHECK_GROWTH, style.HOT_DOT_OUTLINE) if hot else (CHECK_SIDE, CHECK_OUTLINE)
-        drawn.append(CheckSquare(check.name, *spot_picture_point(check), side, outline, colours))
+        drawn.append(CheckSquare(check.name, *spot_picture_point(check), side, outline, colours, hot))
     return drawn
 
 
@@ -1008,6 +1010,7 @@ class MapIcon:
     side: float  # of the picture, which is square
     picture: str  # the picture's name (gui/Doors/items.py)
     disc: DoorLook | None = None  # a circle drawn behind the picture, with the same centre. None: there is none
+    is_under_mouse: bool = False  # as Marker's
 
 
 def medallion_picture(medallion: str) -> str:
@@ -1029,10 +1032,11 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
     def lamp(entrance: Entrance) -> MapIcon:
         side = LAMP_SIDE + growth(entrance)
         circle = DoorLook(LAMP_CIRCLE_FILL, lamp_circle_outline, side / 2 + LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE)
-        return MapIcon(*spot_picture_point(entrance), side, "Lamp", circle)
+        return MapIcon(*spot_picture_point(entrance), side, "Lamp", circle, entrance == under_mouse)
 
     def medallion(spot: MedallionSpot) -> MapIcon:
-        return MapIcon(*spot_picture_point(spot), MEDALLION_SIDE + growth(spot), medallion_picture(overworld.settings[spot.setting]))
+        picture = medallion_picture(overworld.settings[spot.setting])
+        return MapIcon(*spot_picture_point(spot), MEDALLION_SIDE + growth(spot), picture, is_under_mouse=spot == under_mouse)
 
     return [*map(lamp, dark_rooms), *map(medallion, MEDALLION_SPOTS)]
 

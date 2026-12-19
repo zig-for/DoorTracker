@@ -565,10 +565,16 @@ class Page:
         pixels."""
         model, head = self.tracker.overworld.model, self.tracker.player_head
         checks = [
-            {"x": square.x, "y": square.y, "side": square.side, "outline": square.outline, "fill": square.colours.fill, "edge": square.colours.outline}
+            {
+                **{"x": square.x, "y": square.y, "side": square.side, "outline": square.outline, "is_under_mouse": square.is_under_mouse},
+                **{"fill": square.colours.fill, "edge": square.colours.outline},
+            }
             for square in overworld.check_squares(model, self._spot_under_mouse)
         ]
-        dots = [{"x": marker.x, "y": marker.y, **dataclasses.asdict(marker.look)} for marker in overworld.markers(model, self._spot_under_mouse)]
+        dots = [
+            {"x": marker.x, "y": marker.y, "is_under_mouse": marker.is_under_mouse, **dataclasses.asdict(marker.look)}
+            for marker in overworld.markers(model, self._spot_under_mouse)
+        ]
         return json.dumps(
             {
                 "background": style.BACKGROUND,
