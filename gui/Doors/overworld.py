@@ -1054,7 +1054,7 @@ DUNGEON_COUNT_HEIGHT = 9  # of a line of the text, in picture pixels
 @dataclass(frozen=True)
 class DungeonCount:
     """A line of a dungeon's counts as drawn on the map: its checks as collected/in logic/out of logic, or under
-    that how many of its doors are not linked yet. Everything is in picture pixels."""
+    that how many of its doors not linked yet the player can go out by. Everything is in picture pixels."""
 
     x: float  # the text's centre
     y: float
@@ -1066,7 +1066,7 @@ class DungeonCount:
 
 def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
     """The counts of each dungeon, near its entrance in the original game: its checks, and on a second line its
-    doors not linked yet, if it has any. None if the Checks setting is off."""
+    doors not linked yet that the player can go out by, if it has any. None if the Checks setting is off."""
     if not overworld.settings["show_checks"]:
         return []
     drawn = []
@@ -1075,8 +1075,8 @@ def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
         x, y = spot_picture_point(ENTRANCES[entrance])
         x, y = x + right_of_entrance, y + below_entrance
         lines = [f"{counts.collected}/{counts.in_logic}/{counts.out_of_logic}"]
-        if counts.unlinked_doors:
-            lines.append("1 door" if counts.unlinked_doors == 1 else f"{counts.unlinked_doors} doors")
+        if counts.open_doors:
+            lines.append("1 door" if counts.open_doors == 1 else f"{counts.open_doors} doors")
         # Counts above their entrance go up from the position, so that the second line is not on the entrance
         top = y - (len(lines) - 1) * DUNGEON_COUNT_HEIGHT if below_entrance < 0 else y
         drawn.extend(DungeonCount(x, top + place * DUNGEON_COUNT_HEIGHT, line) for place, line in enumerate(lines))

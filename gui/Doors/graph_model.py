@@ -218,12 +218,12 @@ class CheckState(Enum):
 @dataclass(frozen=True)
 class CheckCounts:
     """Counts of a dungeon's checks: the squares on its map, and its pots and enemies that are checks. Each check
-    is in one of the first three. More checks can be behind the doors not linked yet."""
+    is in one of the first three. More checks can be behind the open doors."""
 
     collected: int
     in_logic: int  # not collected, and the player can collect it with what they hold
     out_of_logic: int  # the rest
-    unlinked_doors: int  # doors and holes on the map that are not linked to anything yet
+    open_doors: int  # doors and holes on the map that are not linked to anything yet, and the player can go out by
 
 
 def plate_places(count: int, x: float, y: float, checks: Sequence[CheckSpot]) -> list[tuple[float, float]]:
@@ -1585,7 +1585,8 @@ class GraphModel:
         they hold, and how many they cannot: of the checks in the regions the map leads to from any of its entrances, as _find_reach walked them, and of
         the pots and enemies there that are checks. Whether the player can come in by an entrance does not matter,
         nor how a room is drawn. A region of a split supertile that the map does not lead to is not counted: it
-        can be in another dungeon. With them, how many of the map's doors and holes are not linked yet.
+        can be in another dungeon. With them, how many of the map's doors and holes are not linked yet
+        and the player can go out by.
 
         drop_checks: gives the pots and enemies of a supertile that are checks. One can be collected now if the
         player can walk to its region. What killing an enemy takes is not looked at."""
@@ -1604,17 +1605,13 @@ class GraphModel:
                         open_now.add(drop.name)
         collected = led_to & self.progress.collected
         in_logic = open_now - collected
-        unlinked_doors = {
+        open_doors = {
             door
             for node in self.nodes()
             for door in self.rooms.doors(node)
-            if door not in INTERIOR_DOORS
-            and door not in self._linked_doors
-            and door not in self.lobby_door_names()
-            and not self.hidden(door)
-            and not self.entrance_only(door)
+            if self.door_state(door) is DoorState.OPEN and not self.hidden(door) and not self.entrance_only(door)
         }
-        return CheckCounts(len(collected), len(in_logic), len(led_to - collected - in_logic), len(unlinked_doors))
+        return CheckCounts(len(collected), len(in_logic), len(led_to - collected - in_logic), len(open_doors))
 
     def _compact_nodes(self) -> set[Node]:
         """Nodes to collapse: fully linked, single-route supertiles."""
