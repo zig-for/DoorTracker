@@ -220,8 +220,11 @@ def test_the_picture_is_fitted_clear_of_the_panels_over_the_views_corners():
         assert fitted.scale > 0 and fitted.left >= 0 and fitted.top >= 0
         assert not covers(width - 200, 0, width, 30, fitted)
         assert not covers(width - 290, height - 260, width, height, fitted)
-    # With no panels the picture fills the view
-    assert overworld.fit(VIEW) == overworld.Fit(2, 0, 0)
+    # With no panels the picture and the margin around it fill the view's height, and are centred across it
+    margin = overworld.FIT_MARGIN
+    scale = VIEW.height / (overworld.PICTURE_HEIGHT + 2 * margin)
+    fitted = overworld.fit(VIEW)
+    assert (fitted.scale, fitted.left, fitted.top) == pytest.approx((scale, (VIEW.width - overworld.PICTURE_WIDTH * scale) / 2, margin * scale))
 
 
 def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():

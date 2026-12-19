@@ -803,16 +803,21 @@ class Fit:
         return (view_x - self.left) / self.scale, (view_y - self.top) / self.scale
 
 
+# This much of the picture's border is fitted in the view on each side of the two worlds, in picture pixels. A group
+# of checks that is moved by hand can be partly on the border
+FIT_MARGIN = 8.0
+
+
 def fit(view: View) -> Fit:
-    """Fit the picture in the part of the view that neither panel covers, so that nothing on the map is under a
-    panel. Two rectangles are clear of both panels: the one to the left of them, and the one between them. The
+    """Fit the picture, with FIT_MARGIN around it, in the part of the view that neither panel covers, so that
+    nothing on the map is under a panel. Two rectangles are clear of both panels: the one to the left of them, and the one between them. The
     picture is centred in whichever of the two it is drawn larger in."""
     left_of_panels = (0.0, 0.0, view.width - max(view.top_panel_width, view.bottom_panel_width), view.height)
     between_panels = (0.0, view.top_panel_height, view.width, view.height - view.top_panel_height - view.bottom_panel_height)
 
     def scale_in(area: tuple[float, float, float, float]) -> float:
         _left, _top, width, height = area
-        return max(0.0, min(width / PICTURE_WIDTH, height / PICTURE_HEIGHT))
+        return max(0.0, min(width / (PICTURE_WIDTH + 2 * FIT_MARGIN), height / (PICTURE_HEIGHT + 2 * FIT_MARGIN)))
 
     left, top, width, height = max(left_of_panels, between_panels, key=scale_in)
     scale = scale_in((left, top, width, height))
