@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPolygonF, QTransform
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import QWidget
 
 from gui.Doors import overworld
@@ -104,6 +104,18 @@ class OverworldPage(QWidget):
                     draw_dot(painter, icon.x, icon.y, icon.disc)
                 item = picture(icon.picture)
                 painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
+        for count in overworld.dungeon_counts(model):
+            font = painter.font()
+            font.setBold(True)
+            font.setPixelSize(round(count.height))
+            # The text as a shape, so that it can be outlined, with its middle on the count's position
+            text = QPainterPath()
+            text.addText(0, 0, font, count.text)
+            text.translate(QPointF(count.x, count.y) - text.boundingRect().center())
+            painter.setPen(QPen(QColor(count.edge), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(text)
+            painter.fillPath(text, QColor(count.colour))
         player = overworld.player_on_picture(model)
         if player is not None:
             draw_player(painter, *player, self.top.player_head())

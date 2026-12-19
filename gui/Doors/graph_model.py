@@ -215,6 +215,15 @@ class CheckState(Enum):
     UNROUTED_BLOCKED = "unrouted, blocked"  # nor does the player hold the items it takes to collect
 
 
+@dataclass(frozen=True)
+class CheckCounts:
+    """Counts of a dungeon's checks: the squares on its map, not its pots and enemies."""
+
+    collected: int
+    possible: int  # not collected, and the player can collect them now
+    total: int | None  # None while it is not known: the dungeon may have rooms that are not on the map yet
+
+
 def plate_places(count: int, x: float, y: float, checks: Sequence[CheckSpot]) -> list[tuple[float, float]]:
     """Where the middles of this many of a kill room's enemies are drawn, relative to the node's centre: in rows
     centred on (x, y), kept inside the supertile and off the checks' squares.
@@ -1565,6 +1574,15 @@ class GraphModel:
         if routed:
             return CheckState.BLOCKED
         return CheckState.UNROUTED if opens else CheckState.UNROUTED_BLOCKED
+
+    def check_counts(self) -> CheckCounts:
+        """How many of the dungeon's checks are collected, and how many the player can collect now: of the checks
+        drawn on the map. The total is known once the map is the seed's own."""
+        drawn = {spot.name for node in self.nodes() for spot in self.check_spots(node)}
+        collected = drawn & self.progress.collected
+        possible = [name for name in drawn - collected if self.check_state(name) is CheckState.OPEN]
+        total = sum(len(CHECKS_BY_TILE.get(tile, ())) for tile in self.tiles) if self.revealed else None
+        return CheckCounts(len(collected), len(possible), total)
 
     def _compact_nodes(self) -> set[Node]:
         """Nodes to collapse: fully linked, single-route supertiles."""

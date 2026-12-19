@@ -654,6 +654,7 @@ class Tracker:
         self.shown: str | None = None  # the tab on screen, a dungeon's name or overworld.TAB; see show
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
         self.overworld = OverworldMap(self)
+        self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts() for name, dungeon in self.maps.items()}
         self._finding_reach = False  # True while find_reach runs, and while several_maps_changing holds it off
         self._find_reach()
         for dungeon in self.maps.values():

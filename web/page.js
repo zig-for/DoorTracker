@@ -701,6 +701,21 @@ function drawOverworld() {
       if (item) context.drawImage(item, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
     }
   }
+  // Each dungeon's counts of checks: text with an outline, with its middle on the count's position
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.lineJoin = "round";
+  context.lineWidth = 2;
+  for (const count of view.dungeonCounts) {
+    context.font = `bold ${count.height}px sans-serif`;
+    context.strokeStyle = count.edge;
+    context.fillStyle = count.colour;
+    context.strokeText(count.text, count.x, count.y);
+    context.fillText(count.text, count.x, count.y);
+  }
+  context.textAlign = "start";
+  context.textBaseline = "alphabetic";
+  context.lineJoin = "miter";
   drawPlayer(view.player, view.playerHead);
   $("hover").textContent = view.status;
 }

@@ -15,7 +15,7 @@ it is drawn PICTURE_WIDTH by PICTURE_HEIGHT whatever its size (gui/Doors/picture
 import dataclasses
 import itertools
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,7 +23,7 @@ from data.interior_rooms import interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
 from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.drawing import DoorLook
-from gui.Doors.graph_model import CHECK_SIZE, CheckState, DoorState, GraphModel
+from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
 from gui.Doors.items import PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
@@ -507,6 +507,9 @@ class Overworld:
         # More of those entrances, which the player can only walk to as a bunny
         self.bunny_ways_out_of_dungeons: frozenset[str] = frozenset()
         self.done_in_dungeons: frozenset[str] = frozenset()
+        # Gives each dungeon's counts of checks, by the dungeon's name, for dungeon_counts. Set by the tracker, which
+        # has the dungeons' maps
+        self.dungeon_check_counts: Callable[[], Mapping[str, CheckCounts]] = dict
 
     def leads_to(self, entrance: str) -> str | None:
         """What an entrance leads to: the name of an interior, or one of KINDS. None if entrance shuffle is on and
@@ -1026,6 +1029,53 @@ class MapIcon:
     picture: str  # the picture's name (gui/Doors/items.py)
     disc: DoorLook | None = None  # a circle drawn behind the picture, with the same centre. None: there is none
     is_under_mouse: bool = False  # as Marker's
+
+
+# Where each dungeon's counts of checks are drawn: dungeon -> (an entrance of it in the original game, how far the
+# text's centre is right of the entrance's position and how far below it, in picture pixels)
+DUNGEON_COUNT_PLACES = {
+    "Hyrule_Castle": ("Hyrule Castle Entrance (South)", 0, 12),
+    "Eastern_Palace": ("Eastern Palace", 0, 12),
+    "Desert_Palace": ("Desert Palace Entrance (South)", 0, 12),
+    "Tower_of_Hera": ("Tower of Hera", 0, 12),
+    "Castle_Tower": ("Agahnims Tower", 0, -12),
+    "Palace_of_Darkness": ("Palace of Darkness", 0, 12),
+    "Swamp_Palace": ("Swamp Palace", 0, 12),
+    "Skull_Woods": ("Skull Woods First Section Door", 0, 12),
+    "Thieves_Town": ("Thieves Town", 0, 12),
+    "Ice_Palace": ("Ice Palace", 0, 12),
+    "Misery_Mire": ("Misery Mire", 0, 32),  # under its medallion
+    "Turtle_Rock": ("Turtle Rock", 0, 12),
+    "Ganons_Tower": ("Ganons Tower", 0, 12),
+}
+DUNGEON_COUNT_HEIGHT = 9  # of the text, in picture pixels
+UNKNOWN_TOTAL = "?"
+
+
+@dataclass(frozen=True)
+class DungeonCount:
+    """A dungeon's counts of checks as drawn on the map: collected/possible/total. Everything is in picture
+    pixels."""
+
+    x: float  # the text's centre
+    y: float
+    text: str
+    height: float = DUNGEON_COUNT_HEIGHT
+    colour: str = "white"
+    edge: str = "black"  # the text is outlined in it, so that it shows on any part of the picture
+
+
+def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
+    """The counts of each dungeon, near its entrance in the original game. None if the Checks setting is off."""
+    if not overworld.settings["show_checks"]:
+        return []
+    drawn = []
+    for dungeon, counts in overworld.dungeon_check_counts().items():
+        entrance, right_of_entrance, below_entrance = DUNGEON_COUNT_PLACES[dungeon]
+        x, y = spot_picture_point(ENTRANCES[entrance])
+        total = UNKNOWN_TOTAL if counts.total is None else counts.total
+        drawn.append(DungeonCount(x + right_of_entrance, y + below_entrance, f"{counts.collected}/{counts.possible}/{total}"))
+    return drawn
 
 
 def medallion_picture(medallion: str) -> str:
