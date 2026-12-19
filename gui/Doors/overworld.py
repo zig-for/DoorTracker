@@ -254,7 +254,7 @@ class Check:
     mask: int
     # A check in a cave or a house is drawn in a group of squares above its entrance (spot_picture_point).
     # group_size is the number of squares in that group, and place_in_group is the check's place in it, counted from
-    # 0 along each row from the top one. group_size is 0 for a check on the overworld itself, which is drawn at its
+    # 0 along each row from the lowest one. group_size is 0 for a check on the overworld itself, which is drawn at its
     # own position
     place_in_group: int = 0
     group_size: int = 0
@@ -820,7 +820,7 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
 
     An entrance, and a check on the overworld itself, is drawn at its position. A medallion's icon is drawn above
     or below the entrance of its dungeon. A check in a cave or a house is drawn in its group above its entrance:
-    rows of at most CHECKS_ACROSS squares, each touching the next. The group is centred on the entrance, and moved
+    rows of at most CHECKS_ACROSS squares, each touching the next, filled from the lowest row up. The group is centred on the entrance, and moved
     sideways or down as far as it takes to keep every square of it inside the picture of the entrance's world."""
     x, y = picture_point(spot.in_dark_world, spot.x, spot.y)
     if isinstance(spot, MedallionSpot):
@@ -831,12 +831,12 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
     world_right = world_left + PICTURE_WORLD_SIDE
     squares_across = min(spot.group_size, CHECKS_ACROSS)
     rows = math.ceil(spot.group_size / CHECKS_ACROSS)
-    row, place_in_row = divmod(spot.place_in_group, CHECKS_ACROSS)
+    rows_under, place_in_row = divmod(spot.place_in_group, CHECKS_ACROSS)
     group_width = squares_across * CHECK_SIDE
     group_left = min(max(x - group_width / 2, world_left), world_right - group_width)
     # The lowest row is CHECK_ROW_ABOVE_ENTRANCE above the entrance, and the others are above it
     group_top = max(y - CHECK_ROW_ABOVE_ENTRANCE - (rows - 0.5) * CHECK_SIDE, world_top)
-    return group_left + (place_in_row + 0.5) * CHECK_SIDE, group_top + (row + 0.5) * CHECK_SIDE
+    return group_left + (place_in_row + 0.5) * CHECK_SIDE, group_top + (rows - rows_under - 0.5) * CHECK_SIDE
 
 
 @dataclass(frozen=True)
