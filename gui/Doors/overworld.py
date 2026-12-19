@@ -810,8 +810,8 @@ FIT_MARGIN = 8.0
 
 def fit(view: View) -> Fit:
     """Fit the picture, with FIT_MARGIN around it, in the part of the view that neither panel covers, so that
-    nothing on the map is under a panel. Two rectangles are clear of both panels: the one to the left of them, and the one between them. The
-    picture is centred in whichever of the two it is drawn larger in."""
+    nothing on the map is under a panel. Two rectangles are clear of both panels: the one to the left of them, and
+    the one between them. The picture is centred in whichever of the two it is drawn larger in."""
     left_of_panels = (0.0, 0.0, view.width - max(view.top_panel_width, view.bottom_panel_width), view.height)
     between_panels = (0.0, view.top_panel_height, view.width, view.height - view.top_panel_height - view.bottom_panel_height)
 
