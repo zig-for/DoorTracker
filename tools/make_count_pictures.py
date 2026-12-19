@@ -16,6 +16,10 @@ CUTS = {
     "chest": (1264, 3728, 16, 16),  # the map chest of Hyrule Castle
     "door": (752, 3104, 32, 24),  # the doorway to the north stairs of Hyrule Castle's lobby
 }
+# The pictures that get a border one pixel wide, so that they show on any part of the overworld's picture. The
+# chest's own edge is dark
+BORDERED = {"chest"}
+BORDER_COLOUR = "white"
 
 
 def main() -> None:
@@ -27,6 +31,10 @@ def main() -> None:
             side = max(width, height)
             square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
             square.paste(cut, ((side - width) // 2, (side - height) // 2))
+            if name in BORDERED:
+                bordered = Image.new("RGBA", (side + 2, side + 2), BORDER_COLOUR)
+                bordered.paste(square, (1, 1))
+                square = bordered
             square.save(OUT / f"{name}.png")
 
 

@@ -1064,7 +1064,7 @@ class DungeonCount:
     edge: str = "black"  # the text is outlined in it, so that it shows on any part of the picture
 
 
-DUNGEON_COUNT_PICTURE_SIDE = 8  # of the picture before a line of counts, in picture pixels
+DUNGEON_COUNT_PICTURE_SIDE = 9  # of the picture before a line of counts, in picture pixels
 DUNGEON_COUNT_PICTURE_GAP = 1.5  # between the picture and the text
 # How wide a character of the text is taken to be, as a fraction of the text's height: the UIs' fonts differ, and
 # the picture is placed before the text without measuring it
