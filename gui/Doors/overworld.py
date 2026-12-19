@@ -1049,6 +1049,8 @@ DUNGEON_COUNT_PLACES = {
     "Ganons_Tower": ("Ganons Tower", 0, 12),
 }
 DUNGEON_COUNT_HEIGHT = 9  # of a line of the text, in picture pixels
+# Monospace fonts that come with Windows and with macOS, so that both UIs draw the counts in the same one
+DUNGEON_COUNT_FONTS = ("Consolas", "Menlo", "Courier New")
 
 
 @dataclass(frozen=True)
@@ -1058,16 +1060,18 @@ class DungeonCount:
 
     x: float  # the text's centre
     y: float
-    text: str  # drawn in a monospace font
+    text: str
     height: float = DUNGEON_COUNT_HEIGHT
+    # The text is drawn bold in the first of these fonts the computer has, or else in its own monospace font
+    fonts: tuple[str, ...] = DUNGEON_COUNT_FONTS
     colour: str = "white"
     edge: str = "black"  # the text is outlined in it, so that it shows on any part of the picture
 
 
 DUNGEON_COUNT_PICTURE_SIDE = 9  # of the picture before a line of counts, in picture pixels
 DUNGEON_COUNT_PICTURE_GAP = 1.5  # between the picture and the text
-# How wide a character of the text is taken to be, as a fraction of the text's height. The UIs draw the text in
-# their monospace fonts, which differ, and the picture is placed before the text without measuring it
+# How wide a character of the text is taken to be, as a fraction of the text's height. The picture is placed
+# before the text without measuring it, and the font can be any of DUNGEON_COUNT_FONTS
 CHARACTER_WIDTH = 0.6
 
 
