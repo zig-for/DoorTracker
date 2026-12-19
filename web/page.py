@@ -588,7 +588,7 @@ class Page:
                 "dots": dots,
                 "icons": [
                     {**dataclasses.asdict(icon), "picture": item_path(icon.picture)}
-                    for icon in overworld.map_icons(model, self._spot_under_mouse)
+                    for icon in overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
                 ],
                 "dungeonCounts": [dataclasses.asdict(count) for count in overworld.dungeon_counts(model)],
                 "player": overworld.player_on_picture(model),

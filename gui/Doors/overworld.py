@@ -24,7 +24,7 @@ from data.new_location_data import darkworld_coordinates, darkworld_items, light
 from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
-from gui.Doors.items import PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
+from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
@@ -1053,8 +1053,8 @@ DUNGEON_COUNT_HEIGHT = 9  # of a line of the text, in picture pixels
 
 @dataclass(frozen=True)
 class DungeonCount:
-    """A line of a dungeon's counts as drawn on the map: its checks as collected/in logic/out of logic, or under
-    that how many of its doors not linked yet the player can go out by. Everything is in picture pixels."""
+    """The text of a line of a dungeon's counts as drawn on the map: its checks as collected/in logic/out of logic,
+    or under that how many of its doors not linked yet the player can go out by. Everything is in picture pixels."""
 
     x: float  # the text's centre
     y: float
@@ -1064,9 +1064,17 @@ class DungeonCount:
     edge: str = "black"  # the text is outlined in it, so that it shows on any part of the picture
 
 
-def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
-    """The counts of each dungeon, near its entrance in the original game: its checks, and on a second line its
-    doors not linked yet that the player can go out by, if it has any. None if the Checks setting is off."""
+DUNGEON_COUNT_PICTURE_SIDE = 8  # of the picture before a line of counts, in picture pixels
+DUNGEON_COUNT_PICTURE_GAP = 1.5  # between the picture and the text
+# How wide a character of the text is taken to be, as a fraction of the text's height: the UIs' fonts differ, and
+# the picture is placed before the text without measuring it
+DIGIT_WIDTH, OTHER_CHARACTER_WIDTH = 0.56, 0.3
+
+
+def _dungeon_count_lines(overworld: Overworld) -> list[tuple[DungeonCount, MapIcon]]:
+    """Each line of the dungeons' counts with the picture before it: a chest before a dungeon's checks, and on a
+    second line a door before its doors not linked yet that the player can go out by, if it has any. A line and
+    its picture are centred together on the line's position. None if the Checks setting is off."""
     if not overworld.settings["show_checks"]:
         return []
     drawn = []
@@ -1074,13 +1082,29 @@ def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
         entrance, right_of_entrance, below_entrance = DUNGEON_COUNT_PLACES[dungeon]
         x, y = spot_picture_point(ENTRANCES[entrance])
         x, y = x + right_of_entrance, y + below_entrance
-        lines = [f"{counts.collected}/{counts.in_logic}/{counts.out_of_logic}"]
+        lines = [(CHEST_PICTURE, f"{counts.collected}/{counts.in_logic}/{counts.out_of_logic}")]
         if counts.open_doors:
-            lines.append("1 door" if counts.open_doors == 1 else f"{counts.open_doors} doors")
+            lines.append((DOOR_PICTURE, str(counts.open_doors)))
         # Counts above their entrance go up from the position, so that the second line is not on the entrance
         top = y - (len(lines) - 1) * DUNGEON_COUNT_HEIGHT if below_entrance < 0 else y
-        drawn.extend(DungeonCount(x, top + place * DUNGEON_COUNT_HEIGHT, line) for place, line in enumerate(lines))
+        for place, (picture, text) in enumerate(lines):
+            text_width = DUNGEON_COUNT_HEIGHT * sum(DIGIT_WIDTH if character.isdigit() else OTHER_CHARACTER_WIDTH for character in text)
+            left = x - (DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width) / 2
+            line_y = top + place * DUNGEON_COUNT_HEIGHT
+            text_x = left + DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width / 2
+            icon = MapIcon(left + DUNGEON_COUNT_PICTURE_SIDE / 2, line_y, DUNGEON_COUNT_PICTURE_SIDE, picture)
+            drawn.append((DungeonCount(text_x, line_y, text), icon))
     return drawn
+
+
+def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
+    """The text of each line of the dungeons' counts, near each dungeon's entrance in the original game."""
+    return [count for count, _icon in _dungeon_count_lines(overworld)]
+
+
+def dungeon_count_pictures(overworld: Overworld) -> list[MapIcon]:
+    """The picture before each line of dungeon_counts."""
+    return [icon for _count, icon in _dungeon_count_lines(overworld)]
 
 
 def medallion_picture(medallion: str) -> str:

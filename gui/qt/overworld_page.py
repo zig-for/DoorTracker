@@ -88,7 +88,7 @@ class OverworldPage(QWidget):
                 painter.drawPolygon(arrowhead)
         squares = overworld.check_squares(model, self._spot_under_mouse)
         markers = overworld.markers(model, self._spot_under_mouse)
-        icons = overworld.map_icons(model, self._spot_under_mouse)
+        icons = overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
         # The one the mouse is over is drawn after all the others, on top of them
         for is_under_mouse in (False, True):
             for square in squares:
