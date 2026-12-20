@@ -669,11 +669,11 @@ class Tracker:
         self._lost = False
         self.game_seed: str | None = None  # seed hash of the connected game, once read
         # None until a game has been read for the map. Otherwise Drop.kind -> the ROM's table of which drops of that
-        # kind are checks: see drops_left. Kept with the map: saved in its tracker file, and gone when it is cleared
-        # or when Pottery or Enemy Drops is set by hand, which can_set allows unless the connected game gave them
+        # kind are checks: see drops_left. It is part of the map: saved in its tracker file, replaced when another
+        # map is loaded, and gone when the map is cleared or when Pottery or Enemy Drops is set by hand. The
+        # auto-tracker gives the connected game's on every reading, so a map loaded or cleared during play has them
+        # again by the next one
         self.game_drops: dict[str, bytes] | None = None
-        # The seed hash of the game that game_drops was last read from: see _game_drops_are_connected_games
-        self._game_drops_seed: str | None = None
         self._player_heads: list[bytes] = []  # empty, or the player's head sprite for green, blue and red mail
         self._player_dungeon: str | None = None
         self.cheat_wanted = False  # Reveal All was confirmed and has not been applied yet
@@ -780,8 +780,8 @@ class Tracker:
                 self.ui.warn("Settings not saved", f"{self.storage.location(SETTINGS)}\n\n{error!r}\n\nSettings changed from now on are not kept.")
 
     def set_option(self, name: str, value: bool | float | str) -> None:
-        if name in COUNTED.values() and not self._game_drops_are_connected_games():
-            # Set by hand with no game connected: the setting takes over from the tables kept from the game
+        if name in COUNTED.values():
+            # Set by hand: the setting takes over from the tables kept from the game
             self._set_game_drops(None)
         self.set_setting(name, value)
         self.ui.option_changed(name)
@@ -856,9 +856,7 @@ class Tracker:
         self.progress.items = blank.items if items is None else frozenset(items) - OLD_ITEMS
         self.progress.small_keys = blank.small_keys if items is None else dict(keys or {})
         self._adopt_seed = self.cheat_wanted = False
-        if not self._game_drops_are_connected_games():
-            # Tables read from the connected game stay
-            self._set_game_drops(drop_checks)
+        self._set_game_drops(drop_checks)
         for name, value in seed.items():
             if self.settings[name] != value:
                 self.set_setting(name, value)
@@ -878,8 +876,7 @@ class Tracker:
     def _clear_map(self) -> None:
         self.progress.collected = set()
         self._forget_game()
-        if not self._game_drops_are_connected_games():
-            self._set_game_drops(None)  # tables read from the connected game are the new map's too
+        self._set_game_drops(None)
         with self.several_maps_changing():
             for dungeon in self.maps.values():
                 dungeon.clear()
@@ -1030,7 +1027,9 @@ class Tracker:
         save one seed's map to another seed's autosave.
         """
         async with self._deciding:
-            self.game_seed = seed_hash
+            if seed_hash != self.game_seed:
+                self.game_seed = seed_hash
+                self._drop_options_changed()
             if seed_hash == self.seed_hash:
                 return True
             saved = autosave_name(seed_hash)
@@ -1249,14 +1248,10 @@ class Tracker:
         return [drop for drop in DROPS.get(tile, ()) if is_check(drop)]
 
     def can_set(self, option: str) -> bool:
-        """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while the tables read from
-        the connected game say which drops are checks. Otherwise setting one drops the tables kept with the map."""
-        return not (option in COUNTED.values() and self._game_drops_are_connected_games())
-
-    def _game_drops_are_connected_games(self) -> bool:
-        """Whether game_drops was read from the game that is connected now. False for tables kept from an earlier
-        connection or loaded from a file, and before a connected game's tables are read: a race seed's never are."""
-        return self.game_seed is not None and self._game_drops_seed == self.game_seed
+        """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while a game is read: its
+        tables say which drops are checks, and are given again on every reading. Otherwise setting one drops the
+        tables kept with the map."""
+        return not (option in COUNTED.values() and self.game_seed is not None and self.game_drops is not None)
 
     def _set_game_drops(self, tables: dict[str, bytes] | None) -> None:
         if tables != self.game_drops:
@@ -1420,10 +1415,8 @@ class Tracker:
 
     def drop_checks_read(self, tables: Mapping[str, bytes]) -> None:
         """tables: the ROM's tables of which pots and enemies are checks, keyed as in seed_map.DROP_CHECK_READS.
-        Stored in game_drops, with the map. Called after seed_seen, so game_seed is the game they were read from."""
-        self._game_drops_seed = self.game_seed
+        Stored in game_drops, with the map. Called on every reading of a game: see game_drops."""
         self._set_game_drops(dict(tables))
-        self._drop_options_changed()
 
     def checks_read(self, memory: Mapping[str, bytes]) -> None:
         """memory: the latest reading of the game's save data, as table name -> bytes, keyed as in

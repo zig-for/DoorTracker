@@ -407,13 +407,13 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             # another map while a read is waited for: seed_seen settles which map this game's readings go on, and
             # nothing is waited for between it and the last of them
             race = data["race"] == "01" and not forced_autotrack
-            checks = heads = drop_checks = None
+            checks = heads = None
             # Nothing more is read of a race seed
             if not race:
                 if game.heads is None:
                     heads = game.heads = link_sprite.decode(await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, link_sprite.READS))
                 if game.drop_checks is None:
-                    drop_checks = game.drop_checks = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.DROP_CHECK_READS)
+                    game.drop_checks = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.DROP_CHECK_READS)
                 if game.entrance_at is None:
                     entrances_read = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.ENTRANCE_READS)
                     game.entrance_at = {door: name for name, door in seed_map.entrance_doors(entrances_read).items()}
@@ -444,8 +444,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
 
             if heads is not None:
                 ui.player_sprite_read(heads)
-            if drop_checks is not None:
-                ui.drop_checks_read(drop_checks)
+            # Given on every reading, not only when read: the map they are kept with can be replaced at any time
+            if game.drop_checks is not None:
+                ui.drop_checks_read(game.drop_checks)
             if checks is not None:
                 ui.checks_read(checks)
             # If the checks just read are what made it wanted, it is not read from the ROM until the next reading
