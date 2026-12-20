@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import overworld
+from gui.Doors.bosses import AGAHNIM_ROOM
 from gui.Doors.graph_model import Edge
 from gui.Doors.rooms import DROPS_IN, ENTRANCES_BY_NODE, MIRROR_ROUTE, Node, Tile
 from gui.Doors.tracker import DungeonMap
@@ -113,6 +114,8 @@ async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
         dungeon.annotate(hit.icon, REACHABLE)
     elif hit.check is not None:
         dungeon.tracker.set_collected(hit.check, True)
+    elif hit.boss == AGAHNIM_ROOM:
+        dungeon.tracker.set_beaten_agahnim(True)
     elif hit.boss is not None:
         boss = await dungeon.tracker.ui.pick_boss()
         if boss:
@@ -150,6 +153,8 @@ async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str 
     hit = marker_under(dungeon, hit)
     if hit.check is not None:
         dungeon.tracker.set_collected(hit.check, False)
+    elif hit.boss == AGAHNIM_ROOM:
+        dungeon.tracker.set_beaten_agahnim(False)
     elif hit.boss is not None:
         dungeon.set_boss(hit.boss, None)
     elif hit.enemy is not None:

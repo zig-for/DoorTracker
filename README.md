@@ -58,6 +58,7 @@ Start SNI and launch the tracker. The tracker will automatically connect to SNI 
 - Right click door - Add annotation or lobby. Right click the annotation to remove it
 - Right click link - Remove link
 - Click the boss in a boss room - Pick which boss the seed put there. It shows a skull with a `?` until you do. Right click to undo
+- Click Agahnim in his room - Mark him beaten. Right click to undo
 - Seed -> `Enemy Shuffle` - Set for a seed with enemies shuffled
 - Double click the background (or right click -> Add supertile here) - Add a supertile from the EG map
 - Double click an unlinked door - Add a supertile next to that door

@@ -28,7 +28,7 @@ from data.doors_data import (
 from data.doors_sprite_data import REACHABLE
 from data.worlds_data import World, dungeon_worlds
 from gui.Doors import layout, rooms, seed_settings
-from gui.Doors.bosses import BOSS_ROOMS, beating
+from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGAHNIM_Y, BOSS_ROOMS, beating
 from gui.Doors.seed_map import OWN_BOSSES
 from gui.Doors.checks import BIG_KEY_DROPS, Drop, checks
 from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing
@@ -192,8 +192,8 @@ class CheckSpot:
 
 @dataclass(frozen=True)
 class BossSpot:
-    tile: Tile  # the boss room
-    boss: str | None  # None until the player picks it
+    tile: Tile  # the boss room, or Agahnim's
+    boss: str | None  # None until the player picks it. bosses.AGAHNIM in his room
     x: float  # relative to the node's centre, world units
     y: float
 
@@ -2272,8 +2272,12 @@ class GraphModel:
         return DoorState.OPEN if door in self._passable_doors else DoorState.BLOCKED
 
     def boss_spots(self, node: Node) -> list[BossSpot]:
-        """The boss drawn on a node, if it has a boss room. None on a pill, or on a dark room not yet seen lit."""
-        if node.tile not in BOSS_ROOMS or node in self.compact or self.is_hidden_dark(node.tile):
+        """The boss drawn on a node, if it has a boss room or Agahnim's. None on a pill, or on a dark room not yet seen lit."""
+        if node in self.compact or self.is_hidden_dark(node.tile):
+            return []
+        if node.tile == AGAHNIM_ROOM:
+            return [BossSpot(node.tile, AGAHNIM, (AGAHNIM_X / 512 - 0.5) * THUMB, (AGAHNIM_Y / 512 - 0.5) * THUMB)]
+        if node.tile not in BOSS_ROOMS:
             return []
         room = BOSS_ROOMS[node.tile]
         return [BossSpot(node.tile, self.boss_of(node.tile), (room.x / 512 - 0.5) * THUMB, (room.y / 512 - 0.5) * THUMB)]
@@ -2284,7 +2288,10 @@ class GraphModel:
         return self.bosses.get(tile) or (None if self.settings["boss_shuffle"] else OWN_BOSSES.get(tile))
 
     def can_beat_boss(self, tile: Tile) -> bool:
-        """Whether the player's items beat a boss room's boss. One not known counts as beaten."""
+        """Whether the player's items beat a boss room's boss, or Agahnim in his room. A boss not known counts as
+        beaten."""
+        if tile == AGAHNIM_ROOM:
+            return holds(AGAHNIM_RULE, self._held, self._reachable)
         boss = self.boss_of(tile)
         return boss is None or holds(beating(tile, boss, self.dungeon_name), self._held, self._reachable)
 

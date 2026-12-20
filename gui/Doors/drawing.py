@@ -10,10 +10,12 @@ from dataclasses import dataclass
 
 from data.doors_sprite_data import POT, REACHABLE
 from gui.Doors import style
+from gui.Doors.bosses import AGAHNIM
 from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
-from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
+from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
+from gui.Doors.logic import BEAT_AGAHNIM, Progress
 from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
@@ -374,7 +376,18 @@ def check_picture(kind: str) -> Picture | None:
 
 def boss_picture(boss: BossSpot) -> Picture:
     """The boss's picture, or a skull while no boss is set. The UIs draw a "?" on the skull's corner."""
+    if boss.boss == AGAHNIM:
+        return Picture("item", AGAHNIM_PICTURE)
     return Picture("boss", boss.boss) if boss.boss else SKULL_ICON
+
+
+def boss_picture_opacity(progress: Progress, boss: BossSpot) -> float:
+    """How opaque a boss's picture is drawn. Agahnim's is a collected check's once he is beaten."""
+    return COLLECTED_OPACITY if is_beaten_agahnim(progress, boss) else 1.0
+
+
+def is_beaten_agahnim(progress: Progress, boss: BossSpot) -> bool:
+    return boss.boss == AGAHNIM and BEAT_AGAHNIM in progress.items
 
 
 def enemy_picture(enemy: EnemySpot) -> Picture | None:

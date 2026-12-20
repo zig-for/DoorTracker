@@ -455,13 +455,14 @@ class Page:
             plates.append(
                 {
                     "boss": boss.tile,
-                    "text": hover.boss_text(boss),
+                    "text": hover.boss_text(model.progress, boss),
                     "x": boss.x,
                     "y": boss.y,
                     "size": drawing.BOSS_SIZE,
                     "fill": fill,
                     "edge": edge,
                     "picture": picture_path(drawing.boss_picture(boss)),
+                    "pictureOpacity": drawing.boss_picture_opacity(model.progress, boss),
                     "unpicked": not boss.boss,
                 }
             )

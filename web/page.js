@@ -436,7 +436,9 @@ function drawPlate(plate, x, y) {
   if (image) {
     const scale = (plate.size - 1.5) / Math.max(image.naturalWidth, image.naturalHeight);
     const wide = image.naturalWidth * scale, tall = image.naturalHeight * scale;
+    context.globalAlpha = plate.pictureOpacity ?? 1;
     context.drawImage(image, x - wide / 2, y - tall / 2, wide, tall);
+    context.globalAlpha = 1;
   }
   // "?" for an unset boss goes on the skull's corner. For an unset enemy it is drawn instead of a picture
   if (plate.unpicked) drawText("?", x + plate.size / 2 - 3, y - plate.size / 2 + 3.5, 7, "white", "center", 1.5);

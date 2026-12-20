@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from gui.Doors.drawing import Count, one_way
+from gui.Doors.drawing import Count, is_beaten_agahnim, one_way
 from gui.Doors.graph_model import BossSpot, Edge, EnemySpot, GraphModel
 from gui.Doors.logic import Progress
 from gui.Doors.rooms import ENTRANCES_BY_NODE, MIRROR_ROUTE, EdgeKind, Node
@@ -42,8 +42,8 @@ def check_text(progress: Progress, check: str) -> str:
     return check + ("   (collected)" if check in progress.collected else "")
 
 
-def boss_text(boss: BossSpot) -> str:
-    return f"Boss: {boss.boss or '?'}"
+def boss_text(progress: Progress, boss: BossSpot) -> str:
+    return f"Boss: {boss.boss or '?'}" + ("   (beaten)" if is_beaten_agahnim(progress, boss) else "")
 
 
 def enemy_text(enemy: EnemySpot) -> str:

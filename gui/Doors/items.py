@@ -5,7 +5,7 @@ Drawn by gui/qt/items_panel.py and web/items.js.
 from dataclasses import dataclass
 from pathlib import Path
 
-from gui.Doors.logic import BOTTLES, MAGIC_BARS, MIRROR_SCROLL, OPEN_FLOODGATE, PRIZES, SHINING_LIGHT, ZELDA_DELIVERED
+from gui.Doors.logic import BEAT_AGAHNIM, BOTTLES, MAGIC_BARS, MIRROR_SCROLL, OPEN_FLOODGATE, PRIZES, SHINING_LIGHT, ZELDA_DELIVERED
 from gui.Doors.randomizer import FOLDER
 
 PICTURES = FOLDER / "data" / "itemgfx"  # the randomizer's item pictures, 32 pixels high
@@ -23,6 +23,8 @@ CHEST_PICTURE, DOOR_PICTURE = "chest", "door"
 BLOCKED_CHEST_PICTURE = "chest-blocked"  # the chest in red, from the same tool: on an entrance whose checks cannot be had
 COUNT_PICTURES = (CHEST_PICTURE, BLOCKED_CHEST_PICTURE, DOOR_PICTURE)
 OWN_PICTURES |= {picture_name: _DATA / "counts" / f"{picture_name}.png" for picture_name in COUNT_PICTURES}
+AGAHNIM_PICTURE = "agahnim"  # made by tools/make_agahnim.py
+OWN_PICTURES[AGAHNIM_PICTURE] = _DATA / "events" / f"{AGAHNIM_PICTURE}.png"
 NUMBERS = _DATA / "numbers"  # the pictures made by tools/make_numbers.py
 RED_CRYSTALS = ("Crystal 5", "Crystal 6")  # the two that the bomb shop asks for
 # item -> picture name, for the items whose picture is not named after the item
@@ -42,6 +44,7 @@ PICTURE_NAMES = {
     OPEN_FLOODGATE: "Whirlpool",
     ZELDA_DELIVERED: "Zelda (Head)",
     SHINING_LIGHT: "attic-opened",
+    BEAT_AGAHNIM: AGAHNIM_PICTURE,
     **{prize: "Red Crystal" if prize in RED_CRYSTALS else "Crystal" for prize in PRIZES if prize.startswith("Crystal")},
 }
 SMALL_KEY_PICTURE, BIG_KEY_PICTURE, HEART_PICTURE = "Small Key", "Big Key", "Heart Container"
@@ -97,7 +100,7 @@ SWORD_PICTURES = {sword: _DATA / "swords" / f"{sword}.png" for sword in EQUIPMEN
 SLOTS = [slot for row in (*MENU, ABILITIES, EQUIPMENT, UPGRADES) for slot in row]
 # Slots for events the player has triggered, which are tracked like items. Not in SLOTS. Drawn below UPGRADES, in the
 # same column
-DONE = [one(OPEN_FLOODGATE), Slot((SHINING_LIGHT,), empty="attic"), one(ZELDA_DELIVERED)]
+DONE = [one(OPEN_FLOODGATE), Slot((SHINING_LIGHT,), empty="attic"), one(BEAT_AGAHNIM), one(ZELDA_DELIVERED)]
 # Slots for the dungeons' prizes, which are tracked like items. Not in SLOTS. Drawn in a row below MENU. Which crystal
 # is held only matters for the two red ones, so each kind is one slot with the number held
 PRIZE_SLOTS = [

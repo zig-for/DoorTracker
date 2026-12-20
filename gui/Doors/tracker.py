@@ -24,6 +24,7 @@ from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
 from gui.Doors.logic import (
+    BEAT_AGAHNIM,
     BIG_KEYS,
     COMPASSES,
     FIRST_HEARTS,
@@ -1211,6 +1212,11 @@ class Tracker:
                 dungeon.model.held_changed()
         self.ui.held_changed()
         self.save_later()
+
+    def set_beaten_agahnim(self, beaten: bool) -> None:
+        """Say whether Agahnim is beaten in Castle Tower: a click on him in his room."""
+        items = self.progress.items | {BEAT_AGAHNIM} if beaten else self.progress.items - {BEAT_AGAHNIM}
+        self.set_held(items, self.progress.small_keys)
 
     # Clicks in the items panel. step: 1 for a click, -1 for a right click
 

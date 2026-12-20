@@ -10,7 +10,7 @@ from pathlib import Path
 
 from gui.Doors.checks import checks
 from gui.Doors.logic import Rule
-from gui.Doors.rooms import DEFAULT_DOORS, Tile
+from gui.Doors.rooms import DEFAULT_DOORS, DOORS, Tile
 from gui.Doors.rules import boss_rules, check_regions
 
 SHEET_PATH = Path(__file__).parent.parent.parent / "data" / "Boss_Sheet.png"
@@ -45,6 +45,12 @@ def _rooms() -> dict[Tile, BossRoom]:
 
 
 BOSS_ROOMS = _rooms()
+# Agahnim's room in Castle Tower, which is no boss room: no seed has another boss in it. AGAHNIM_X and AGAHNIM_Y are
+# where he stands in the supertile's picture
+AGAHNIM = "Agahnim"
+AGAHNIM_ROOM: Tile = DOORS["Tower Agahnim 1 SW"].tile
+AGAHNIM_X, AGAHNIM_Y = 128, 336
+AGAHNIM_RULE: Rule = boss_rules[AGAHNIM][False]  # what beating him takes
 
 
 def beating(tile: Tile, boss: str, dungeon: str) -> Rule:

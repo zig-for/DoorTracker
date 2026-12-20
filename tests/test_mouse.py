@@ -3,10 +3,11 @@
 import asyncio
 
 from data.doors_sprite_data import dungeon_lobbies
-from gui.Doors import mouse
-from gui.Doors.bosses import BOSS_ROOMS
+from gui.Doors import drawing, hover, mouse
+from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, BOSS_ROOMS
 from gui.Doors.checks import checks
 from gui.Doors.kill_rooms import KILL_ROOMS
+from gui.Doors.logic import BEAT_AGAHNIM
 from gui.Doors.mouse import Hit
 from gui.Doors.rooms import SUPERTILES, Node
 from gui.Doors.tracker import YES
@@ -47,6 +48,21 @@ def test_a_click_on_a_boss_picks_it_and_a_right_click_takes_that_back():
     assert dungeon.model.bosses == {tile: "Arrghus"}
     right_click(dungeon, hit)
     assert dungeon.model.bosses == {}
+
+
+def test_a_click_on_agahnim_in_his_room_marks_him_beaten_and_a_right_click_takes_that_back():
+    dungeon = a_map("Castle_Tower")
+    progress = dungeon.tracker.progress
+    node = Node(*AGAHNIM_ROOM)
+    (agahnim,) = dungeon.model.boss_spots(node)
+    hit = Hit(node=node, boss=agahnim.tile)
+    assert agahnim.boss == AGAHNIM and drawing.boss_picture_opacity(progress, agahnim) == 1 and hover.boss_text(progress, agahnim) == "Boss: Agahnim"
+    click(dungeon, hit)
+    # No boss is picked for his room. He is drawn as a collected check is
+    assert BEAT_AGAHNIM in progress.items and dungeon.model.bosses == {} and dungeon.tracker.ui.offered == []
+    assert drawing.boss_picture_opacity(progress, agahnim) == drawing.COLLECTED_OPACITY and hover.boss_text(progress, agahnim) == "Boss: Agahnim   (beaten)"
+    right_click(dungeon, hit)
+    assert BEAT_AGAHNIM not in progress.items
 
 
 def test_an_enemys_kind_is_picked_by_clicking_only_in_a_seed_with_enemies_shuffled():

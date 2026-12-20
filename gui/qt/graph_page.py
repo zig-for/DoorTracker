@@ -116,14 +116,18 @@ def draw_square(painter: QPainter, x: float, y: float, side: float, fill: str, e
     painter.drawRect(QRectF(x - side / 2, y - side / 2, side, side))
 
 
-def draw_plate(painter: QPainter, x: float, y: float, side: float, colours: tuple[str, str], picture: QPixmap | None) -> None:
+def draw_plate(
+    painter: QPainter, x: float, y: float, side: float, colours: tuple[str, str], picture: QPixmap | None, picture_opacity: float = 1.0
+) -> None:
     """Draw a square plate centred on (x, y) with a picture on it. The picture keeps its aspect ratio and is scaled so
     that its longer side is side - 2 * PLATE_EDGE. colours: (fill, edge)."""
     draw_square(painter, x, y, side, *colours, 1)
     if picture is not None:
         scale = (side - 2 * PLATE_EDGE) / max(picture.width(), picture.height())
         wide, tall = picture.width() * scale, picture.height() * scale
+        painter.setOpacity(picture_opacity)
         draw_pixel_art(painter, QRectF(x - wide / 2, y - tall / 2, wide, tall), picture)
+        painter.setOpacity(1.0)
 
 
 def dot_outline(x: float, y: float, look: drawing.DoorLook) -> QPainterPath:
@@ -575,7 +579,8 @@ class DoorsItem(QGraphicsItem):
         half = BOSS_SIZE / 2
         for boss in self.bosses:
             shown = page.assets.pixmap_of(drawing.boss_picture(boss))
-            draw_plate(painter, boss.x, boss.y, BOSS_SIZE, drawing.boss_plate(page.model, boss), shown)
+            opacity = drawing.boss_picture_opacity(page.model.progress, boss)
+            draw_plate(painter, boss.x, boss.y, BOSS_SIZE, drawing.boss_plate(page.model, boss), shown, opacity)
             if not boss.boss:
                 corner = QRectF(boss.x + half - 6, boss.y - half, 6, 7)
                 font = QFont()
@@ -1348,7 +1353,7 @@ class GraphPage(QWidget):
                 text = hover.check_text(model.progress, hit.check)
             elif hit.boss is not None:
                 (boss,) = [boss for boss in model.boss_spots(node) if boss.tile == hit.boss]
-                text = hover.boss_text(boss)
+                text = hover.boss_text(model.progress, boss)
             elif hit.enemy is not None:
                 (enemy,) = [enemy for enemy in self._doors[node].enemies if (enemy.room, enemy.number) == hit.enemy]
                 text = hover.enemy_text(enemy)

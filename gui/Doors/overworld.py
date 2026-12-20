@@ -29,7 +29,7 @@ from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, S
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
 from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
-from gui.Doors.logic import Progress
+from gui.Doors.logic import BEAT_AGAHNIM, Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
 from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE, WAY_IN_TEXTS
@@ -1133,7 +1133,9 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         elif interior != DARK_ROOM:
             # A house is drawn large, to be told from a circle
             drawn.append(Marker(entrance.name, *point, large_circle if house_corners else look, is_on_top))
-    if OTHER_WORLD_START in reached.exits:
+    # A map of Castle Tower that leads to Agahnim counts him as beaten for what can be reached, and the player cannot
+    # start here until he is
+    if OTHER_WORLD_START in reached.exits and BEAT_AGAHNIM in overworld.progress.items:
         # Not an entrance: the player starts outside. It is drawn like an entrance found to have nothing inside
         hole_x, hole_y = spot_picture_point(overworld.entrances[OTHER_WORLD_START_HOLE])
         house = dataclasses.replace(drawing.dot_look(DoorState.LINKED, False, HOUSE_CORNERS), radius=LARGE_MARKER_RADIUS)
