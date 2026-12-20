@@ -1089,6 +1089,7 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
 
 # The outline of a house, for a radius of 1: the marker of an entrance the player comes out of after starting the
 # game inside. It covers about what a circle of that radius does
+HOLE_ICON_RISE = 0.25  # how far above the centre of a hole's triangle its icon is drawn, for a radius of 1
 HOUSE_ICON_DROP = 0.3  # how far below the house's centre its icon is drawn, for a radius of 1: in its walls, under the roof
 HOUSE_CORNERS: drawing.Corners = ((0.0, -1.4), (1.4, -0.1), (1.0, -0.1), (1.0, 1.1), (-1.0, 1.1), (-1.0, -0.1), (-1.4, -0.1))
 
@@ -1165,8 +1166,8 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     door, in another colour if there is something inside: a dungeon, a cave with another entrance, or a check
     that is not collected. That colour is a blocked door's while the player cannot get to the entrance. Any other is
     drawn like a door of a dungeon that is not linked yet: one the player can go in by, one their items do not let them go in by, or one nothing found so far leads to. One found to be a
-    dark room has no marker: map_icons has a lamp there. One found to lead into a dungeon has a larger circle, which
-    holds the dungeon's abbreviation as Marker.texts. One marked with an icon has a circle as large in the same
+    dark room has no marker: map_icons has a lamp there. One found to lead into a dungeon has a larger marker of its
+    shape, which holds the dungeon's abbreviation as Marker.texts. One marked with an icon has a marker as large in the same
     colours, which holds the icon as Marker.icon: over the abbreviation if it has one, and in place of a dark room's
     lamp. One with no
     icon that is found to lead to checks not all collected has a chest there instead, unless it leads into a
@@ -1184,19 +1185,22 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         else:
             state = DoorState.OPEN if entrance.name in reached.exits else DoorState.BLOCKED
         house_corners = HOUSE_CORNERS if entrance.name in start_entrances else ()
-        look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else house_corners)
+        corners = drawing.HOLE_CORNERS if entrance.is_hole else house_corners
+        look = drawing.dot_look(state, False, corners)
         # An entrance the player can start from is of use with nothing left inside
         if has_something_inside(overworld, interior) or house_corners:
             fill = style.ENTRANCE_WITH_SOMETHING_INSIDE if entrance.name in reached.exits else style.BLOCKED
             look = dataclasses.replace(look, fill=fill)
         if entrance == under_mouse:
             look = drawing.under_mouse(look)
-        large_circle = dataclasses.replace(look, radius=large_marker_radius(entrance, under_mouse), corners=house_corners)
+        large_marker = dataclasses.replace(look, radius=large_marker_radius(entrance, under_mouse))
         is_on_top = entrance == under_mouse or interior in interiors_with_lines_under_mouse
         point = spot_picture_point(entrance)
         icon_name = overworld.icon_at(entrance.name)
         icon = None
-        icon_point = (point[0], point[1] + HOUSE_ICON_DROP * large_circle.radius) if house_corners else point
+        # An icon is in the wide part of a house or of a hole's triangle
+        icon_drop = HOUSE_ICON_DROP if house_corners else -HOLE_ICON_RISE if entrance.is_hole else 0
+        icon_point = (point[0], point[1] + icon_drop * large_marker.radius)
         icon_side = ENTRANCE_ICON_SIDE + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
         checks_left = CHECKS_BY_INTERIOR.get(interior, frozenset()) - overworld.progress.collected
         if icon_name is not None:
@@ -1210,12 +1214,12 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             icon = MapIcon(*icon_point, icon_side, drawing.Picture("item", chest), is_under_mouse=entrance == under_mouse)
         if interior in WAY_IN_LABELS:
             texts = _way_in_label_lines(entrance, interior, under_mouse)
-            drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, texts, icon))
+            drawn.append(Marker(entrance.name, *point, large_marker, is_on_top, texts, icon))
         elif icon is not None:
-            drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, icon=icon))
+            drawn.append(Marker(entrance.name, *point, large_marker, is_on_top, icon=icon))
         elif interior != DARK_ROOM:
             # A house is drawn large, to be told from a circle
-            drawn.append(Marker(entrance.name, *point, large_circle if house_corners else look, is_on_top))
+            drawn.append(Marker(entrance.name, *point, large_marker if house_corners else look, is_on_top))
     # A map of Castle Tower that leads to Agahnim counts him as beaten for what can be reached, and the player cannot
     # start here until he is
     if OTHER_WORLD_START in reached.exits and BEAT_AGAHNIM in overworld.progress.items:
