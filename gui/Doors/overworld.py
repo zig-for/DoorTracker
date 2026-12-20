@@ -80,7 +80,7 @@ CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 DOOR_PREVIEW_SIDE = 48
 # The line of a cave that can only be walked through one way has chevrons along it that point the way. The length of
 # each side of one, how far apart they are along the line, and how many straight pieces a curved line is measured in
-CAVE_CHEVRON_SIDE, CAVE_CHEVRON_SPACING, CAVE_CHEVRON_CURVE_PIECES = 3, 6, 32
+CAVE_CHEVRON_SIDE, CAVE_CHEVRON_SPACING, CAVE_LINE_CURVE_PIECES = 3, 6, 32
 CAVE_CHEVRON_WIDTH = 1.25  # of a chevron's strokes
 CAVE_CHEVRON_HALF_ANGLE = 0.9  # between the way a chevron points and each of its two sides, in radians
 # The line between the two entrances of a cave is curved if it is shorter than this, to show beside their markers. The shorter it is,
@@ -1005,22 +1005,30 @@ def cave_line_groups(lines: Sequence[CaveLine]) -> list[list[CaveLine]]:
     return [list(group) for _colour, group in itertools.groupby(lines, key=lambda line: line.colour)]
 
 
-def _chevrons_along(
-    curve: tuple[drawing.Vector, drawing.Vector, drawing.Vector, drawing.Vector],
-) -> tuple[tuple[drawing.Vector, drawing.Vector, drawing.Vector], ...]:
-    """The chevrons along a cubic curve, given as its start, its two control points and its end. They point from the
-    start to the end, are CAVE_CHEVRON_SPACING apart along the curve, and are the same distance from each end. There
-    is at least one."""
-    (start_x, start_y), (control_x, control_y), (other_control_x, other_control_y), (end_x, end_y) = curve
+CubicCurve = tuple[drawing.Vector, drawing.Vector, drawing.Vector, drawing.Vector]  # start, two control points, end
 
-    def point_at(share: float) -> drawing.Vector:
+
+def _points_along(curve: CubicCurve) -> list[drawing.Vector]:
+    """A cubic curve as CAVE_LINE_CURVE_PIECES short straight pieces: the points they join."""
+    xs, ys = zip(*curve)
+    points = []
+    for piece in range(CAVE_LINE_CURVE_PIECES + 1):
+        share = piece / CAVE_LINE_CURVE_PIECES
         rest = 1 - share
         weights = (rest**3, 3 * rest**2 * share, 3 * rest * share**2, share**3)
-        xs, ys = (start_x, control_x, other_control_x, end_x), (start_y, control_y, other_control_y, end_y)
-        return sum(weight * x for weight, x in zip(weights, xs)), sum(weight * y for weight, y in zip(weights, ys))
+        points.append((sum(weight * x for weight, x in zip(weights, xs)), sum(weight * y for weight, y in zip(weights, ys))))
+    return points
 
-    # The curve as short straight pieces, to measure along
-    points = [point_at(piece / CAVE_CHEVRON_CURVE_PIECES) for piece in range(CAVE_CHEVRON_CURVE_PIECES + 1)]
+
+def cave_line_curve(line: CaveLine) -> CubicCurve:
+    """A connector line as the curve it is drawn as."""
+    return (line.x, line.y), (line.control_x, line.control_y), (line.other_control_x, line.other_control_y), (line.other_x, line.other_y)
+
+
+def _chevrons_along(curve: CubicCurve) -> tuple[tuple[drawing.Vector, drawing.Vector, drawing.Vector], ...]:
+    """The chevrons along a cubic curve. They point from the start to the end, are CAVE_CHEVRON_SPACING apart along the
+    curve, and are the same distance from each end. There is at least one."""
+    points = _points_along(curve)
     lengths_to = [0.0, *itertools.accumulate(math.dist(point, following) for point, following in itertools.pairwise(points))]
     count = max(1, int(lengths_to[-1] // CAVE_CHEVRON_SPACING))
     first_at = (lengths_to[-1] - (count - 1) * CAVE_CHEVRON_SPACING) / 2
@@ -1294,18 +1302,22 @@ class InteriorPreview:
 
 
 def _line_crosses_box(line: CaveLine, left: float, top: float, right: float, bottom: float) -> bool:
-    """Whether any of a line is inside a box."""
-    # The part of the line inside each pair of the box's sides, as fractions of its length. The line crosses the box
-    # if the two parts overlap
-    entered, left_at = 0.0, 1.0
-    for start, length, low, high in ((line.x, line.other_x - line.x, left, right), (line.y, line.other_y - line.y, top, bottom)):
-        if length == 0:
-            if not low <= start <= high:
-                return False
-            continue
-        first, second = sorted(((low - start) / length, (high - start) / length))
-        entered, left_at = max(entered, first), min(left_at, second)
-    return entered <= left_at
+    """Whether any of a line is inside a box. The line is taken as the curve it is drawn as."""
+
+    def piece_crosses_box(start: drawing.Vector, end: drawing.Vector) -> bool:
+        # The part of the piece inside each pair of the box's sides, as fractions of its length. The piece crosses
+        # the box if the two parts overlap
+        entered, left_at = 0.0, 1.0
+        for start_along, length, low, high in ((start[0], end[0] - start[0], left, right), (start[1], end[1] - start[1], top, bottom)):
+            if length == 0:
+                if not low <= start_along <= high:
+                    return False
+                continue
+            first, second = sorted(((low - start_along) / length, (high - start_along) / length))
+            entered, left_at = max(entered, first), min(left_at, second)
+        return entered <= left_at
+
+    return any(piece_crosses_box(start, end) for start, end in itertools.pairwise(_points_along(cave_line_curve(line))))
 
 
 def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> InteriorPreview | None:
