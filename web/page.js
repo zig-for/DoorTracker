@@ -760,6 +760,19 @@ function drawOverworld() {
     }
     view.icons.filter(drawnNow).forEach(drawMapIcon);
   }
+  for (const outline of view.outlines) {
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    for (const [colour, width] of [[outline.edge, outline.edge_width], [outline.colour, outline.width]]) {
+      context.strokeStyle = colour;
+      context.lineWidth = width;
+      context.beginPath();
+      for (const line of outline.lines) line.forEach(([x, y], place) => (place ? context.lineTo(x, y) : context.moveTo(x, y)));
+      context.stroke();
+    }
+    context.lineCap = "butt";
+    context.lineJoin = "miter";
+  }
   view.dungeonCounts.forEach(drawMapText);
   drawPlayer(view.player, view.playerHead);
   // What the entrance under the mouse leads to, on top of everything else

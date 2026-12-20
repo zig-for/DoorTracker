@@ -116,6 +116,22 @@ def test_an_entrance_of_a_dungeon_that_the_type_places_on_its_own_can_be_in_the_
     assert "Dark Death Mountain Ledge (East)" in offered_in_the_dark_world and "Turtle Rock Isolated Ledge Entrance" not in offered_in_the_dark_world
 
 
+def test_a_house_is_drawn_by_each_entrance_that_leads_to_where_the_player_can_start():
+    vanilla = new_overworld("vanilla")
+    assert set(vanilla.start_entrances()) == {"Links House", "Sanctuary", "Old Man House (Bottom)"}
+    assert set(new_overworld("vanilla", "inverted").start_entrances()) == {"Big Bomb Shop", "Dark Sanctuary Hint", "Old Man House (Bottom)"}
+    # Each house is beside its entrance
+    door_x, door_y = overworld.spot_picture_point(ENTRANCES["Links House"])
+    (house,) = [house for house, entrance in zip(overworld.start_houses(vanilla), vanilla.start_entrances(), strict=True) if entrance == "Links House"]
+    assert all(0 < x - door_x < 24 and abs(y - door_y) < 16 for line in house.lines for x, y in line)
+    # With the entrances shuffled, it is by the entrance found to lead there. The house the player starts in is
+    # taken to be behind its own entrance until it is found
+    crossed = new_overworld("crossed", shuffle_links_house=True)
+    assert crossed.start_entrances() == ["Links House"]
+    assert crossed.record("Brewery", "Sanctuary") and crossed.record("Chicken House", "Links House")
+    assert set(crossed.start_entrances()) == {"Brewery", "Chicken House"}
+
+
 def test_coming_out_of_a_cave_records_nothing_in_a_type_whose_exits_lead_elsewhere():
     door = ENTRANCES["Chicken House"]
     (exit_room,) = [room for room, interior in overworld.INTERIORS_BY_EXIT_ROOM.items() if interior == "Elder House (East)"]

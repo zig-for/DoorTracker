@@ -615,6 +615,7 @@ class Page:
                 "checks": checks,
                 "dots": dots,
                 "icons": [icon_drawn(icon) for icon in overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)],
+                "outlines": [dataclasses.asdict(outline) for outline in overworld.start_houses(model)],
                 "dungeonCounts": [dataclasses.asdict(count) for count in overworld.dungeon_counts(model)],
                 "player": overworld.player_on_picture(model),
                 "playerHead": None if head is None else base64.b64encode(head).decode(),

@@ -227,6 +227,13 @@ assert overworld_reach.region_with_exit(SANCTUARY_DOOR[0]) == SANCTUARY_ROOM
 # The entrance of the house the player starts in, which is also the house's name as an interior. In an inverted seed
 # they start in the bomb shop
 assert {STARTING_HOUSE, INVERTED_STARTING_HOUSE} <= SINGLE_INTERIORS
+# Whether the seed is inverted -> the interiors the game lets the player start in: the house, the sanctuary and the
+# old man's house on the mountain
+START_INTERIORS = {
+    False: frozenset({STARTING_HOUSE, "Sanctuary", "Old Man House (Bottom)"}),
+    True: frozenset({INVERTED_STARTING_HOUSE, "Dark Sanctuary Hint", "Old Man House (Bottom)"}),
+}
+assert all(interiors <= SINGLE_INTERIORS for interiors in START_INTERIORS.values())
 INVERTED_TARGETS = UNSHUFFLED_TARGETS | dict(zip(INVERTED_SWAP, (UNSHUFFLED_TARGETS[entrance] for entrance in reversed(INVERTED_SWAP)), strict=True))
 # The two places the player starts at inside in an inverted seed have a door out only in one: region -> that exit.
 # UNSHUFFLED_TARGETS has the region for each, as an interior with no way out
@@ -658,6 +665,19 @@ class Overworld:
         entrance = nearest_entrance(self.entrances, came_out_at.in_dark_world, came_out_at.x, came_out_at.y, ENTRANCE_REACH, False)
         return entrance is not None and self.record(entrance, interior)
 
+    def _starting_house_assumed(self) -> str | None:
+        """The house the player starts in, if the seed shuffles it and neither it nor its own entrance is found: it
+        is taken to be behind that entrance. None otherwise."""
+        starting_house = INVERTED_STARTING_HOUSE if self.is_inverted else STARTING_HOUSE
+        is_assumed = self.leads_to(starting_house) is None and starting_house not in self.found.values()
+        return starting_house if is_assumed else None
+
+    def start_entrances(self) -> list[str]:
+        """The entrances the player comes out of after starting the game inside: those that lead to one of
+        START_INTERIORS."""
+        interiors = START_INTERIORS[self.is_inverted]
+        return [entrance for entrance in self.entrances if self.leads_to(entrance) in interiors or entrance == self._starting_house_assumed()]
+
     def reached(self) -> overworld_reach.Reached:
         """What the player can get to with the items they hold, starting from where the game lets them start.
 
@@ -672,8 +692,8 @@ class Overworld:
             for entrance, leads_to in self.found.items()
             if self.is_shuffled(entrance) and leads_to in UNSHUFFLED_TARGETS
         }
-        starting_house = INVERTED_STARTING_HOUSE if inverted else STARTING_HOUSE
-        if self.leads_to(starting_house) is None and starting_house not in self.found.values():
+        starting_house = self._starting_house_assumed()
+        if starting_house is not None:
             targets[starting_house] = UNSHUFFLED_TARGETS[starting_house]
         connections = [
             connection for entrance, target in targets.items() for connection in overworld_reach.entrance_connections(entrance, target, inverted)
@@ -1570,6 +1590,44 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
         return MapIcon(*spot_picture_point(spot), MEDALLION_SIDE + growth(spot), picture, is_under_mouse=spot == under_mouse)
 
     return [*map(lamp, dark_rooms), *map(medallion, MEDALLION_SPOTS)]
+
+
+@dataclass(frozen=True)
+class MapOutline:
+    """A shape drawn on the map as lines, in picture pixels: each line in the edge's colour and width, and then each
+    in its own on top."""
+
+    lines: tuple[tuple[drawing.Vector, ...], ...]  # each a row of points joined in turn
+    colour: str
+    width: float
+    edge: str
+    edge_width: float
+
+
+# The outline of a house that fits a square from -1 to 1 each way: its roof and walls, and its door
+HOUSE_LINES = (
+    ((0.0, -1.0), (1.0, -0.1), (0.7, -0.1), (0.7, 1.0), (-0.7, 1.0), (-0.7, -0.1), (-1.0, -0.1), (0.0, -1.0)),
+    ((-0.2, 1.0), (-0.2, 0.35), (0.2, 0.35), (0.2, 1.0)),
+)
+START_HOUSE_RADIUS = 6.5  # half the side of the house drawn by an entrance the player starts at, in picture pixels
+# How far the house's centre is right of the entrance's position and how far below it: clear of the largest marker
+START_HOUSE_OFFSET = (14.0, 6.0)
+START_HOUSE_COLOUR = "#fff"
+START_HOUSE_WIDTH = 1.25
+START_HOUSE_EDGE_WIDTH = 3.0
+
+
+def start_houses(overworld: Overworld) -> list[MapOutline]:
+    """A house by each entrance the player comes out of after starting the game inside."""
+    drawn = []
+    for name in overworld.start_entrances():
+        x, y = spot_picture_point(overworld.entrances[name])
+        centre_x, centre_y = x + START_HOUSE_OFFSET[0], y + START_HOUSE_OFFSET[1]
+        lines = tuple(
+            tuple((centre_x + line_x * START_HOUSE_RADIUS, centre_y + line_y * START_HOUSE_RADIUS) for line_x, line_y in line) for line in HOUSE_LINES
+        )
+        drawn.append(MapOutline(lines, START_HOUSE_COLOUR, START_HOUSE_WIDTH, style.OUTLINE, START_HOUSE_EDGE_WIDTH))
+    return drawn
 
 
 def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:
