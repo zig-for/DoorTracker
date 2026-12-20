@@ -31,7 +31,8 @@ TYPES = (
     ("district", "District"),
     ("swapped", "Swapped"),
     ("crossed", "Crossed"),
-    ("insanity", "Insanity"),
+    # Where the door out of an interior leads is not tracked, and this type has it lead elsewhere than back
+    ("insanity", "Insanity (unsupported)"),
     ("dungeonsfull", "Dungeons Full"),
     ("dungeonssimple", "Dungeons Simple"),
 )
