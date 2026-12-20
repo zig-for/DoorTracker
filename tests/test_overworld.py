@@ -1006,18 +1006,16 @@ def test_in_a_seed_with_entrance_shuffle_only_an_entrance_that_was_found_leads_a
     def colours_of(check):
         return {square.check: square.colours for square in overworld.check_squares(shuffled, None)}[check]
 
-    assert "Blinds Hideout" in got_to(shuffled)[0]
+    # The player starts in their house, and gets nowhere from it until the entrance it is behind is found
+    assert got_to(shuffled) == (set(), {"Link's House"})
     assert colours_of("Link's House") == style.CHECK_STYLES[CheckState.OPEN]
+    # The way out of an interior leads to the entrance it was found behind
+    shuffled.record("Chicken House", "Links House")
+    assert "Blinds Hideout" in got_to(shuffled)[0]
     assert colours_of("Zora's Ledge") == style.CHECK_STYLES[CheckState.BLOCKED]  # takes the flippers
     assert colours_of("Blind's Hideout - Left") == style.CHECK_STYLES[CheckState.UNROUTED]  # behind no entrance yet
     shuffled.record(SHOP, "Blinds Hideout")
     assert colours_of("Blind's Hideout - Left") == style.CHECK_STYLES[CheckState.OPEN]
-    # The player's house is taken to be behind its own entrance, until that entrance is found to lead elsewhere
-    shuffled.record("Links House", "Fairy")
-    assert got_to(shuffled) == (set(), {"Link's House"})
-    # The way out of an interior leads to the entrance it was found behind
-    shuffled.record(SHOP, "Links House")
-    assert "Blinds Hideout" in got_to(shuffled)[0]
 
 
 def test_a_dungeon_is_walked_from_the_entrances_the_player_can_get_to_outside(tracker):

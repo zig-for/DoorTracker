@@ -685,13 +685,6 @@ class Overworld:
         entrance = nearest_entrance(self.entrances, came_out_at.in_dark_world, came_out_at.x, came_out_at.y, ENTRANCE_REACH, False)
         return entrance is not None and self.record(entrance, interior)
 
-    def _starting_house_assumed(self) -> str | None:
-        """The house the player starts in, if the seed shuffles it and neither it nor its own entrance is found: it
-        is taken to be behind that entrance. None otherwise."""
-        starting_house = INVERTED_STARTING_HOUSE if self.is_inverted else STARTING_HOUSE
-        is_assumed = self.leads_to(starting_house) is None and starting_house not in self.found.values()
-        return starting_house if is_assumed else None
-
     def start_entrances(self) -> list[str]:
         """The entrances the player comes out of after starting the game inside: those that lead to one of
         START_INTERIORS. The old man's house is one only once the old man is returned to it, which the player is
@@ -707,8 +700,8 @@ class Overworld:
     def reached(self) -> overworld_reach.Reached:
         """What the player can get to with the items they hold, starting from where the game lets them start.
 
-        Of the entrances that the seed shuffles, only those that have been found lead anywhere. The house the player
-        starts in is taken to be behind its own entrance until either of the two is found."""
+        Of the entrances that the seed shuffles, only those that have been found lead anywhere: the player gets
+        nowhere from a house they start in until the entrance it is behind is found."""
         inverted = self.is_inverted
         own_targets = INVERTED_TARGETS if inverted else UNSHUFFLED_TARGETS
         targets = {entrance: own_targets[entrance] for entrance in self.shuffle.unshuffled}
@@ -718,9 +711,6 @@ class Overworld:
             for entrance, leads_to in self.found.items()
             if self.is_shuffled(entrance) and leads_to in UNSHUFFLED_TARGETS
         }
-        starting_house = self._starting_house_assumed()
-        if starting_house is not None:
-            targets[starting_house] = UNSHUFFLED_TARGETS[starting_house]
         connections = [
             connection for entrance, target in targets.items() for connection in overworld_reach.entrance_connections(entrance, target, inverted)
         ]
