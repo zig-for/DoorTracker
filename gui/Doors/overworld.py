@@ -1633,7 +1633,8 @@ WAYS_INTO_DUNGEONS = {interior: way_in for way_in, interior in DUNGEON_WAYS_IN.i
 @dataclass(frozen=True)
 class InteriorPreview:
     """What the entrance under the mouse leads to, as drawn by its marker: a box with the picture of the interior's
-    room, and the interior's name under it. Everything is in picture pixels."""
+    room, the interior's name under it, and under that its counts of enemies and pots. Everything is in picture
+    pixels."""
 
     name_lines: tuple[MapText, ...]  # the name, a line of it each, from the top
     # The box
@@ -1652,6 +1653,10 @@ class InteriorPreview:
     fill: str = style.INTERIOR_PREVIEW_FILL
     edge: str = style.INTERIOR_PREVIEW_EDGE
     outline: float = INTERIOR_PREVIEW_OUTLINE  # the width of the box's edge
+    # Under the name: how many of the interior's enemies, and of its pots, are checks not collected yet, each a line
+    # with its picture, for those it has any of
+    counts: tuple[MapText, ...] = ()
+    count_pictures: tuple[MapIcon, ...] = ()
 
 
 def _line_crosses_box(line: CaveLine, left: float, top: float, right: float, bottom: float) -> bool:
@@ -1704,7 +1709,11 @@ def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> Interior
     name_width = character_width * max(len(line) for line in name_lines)
     width = max(picture_width, name_width) + 2 * INTERIOR_PREVIEW_PADDING
     name_height = DUNGEON_COUNT_HEIGHT * len(name_lines)
-    height = name_height + (picture_height + INTERIOR_PREVIEW_NAME_GAP if picture_height else 0) + 2 * INTERIOR_PREVIEW_PADDING
+    drops_left = overworld.drops_left_inside(leads_to) if overworld.settings["show_checks"] else []
+    numbers_left = {kind: sum(drop.kind == kind for drop in drops_left) for kind in DROP_COUNT_KINDS}
+    counted = [(kind, number) for kind, number in numbers_left.items() if number]
+    text_height = name_height + DUNGEON_COUNT_HEIGHT * len(counted)
+    height = text_height + (picture_height + INTERIOR_PREVIEW_NAME_GAP if picture_height else 0) + 2 * INTERIOR_PREVIEW_PADDING
     marker_x, marker_y = spot_picture_point(under_mouse)
     # The places the box can have, as its left and top: above the marker, below it, right of it and left of it, each
     # moved along the marker's side to stay in the picture. The first that is in the picture and that no connector
@@ -1729,8 +1738,14 @@ def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> Interior
 
     left, top = min(places, key=lines_crossing)
     centre_x = left + width / 2
-    # The digits and capitals of each line of the name are in the middle of the line. The lines are the last in the box
-    first_baseline = top + height - INTERIOR_PREVIEW_PADDING - name_height + DUNGEON_COUNT_HEIGHT * (1 + DIGIT_HEIGHT) / 2
+    # The digits and capitals of each line of the name are in the middle of the line. The name's lines and then the
+    # counts are the last in the box
+    text_top = top + height - INTERIOR_PREVIEW_PADDING - text_height
+    first_baseline = text_top + DUNGEON_COUNT_HEIGHT * (1 + DIGIT_HEIGHT) / 2
+    count_lines = [
+        _count_line(centre_x, text_top + name_height + (place + 0.5) * DUNGEON_COUNT_HEIGHT, drawing.COUNT_PICTURES[kind], str(number))
+        for place, (kind, number) in enumerate(counted)
+    ]
     return InteriorPreview(
         tuple(MapText(centre_x, first_baseline + number * DUNGEON_COUNT_HEIGHT, line) for number, line in enumerate(name_lines)),
         centre_x - width / 2,
@@ -1743,6 +1758,8 @@ def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> Interior
         top + INTERIOR_PREVIEW_PADDING,
         picture_width,
         picture_height,
+        counts=tuple(count for count, _icon in count_lines),
+        count_pictures=tuple(icon for _count, icon in count_lines),
     )
 
 

@@ -770,6 +770,11 @@ def test_a_caves_enemies_that_are_checks_are_counted_by_its_checks_and_clicked_d
     assert model.record("Kakariko Shop", "Mimic Cave")
     tracker.set_collected("Mimic Cave", True)
     assert {marker.entrance: marker.icon for marker in overworld.markers(model, None)}["Kakariko Shop"] is not None
+    # The box of what that entrance leads to has the cave's counts under the name, inside it
+    preview = overworld.interior_preview(model, ENTRANCES["Kakariko Shop"])
+    assert preview is not None
+    assert [count.text for count in preview.counts] == ["1"] and [icon.picture.name for icon in preview.count_pictures] == ["Skull"]
+    assert preview.name_lines[-1].y < preview.counts[0].y < preview.top + preview.height
     # A count that would be past the top of the map is under its cave's entrance
     hookshot_cave = counts()["Hookshot Cave", "enemy"]
     assert overworld.spot_picture_point(hookshot_cave)[1] > overworld.spot_picture_point(ENTRANCES["Hookshot Cave"])[1]

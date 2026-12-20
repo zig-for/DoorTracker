@@ -599,7 +599,8 @@ class Page:
                 room = interior_path(preview.pictured_interior)
             elif preview.pictured_tile is not None:
                 room = room_path(preview.pictured_tile)
-            interior_preview = {**dataclasses.asdict(preview), "picture": room}
+            count_pictures = [icon_drawn(icon) for icon in preview.count_pictures]
+            interior_preview = {**dataclasses.asdict(preview), "picture": room, "count_pictures": count_pictures}
         return json.dumps(
             {
                 "background": style.BACKGROUND,
