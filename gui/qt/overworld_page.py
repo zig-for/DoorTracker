@@ -13,8 +13,7 @@ from PySide6.QtWidgets import QWidget
 from gui.Doors import overworld
 from gui.Doors.choices import INTERIOR_PICTURE_SIDE
 from gui.Doors.style import BACKGROUND
-from gui.qt.graph_page import draw_dot, draw_player, draw_square
-from gui.qt.items_panel import picture
+from gui.qt.graph_page import dot_outline, draw_dot, draw_player, draw_square
 
 if TYPE_CHECKING:
     from DoorsTracker import MainWindow
@@ -104,7 +103,9 @@ class OverworldPage(QWidget):
             brush.setTransform(QTransform.fromTranslate(tile_left, tile_top).scale(1 / pixmap_pixels_per_picture_pixel, 1 / pixmap_pixels_per_picture_pixel))
             painter.fillRect(QRectF(*fill.filled), brush)
         painter.drawPixmap(QRectF(*overworld.PICTURE_WITH_BORDER), world_picture, QRectF(world_picture.rect()))
-        for group in overworld.cave_line_groups(overworld.cave_lines(model, self._spot_under_mouse)):
+        line_groups = overworld.cave_line_groups(overworld.cave_lines(model, self._spot_under_mouse))
+
+        def draw_line_group(group: list[overworld.CaveLine]) -> None:
             # The group's lines in the colour of their edge, wider, and then all of them in their own colour on top:
             # lines that meet have no edge between them. Their chevrons are drawn over them
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -126,23 +127,45 @@ class OverworldPage(QWidget):
         squares = overworld.check_squares(model, self._spot_under_mouse)
         markers = overworld.markers(model, self._spot_under_mouse)
         icons = overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
-        # The one the mouse is over is drawn after all the others, on top of them
+
+        def draw_icon(icon: overworld.MapIcon) -> None:
+            if icon.disc is not None:
+                draw_dot(painter, icon.x, icon.y, icon.disc)
+            item = self.top.assets.pixmap_of(icon.picture)
+            assert item is not None
+            # As large as fits in the square with the picture's own proportions
+            scale = icon.side / max(item.width(), item.height())
+            width, height = item.width() * scale, item.height() * scale
+            painter.drawPixmap(QRectF(icon.x - width / 2, icon.y - height / 2, width, height), item, QRectF(item.rect()))
+
+        # What the mouse is over is drawn after all the others, on top of them: the lines of the cave or dungeon that
+        # the entrance under the mouse leads into, and then that entrance's marker
         for is_under_mouse in (False, True):
+            for group in line_groups:
+                if group[0].is_under_mouse == is_under_mouse:
+                    draw_line_group(group)
             for square in squares:
                 if square.is_under_mouse == is_under_mouse:
                     draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)
             for marker in markers:
-                if marker.is_under_mouse == is_under_mouse:
-                    draw_dot(painter, marker.x, marker.y, marker.look)
-            for icon in icons:
-                if icon.is_under_mouse != is_under_mouse:
+                if marker.is_under_mouse != is_under_mouse:
                     continue
-                if icon.disc is not None:
-                    draw_dot(painter, icon.x, icon.y, icon.disc)
-                item = picture(icon.picture)
-                painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
-        for count in overworld.dungeon_counts(model):
-            draw_map_text(painter, count)
+                # What a marker holds is drawn with it, so that a marker over it covers both
+                draw_dot(painter, marker.x, marker.y, marker.look)
+                for text in marker.texts:
+                    draw_map_text(painter, text)
+                if marker.icon is not None:
+                    # The icon is cut to the dot's shape, and the dot's outline is drawn again over it
+                    painter.save()
+                    painter.setClipPath(dot_outline(marker.x, marker.y, marker.look), Qt.ClipOperation.IntersectClip)
+                    draw_icon(marker.icon)
+                    painter.restore()
+                    draw_dot(painter, marker.x, marker.y, marker.look, filled=False)
+            for icon in icons:
+                if icon.is_under_mouse == is_under_mouse:
+                    draw_icon(icon)
+        for text in overworld.dungeon_counts(model):
+            draw_map_text(painter, text)
         player = overworld.player_on_picture(model)
         if player is not None:
             draw_player(painter, *player, self.top.player_head())

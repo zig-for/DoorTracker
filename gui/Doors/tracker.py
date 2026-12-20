@@ -19,7 +19,7 @@ from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
 from gui.Doors import drawing, overworld, seed_settings, spoiler, view
 from gui.Doors.checks import DROPS, Drop, checks
-from gui.Doors.choices import ways_in
+from gui.Doors.choices import CLEAR, ways_in
 from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
@@ -100,8 +100,12 @@ class UI(Protocol):
 
     async def pick_tile(self, dungeon: "DungeonMap") -> Tile | None: ...  # the supertile to add to this map
 
-    # What this entrance of the overworld leads to: an InteriorChoice.leads_to of choices.interior_choices
+    # What this entrance of the overworld leads to: an InteriorChoice.leads_to of choices.interior_choices, or
+    # choices.CLEAR for the picker's Clear button
     async def pick_interior(self, entrance: str) -> str | None: ...
+
+    # The icon to mark an entrance of the overworld with: one of overworld.ENTRANCE_ICONS, or choices.CLEAR
+    async def pick_entrance_icon(self) -> str | None: ...
 
     # Shows a context menu at the mouse position and returns the entry picked, or None if the menu was closed.
     # pictures: entry -> the name of the item picture (gui/Doors/items.py) shown beside it
@@ -547,7 +551,8 @@ class OverworldMap:
     async def click(self, spot: overworld.Spot | None) -> None:
         """Handle a left click on a check's square, on a medallion's icon, on an entrance's marker, or on none of
         them (None). A check is marked as collected, as on a dungeon's map. A medallion's icon gets a menu of the
-        medallions. An entrance gets a picker for what it leads to, in a seed with entrance shuffle."""
+        medallions. An entrance gets a picker for what it leads to, in a seed with entrance shuffle. The picker's
+        Clear button clears what is recorded."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, True)
         elif isinstance(spot, overworld.MedallionSpot):
@@ -558,19 +563,26 @@ class OverworldMap:
                 self.tracker.set_option(spot.setting, medallions[picked])
         elif spot is not None and self.tracker.settings["entrance_shuffle"]:
             leads_to = await self.tracker.ui.pick_interior(spot.name)
-            if leads_to is not None and self.model.record(spot.name, leads_to):
+            if leads_to is None:
+                return
+            if self.model.forget(spot.name) if leads_to == CLEAR else self.model.record(spot.name, leads_to):
                 self._changed()
 
     async def right_click(self, spot: overworld.Spot | None) -> None:
         """Handle a right click on a check's square, on a medallion's icon, on an entrance's marker, or on none
-        of them (None). A check is marked as not collected, and what is recorded for an entrance is cleared, as on a
-        dungeon's map. A medallion is set back to unknown."""
+        of them (None). A check is marked as not collected. A medallion is set back to unknown. An entrance gets a
+        picker for an icon to mark it with, as a door of a dungeon's map does, in a seed with entrance shuffle. The
+        picker's Clear button takes the icon off."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, False)
         elif isinstance(spot, overworld.MedallionSpot):
             self.tracker.set_option(spot.setting, UNKNOWN_MEDALLION)
-        elif spot is not None and self.model.forget(spot.name):
-            self._changed()
+        elif spot is not None and self.tracker.settings["entrance_shuffle"]:
+            icon = await self.tracker.ui.pick_entrance_icon()
+            if icon is None:
+                return
+            if self.model.unmark(spot.name) if icon == CLEAR else self.model.mark(spot.name, icon):
+                self._changed()
 
     # ------------------------------------------------- called by sni_tracker.py
 
@@ -656,8 +668,11 @@ class Tracker:
         self._connected = False
         self._lost = False
         self.game_seed: str | None = None  # seed hash of the connected game, once read
-        # None while no game is connected. Otherwise Drop.kind -> the ROM's table of which drops of that kind are
-        # checks: see drops_left
+        # None until a game has been read for the map. Otherwise Drop.kind -> the ROM's table of which drops of that
+        # kind are checks: see drops_left. It is part of the map: saved in its tracker file, replaced when another
+        # map is loaded, and gone when the map is cleared or when Pottery or Enemy Drops is set by hand. The
+        # auto-tracker gives the connected game's on every reading, so a map loaded or cleared during play has them
+        # again by the next one
         self.game_drops: dict[str, bytes] | None = None
         self._player_heads: list[bytes] = []  # empty, or the player's head sprite for green, blue and red mail
         self._player_dungeon: str | None = None
@@ -765,6 +780,9 @@ class Tracker:
                 self.ui.warn("Settings not saved", f"{self.storage.location(SETTINGS)}\n\n{error!r}\n\nSettings changed from now on are not kept.")
 
     def set_option(self, name: str, value: bool | float | str) -> None:
+        if name in COUNTED.values():
+            # Set by hand: the setting takes over from the tables kept from the game
+            self._set_game_drops(None)
         self.set_setting(name, value)
         self.ui.option_changed(name)
         with self.several_maps_changing():
@@ -793,6 +811,8 @@ class Tracker:
         data["collected"] = sorted(self.progress.collected)
         data["items"], data["small_keys"] = sorted(self.progress.items), dict(self.progress.small_keys)
         data["seed"] = {name: self.settings[name] for name in seed_settings.DEFAULTS}
+        if self.game_drops is not None:
+            data["drop_checks"] = {kind: bytes(table) for kind, table in self.game_drops.items()}
         return data
 
     def tracker_file(self) -> str:
@@ -826,12 +846,17 @@ class Tracker:
         if items is not None and SWORDLESS in items:
             # Old files saved swordless in the items list
             seed.setdefault("swordless", True)
+        drop_checks = data.get("drop_checks")
+        is_tables = isinstance(drop_checks, dict) and drop_checks.keys() == COUNTED.keys() and all(isinstance(table, bytes) for table in drop_checks.values())
+        if drop_checks is not None and not is_tables:
+            raise ValueError(f"drop_checks: {drop_checks!r}")
         blank = Progress()
 
         self.seed_hash, self.progress.collected = data.get("seed_hash"), set(data.get("collected") or [])
         self.progress.items = blank.items if items is None else frozenset(items) - OLD_ITEMS
         self.progress.small_keys = blank.small_keys if items is None else dict(keys or {})
         self._adopt_seed = self.cheat_wanted = False
+        self._set_game_drops(drop_checks)
         for name, value in seed.items():
             if self.settings[name] != value:
                 self.set_setting(name, value)
@@ -851,6 +876,7 @@ class Tracker:
     def _clear_map(self) -> None:
         self.progress.collected = set()
         self._forget_game()
+        self._set_game_drops(None)
         with self.several_maps_changing():
             for dungeon in self.maps.values():
                 dungeon.clear()
@@ -1001,7 +1027,9 @@ class Tracker:
         save one seed's map to another seed's autosave.
         """
         async with self._deciding:
-            self.game_seed = seed_hash
+            if seed_hash != self.game_seed:
+                self.game_seed = seed_hash
+                self._drop_options_changed()
             if seed_hash == self.seed_hash:
                 return True
             saved = autosave_name(seed_hash)
@@ -1083,7 +1111,12 @@ class Tracker:
                     return
                 # The user has confirmed replacing the seed's saved map, so seed_seen must not ask about it again
                 adopt = True
-            elif any(dungeon.model.edited for dungeon in self.maps.values()) or self.overworld.model.found or self.progress != Progress():
+            elif (
+                any(dungeon.model.edited for dungeon in self.maps.values())
+                or self.overworld.model.found
+                or self.overworld.model.icons
+                or self.progress != Progress()
+            ):
                 # Ask only if the map would be lost: it has no seed, or autosave is off
                 if self.seed_hash is None or not self._autosaving:
                     answer = await self.ui.ask(
@@ -1198,7 +1231,8 @@ class Tracker:
     def drops_left(self, tile: Tile) -> list[Drop]:
         """The pots and enemies of a supertile that are checks and not collected.
 
-        While a game is connected, game_drops says which are checks. Otherwise the Pottery and Enemy Drops settings do.
+        Once a game has been read for the map, game_drops says which are checks. Otherwise the Pottery and Enemy Drops
+        settings do.
         """
         return [drop for drop in self.drop_checks(tile) if drop.name not in self.progress.collected]
 
@@ -1214,15 +1248,21 @@ class Tracker:
         return [drop for drop in DROPS.get(tile, ()) if is_check(drop)]
 
     def can_set(self, option: str) -> bool:
-        """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while game_drops is set."""
-        return self.game_drops is None or option not in COUNTED.values()
+        """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while a game is read: its
+        tables say which drops are checks, and are given again on every reading. Otherwise setting one drops the
+        tables kept with the map."""
+        return not (option in COUNTED.values() and self.game_seed is not None and self.game_drops is not None)
 
     def _set_game_drops(self, tables: dict[str, bytes] | None) -> None:
         if tables != self.game_drops:
             self.game_drops = tables
-            for name in COUNTED.values():
-                self.ui.option_changed(name)  # can_set(name) changed
+            self._drop_options_changed()
             self.ui.repaint_maps()
+
+    def _drop_options_changed(self) -> None:
+        """Show the Pottery and Enemy Drops controls again: what can_set gives for them may have changed."""
+        for name in COUNTED.values():
+            self.ui.option_changed(name)
 
     @property
     def player_head(self) -> bytes | None:
@@ -1318,7 +1358,7 @@ class Tracker:
         self.ui.tracking_changed()
         if not connected:
             self.game_seed = None  # the next connection may be to a different game
-            self._set_game_drops(None)
+            self._drop_options_changed()
 
     @property
     def lost(self) -> bool:
@@ -1375,7 +1415,7 @@ class Tracker:
 
     def drop_checks_read(self, tables: Mapping[str, bytes]) -> None:
         """tables: the ROM's tables of which pots and enemies are checks, keyed as in seed_map.DROP_CHECK_READS.
-        Stored in game_drops until the game disconnects."""
+        Stored in game_drops, with the map. Called on every reading of a game: see game_drops."""
         self._set_game_drops(dict(tables))
 
     def checks_read(self, memory: Mapping[str, bytes]) -> None:

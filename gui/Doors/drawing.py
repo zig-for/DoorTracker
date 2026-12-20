@@ -39,7 +39,7 @@ class Picture:
     """Identifies a picture. The desktop loads it with Assets.pixmap_of (gui/qt/graph_page.py). The web page gets its
     file's path from picture_path (web/page.py)."""
 
-    kind: str  # "icon", "item" (an items panel picture), "boss" or "enemy"
+    kind: str  # "icon", "item" (an items panel picture), "boss", "enemy" or "entrance_icon" (pictures.entrance_icon)
     name: str  # the name of the icon, items panel picture, boss or enemy picture
 
 

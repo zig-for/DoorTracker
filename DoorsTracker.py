@@ -310,6 +310,10 @@ class MainWindow(QMainWindow):
         dialog = InteriorPicker(self, self.assets, entrance, self.tracker.overworld.model.interiors_found())
         return dialog.choice if dialog.exec() else None
 
+    async def pick_entrance_icon(self) -> str | None:
+        dialog = IconPicker(self, self.assets, title="Annotate entrance", has_clear_button=True)
+        return dialog.choice if dialog.exec() else None
+
     async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:
         menu = QMenu(self)
         actions = {menu.addAction(entry): entry for entry in entries}

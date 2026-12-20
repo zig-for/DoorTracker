@@ -5,6 +5,7 @@ from PIL import Image
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import bosses, pictures
 from gui.Doors.choices import ICON_ROWS
+from gui.Doors.overworld import ENTRANCE_ICONS
 from gui.Doors.kill_rooms import PICKS
 from gui.Doors.rooms import SUPERTILE, SUPERTILES, has_dead_rooms
 
@@ -14,6 +15,14 @@ def test_every_icon_that_can_be_put_on_a_door_has_a_picture():
         icon = pictures.icon(name)
         assert icon is not None and icon.size == (pictures.ICON, pictures.ICON), name
     assert pictures.icon(REACHABLE) is None
+
+
+def test_every_icon_that_can_be_put_on_an_entrance_has_a_picture_with_no_background():
+    for name in ENTRANCE_ICONS:
+        assert pictures.entrance_icon(name).width > 0
+    # A door icon has no black left in its corners
+    skull = pictures.entrance_icon("Skull")
+    assert {skull.getpixel((x, y)) for x in (0, pictures.ICON - 1) for y in (0, pictures.ICON - 1)} == {(0, 0, 0, 0)}
 
 
 def test_every_boss_and_enemy_has_a_picture():

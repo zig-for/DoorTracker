@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QLabel, QToolButton
 from data.doors_data import door_coordinates, doors_data
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, mouse, options, overworld, pictures, rooms, style
-from gui.Doors.choices import interior_choices
+from gui.Doors.choices import CLEAR, interior_choices
 from gui.Doors.graph_model import CheckCounts, CheckState
 from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors import logic
@@ -118,7 +118,7 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     assert overworld.spot_at(model, *overworld.fit(VIEW).view_point(x, y), VIEW) == mire
 
     def pictures():
-        return [icon.picture for icon in overworld.map_icons(model, None)]
+        return [icon.picture.name for icon in overworld.map_icons(model, None)]
 
     unknown = UNKNOWN_MEDALLION_PICTURE
     assert pictures() == [unknown, unknown] and overworld.status_text(model, mire) == "Misery Mire medallion: Unknown"
@@ -142,7 +142,7 @@ def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_wh
     model.record(SHOP, "Dark room")
 
     def lamp(under_mouse=None):
-        (icon,) = [icon for icon in overworld.map_icons(model, under_mouse) if icon.picture == "Lamp"]
+        (icon,) = [icon for icon in overworld.map_icons(model, under_mouse) if icon.picture.name == "Lamp"]
         assert icon.disc is not None
         return icon, icon.disc
 
@@ -157,11 +157,11 @@ def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_wh
     icon_under_mouse, circle_under_mouse = lamp(ENTRANCES[SHOP])
     assert icon_under_mouse.side > icon.side and circle_under_mouse.radius > circle.radius
     # A medallion has no circle
-    assert [icon.disc for icon in overworld.map_icons(model, None) if icon.picture != "Lamp"] == [None, None]
+    assert [icon.disc for icon in overworld.map_icons(model, None) if icon.picture.name != "Lamp"] == [None, None]
 
 
 def test_a_click_on_an_entrance_records_what_is_picked_for_it():
-    tracker = new_tracker(picks=["Dark room", None])
+    tracker = new_tracker(picks=["Dark room", None, CLEAR])
     # Without entrance shuffle there is nothing to pick
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.ui.offered == []
@@ -171,6 +171,9 @@ def test_a_click_on_an_entrance_records_what_is_picked_for_it():
     # Closing the picker changes nothing
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.overworld.model.found == {SHOP: "Dark room"} and tracker.ui.offered == ["interior", "interior"]
+    # The picker's Clear button clears what is recorded
+    asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
+    assert tracker.overworld.model.found == {}
 
 
 def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_interior_fallen_into():
@@ -320,7 +323,14 @@ def test_the_connector_lines_setting_says_which_caves_lines_are_drawn():
     shuffled = shuffled_overworld()
     for entrance, interior in ((SHOP, "Elder House (East)"), ("Library", "Elder House (West)"), ("Sanctuary", "Bumper Cave (Top)"), ("Dam", "Bumper Cave (Bottom)")):
         shuffled.record(entrance, interior)
-    assert len(overworld.cave_lines(shuffled, None)) == 2
+    assert [line.is_under_mouse for line in overworld.cave_lines(shuffled, None)] == [False, False]
+    # The lines of the cave that the entrance under the mouse leads into are marked, to be drawn over the markers
+    hot_groups = [group for group in overworld.cave_line_groups(overworld.cave_lines(shuffled, ENTRANCES["Dam"])) if group[0].is_under_mouse]
+    ((hot_line,),) = hot_groups
+    assert {(hot_line.x, hot_line.y), (hot_line.other_x, hot_line.other_y)} == {overworld.spot_picture_point(ENTRANCES[name]) for name in ("Sanctuary", "Dam")}
+    # The markers at both ends of those lines are drawn over them, the one under the mouse last
+    raised = [marker.entrance for marker in overworld.markers(shuffled, ENTRANCES["Dam"]) if marker.is_under_mouse]
+    assert raised == ["Sanctuary", "Dam"]
     shuffled.settings["cave_lines"] = options.CAVE_LINES_ON_HOVER
     assert overworld.cave_lines(shuffled, None) == []
     # Only the lines of the cave that the entrance under the mouse leads into
@@ -334,15 +344,15 @@ def test_the_connector_lines_setting_says_which_caves_lines_are_drawn():
 
 def test_an_entrance_found_has_another_colour_while_there_is_something_inside():
     shuffled = shuffled_overworld()
-    # A fairy, a house with one check, a dungeon, and one end of a cave
-    for entrance, interior in ((SHOP, "Fairy Fountain"), ("Library", "Chicken House"), ("Blinds Hideout", "Eastern Palace"), ("Sanctuary", "Elder House (East)")):
+    # A fairy, a house with one check, and one end of a cave
+    for entrance, interior in ((SHOP, "Fairy Fountain"), ("Library", "Chicken House"), ("Sanctuary", "Elder House (East)")):
         shuffled.record(entrance, interior)
 
     def fill(entrance):
         return next(marker.look.fill for marker in overworld.markers(shuffled, None) if marker.entrance == entrance)
 
     assert fill(SHOP) == style.DOOR_LINKED
-    assert fill("Library") == fill("Blinds Hideout") == fill("Sanctuary") == style.ENTRANCE_WITH_SOMETHING_INSIDE
+    assert fill("Library") == fill("Sanctuary") == style.ENTRANCE_WITH_SOMETHING_INSIDE
     # An entrance that is not found keeps its own colour
     assert fill("Kings Grave") not in (style.DOOR_LINKED, style.ENTRANCE_WITH_SOMETHING_INSIDE)
     shuffled.progress.collected.add("Chicken House")
@@ -414,7 +424,7 @@ def test_the_map_is_saved_and_loaded_with_the_tracker_file(tracker):
     for entrance, leads_to in found.items():
         tracker.overworld.model.record(entrance, leads_to)
     saved = tracker.tracker_file()
-    assert yaml.safe_load(saved)[overworld.TAB] == {"found": found}
+    assert yaml.safe_load(saved)[overworld.TAB] == {"found": found, "icons": {}}
 
     other = new_tracker()
     other.load_data(yaml.safe_load(saved))
@@ -436,12 +446,23 @@ def test_a_file_naming_an_entrance_that_does_not_exist_is_not_loaded(tracker):
     assert tracker.overworld.model.found == {SHOP: WELL_CAVE}
 
 
-def test_a_right_click_on_an_entrance_found_forgets_where_it_leads():
-    tracker = new_tracker()
-    tracker.set_option("entrance_shuffle", True)
-    tracker.overworld.model.record(SHOP, WELL_CAVE)
+def test_a_right_click_on_an_entrance_picks_its_icon_and_the_pickers_clear_button_takes_it_off():
+    tracker = new_tracker(picks=["Hammer", "Skull", CLEAR, None])
+    model = tracker.overworld.model
+    # Without entrance shuffle there is nothing to mark
     asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
-    assert tracker.overworld.model.found == {}
+    assert tracker.ui.offered == []
+    tracker.set_option("entrance_shuffle", True)
+    model.record(SHOP, WELL_CAVE)
+    asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
+    assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
+    asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
+    assert model.icons == {SHOP: "Skull"}
+    asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
+    assert (model.found, model.icons, tracker.ui.offered) == ({SHOP: WELL_CAVE}, {}, ["entrance icon"] * 3)
+    # Closing the picker changes nothing
+    asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
+    assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
 
 
 def outside(entrance):
@@ -567,7 +588,7 @@ def test_the_desktop_picker_has_a_button_for_each_choice(window):
         offered = interior_choices(ENTRANCES[entrance].is_hole)
         picker = InteriorPicker(window, window.assets, entrance)
         buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
-        assert set(buttons) == {choice.leads_to for choice in offered.all()}
+        assert set(buttons) == {choice.leads_to for choice in offered.all()} | {CLEAR}
         # A cave or a house has a picture, which its name is drawn on
         first_pictured = offered.pictured[0].choices[0].leads_to
         assert not buttons[first_pictured].text() and not buttons[first_pictured].icon().isNull()
@@ -674,7 +695,7 @@ def test_what_is_done_in_a_dungeon_counts_outside_it(tracker):
 def count_lines(model):
     """The lines of the dungeons' counts as drawn: (the text, its picture) of each."""
     texts, pictures = overworld.dungeon_counts(model), overworld.dungeon_count_pictures(model)
-    return [(count.text, icon.picture) for count, icon in zip(texts, pictures, strict=True)]
+    return [(count.text, icon.picture.name) for count, icon in zip(texts, pictures, strict=True)]
 
 
 def test_a_dungeons_counts_are_drawn_as_a_line_for_its_checks_and_one_for_its_open_doors():
@@ -729,6 +750,102 @@ def test_hide_cleared_icons_leaves_out_collected_checks_and_found_entrances_with
     # The entrance to the chicken house is cleared once its check is collected
     model.progress.collected |= overworld.CHECKS_BY_INTERIOR["Chicken House"]
     assert WELL_CAVE not in drawn()[0]
+
+
+def test_an_entrance_found_to_lead_into_a_dungeon_has_the_dungeons_abbreviation_in_a_larger_marker():
+    model = new_overworld()
+
+    def way_in_labels(under_mouse):
+        return [text for marker in overworld.markers(model, under_mouse) for text in marker.texts]
+
+    assert way_in_labels(None) == []
+    model.record(SHOP, "Eastern Palace")
+    model.record("Library", "Desert Palace Entrance (West)")
+    model.record("Sanctuary", WELL_CAVE)
+    labels = way_in_labels(None)
+    shop_x, shop_y = overworld.spot_picture_point(ENTRANCES[SHOP])
+    library_x, library_y = overworld.spot_picture_point(ENTRANCES["Library"])
+    assert sorted((label.x, label.text) for label in labels) == sorted([(shop_x, "EP"), (library_x, "DP"), (library_x, "W")])
+    looks = {marker.entrance: marker.look for marker in overworld.markers(model, None)}
+    assert looks[SHOP].radius == looks["Library"].radius > looks["Sanctuary"].radius
+    # The lines are centred on the entrance, and every corner of every line is inside the circle
+    by_entrance = {(shop_x, shop_y): [], (library_x, library_y): []}
+    for label in labels:
+        by_entrance[next(point for point in by_entrance if point[0] == label.x)].append(label)
+    for (x, y), lines in by_entrance.items():
+        tops = [line.y - line.height * overworld.DIGIT_HEIGHT for line in lines]
+        assert (min(tops) + max(line.y for line in lines)) / 2 == pytest.approx(y)
+        for line, top in zip(lines, tops):
+            half_width = line.height * overworld.CHARACTER_WIDTH * len(line.text) / 2
+            for corner_y in (top, line.y):
+                assert math.hypot(half_width, corner_y - y) <= looks[SHOP].radius
+    # Under the mouse the circle and its text are larger
+    hot_label = next(label for label in way_in_labels(ENTRANCES[SHOP]) if label.text == "EP")
+    hot_look = next(marker.look for marker in overworld.markers(model, ENTRANCES[SHOP]) if marker.entrance == SHOP)
+    assert hot_label.height > labels[[label.text for label in labels].index("EP")].height and hot_look.radius > looks[SHOP].radius
+
+
+def test_an_entrance_found_to_lead_to_checks_has_a_chest_until_they_are_collected():
+    model = new_overworld()
+
+    def icon_at(entrance):
+        (marker,) = [marker for marker in overworld.markers(model, None) if marker.entrance == entrance]
+        return marker.icon and marker.icon.picture
+
+    for entrance, interior in ((SHOP, "Chicken House"), ("Library", "Fairy Fountain"), ("Sanctuary", "Eastern Palace")):
+        model.record(entrance, interior)
+    # Not one with no checks, nor a dungeon, which has its abbreviation
+    assert (icon_at(SHOP), icon_at("Library"), icon_at("Sanctuary")) == (drawing.Picture("item", CHEST_PICTURE), None, None)
+    # The icon the entrance is marked with is drawn in place of the chest
+    model.mark(SHOP, "Hammer")
+    assert icon_at(SHOP) == drawing.Picture("entrance_icon", "Hammer")
+    model.unmark(SHOP)
+    model.progress.collected.add("Chicken House")
+    assert icon_at(SHOP) is None
+
+
+def test_an_entrance_marked_with_an_icon_has_the_icon_on_its_marker_and_keeps_what_it_leads_to():
+    model = new_overworld()
+    shop_point = overworld.spot_picture_point(ENTRANCES[SHOP])
+
+    def shop_markers():
+        return [marker for marker in overworld.markers(model, None) if marker.entrance == SHOP]
+
+    def shop_icon():
+        # The icon is its circle's, so that the two are drawn together
+        (marker,) = [marker for marker in shop_markers() if marker.icon is not None]
+        assert (marker.icon.x, marker.icon.y) == (marker.x, marker.y)
+        return marker.icon
+
+    def marker_points():
+        return [(marker.x, marker.y) for marker in shop_markers()]
+
+    (plain_marker,) = shop_markers()
+    assert model.mark(SHOP, "Skull")
+    assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: marked Skull"
+    # The icon is on a larger circle in the marker's colours, at the entrance
+    (icon_circle,) = shop_markers()
+    assert (icon_circle.look.fill, icon_circle.look.edge) == (plain_marker.look.fill, plain_marker.look.edge)
+    assert icon_circle.look.radius > plain_marker.look.radius and marker_points() == [shop_point]
+    assert (shop_icon().x, shop_icon().y, shop_icon().picture) == (*shop_point, drawing.Picture("entrance_icon", "Skull"))
+    assert model.record(SHOP, WELL_CAVE) and model.mark(SHOP, "Hammer")
+    assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
+    assert shop_icon().picture.name == "Hammer"
+    assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: leads to {WELL_CAVE}, marked Hammer"
+    # It is on the entrance's one circle whatever the entrance leads to: over a dungeon's abbreviation, and in place
+    # of a dark room's lamp
+    for leads_to in ("Eastern Palace", overworld.DARK_ROOM):
+        model.record(SHOP, leads_to)
+        assert marker_points() == [shop_point] and shop_icon().picture.name == "Hammer"
+    assert "Lamp" not in {icon.picture.name for icon in overworld.map_icons(model, None)}
+    model.record(SHOP, WELL_CAVE)
+    restored = new_overworld()
+    restored.load(model.save())
+    assert (restored.found, restored.icons) == (model.found, model.icons)
+    # Taking the icon off and clearing what the entrance leads to each leave the other
+    assert model.unmark(SHOP) and not model.unmark(SHOP) and (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
+    assert model.mark(SHOP, "Hammer") and model.forget(SHOP) and not model.forget(SHOP)
+    assert (model.found, model.icons) == ({}, {SHOP: "Hammer"})
 
 
 def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():

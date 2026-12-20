@@ -1,7 +1,8 @@
 """The picker dialogs for icons, bosses, enemies, supertiles and what an overworld entrance leads to. After exec(),
 choice holds what was picked."""
 
-from collections.abc import Container
+from collections.abc import Container, Mapping
+from types import MappingProxyType
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
@@ -9,7 +10,7 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QTabWidget, QToolBut
 
 from gui.Doors import overworld, rooms
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, interior_choices, tile_pages
+from gui.Doors.choices import CLEAR, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, interior_choices, tile_pages
 from gui.Doors.kill_rooms import NA, PICKS
 
 
@@ -66,21 +67,34 @@ class Picker(QDialog):
 
 
 class IconPicker(Picker):
-    """Picks an icon for a door."""
+    """Picks an icon for a door of a dungeon's map, or for an entrance of the overworld's."""
 
     SIDE = 32
 
-    def __init__(self, parent, assets, ways_in, taken):
-        """ways_in: the last row, as DungeonMap.ways_in gives it. taken: entrances already on the map. Their
-        buttons are disabled."""
-        super().__init__(parent, "Annotate door")
+    def __init__(
+        self,
+        parent,
+        assets,
+        ways_in: Mapping[str, int] = MappingProxyType({}),
+        taken: Container[str] = (),
+        title: str = "Annotate door",
+        has_clear_button: bool = False,
+    ):
+        """ways_in: the last row, as DungeonMap.ways_in gives it. An entrance of the overworld has none. taken:
+        entrances already on the map. Their buttons are disabled. has_clear_button: a Clear button, which gives
+        CLEAR, is at the right end of the last row of icons, which is not full."""
+        super().__init__(parent, title)
+        if has_clear_button:
+            last_column = max(len(names) for names in ICON_ROWS) - 1
+            self.grid.addWidget(self._button(CLEAR, None, 0), len(ICON_ROWS) - 1, last_column - 1, 1, 2, Qt.AlignmentFlag.AlignRight)
         picture_button_size = QSize()
         for row, names in enumerate(ICON_ROWS):
             for column, name in enumerate(names):
                 picture_button = self._button(name, assets.icon(name), self.SIDE)
                 picture_button_size = picture_button.sizeHint()
                 self.grid.addWidget(picture_button, row, column)
-        self.grid.setRowMinimumHeight(len(ICON_ROWS), 8)  # a gap above the ways_in row
+        if ways_in:
+            self.grid.setRowMinimumHeight(len(ICON_ROWS), 8)  # a gap above the ways_in row
         for name, column in ways_in.items():
             picture = None if name in WAY_IN_TEXTS else assets.icon(name)
             button = self._button(name, picture, self.SIDE, name in taken, WAY_IN_TEXTS.get(name))
@@ -130,6 +144,8 @@ class InteriorPicker(Picker):
             grid.setSpacing(2)
             self.grid.addLayout(grid, next_row, 0, Qt.AlignmentFlag.AlignLeft)
             next_row += 1
+        # Below the grids, a button that gives CLEAR
+        self.grid.addWidget(self._button(CLEAR, None, 0), next_row, 0, Qt.AlignmentFlag.AlignRight)
 
     def _with_text(self, picture: QPixmap, text: str) -> QPixmap:
         """A square of INTERIOR_PICTURE_SIDE with picture at the top of it, so that the text covers less of it, and

@@ -5,6 +5,7 @@ import asyncio
 import functools
 
 import grpc
+import yaml
 from PySide6.QtCore import QPointF
 
 import sni_tracker
@@ -803,11 +804,24 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     assert not window.panels.controls["pottery_mode"].isEnabled()
     # A pot emptied is collected like any check, so it is kept with the map and gone with it
     assert pots[0].name in tracker.tracker_data()["collected"]
+    read_from_game = tracker.game_drops
     tracker._clear_map()
+    # The table is gone with the map too, until the game's next reading gives it again
+    assert tracker.drops_left(room) == pots
+    tracker.drop_checks_read(read_from_game)
     assert tracker.drops_left(room) == chosen
-    # Once the game is no longer read, it goes by Pottery again
+    # The table is kept with the map once the game is no longer read: saved in its file, and loaded from it
     tracker.connected = False
-    assert tracker.drops_left(room) == pots and window.panels.controls["pottery_mode"].isEnabled()
+    assert tracker.drops_left(room) == chosen and window.panels.controls["pottery_mode"].isEnabled()
+    saved = tracker.tracker_file()
+    tracker._clear_map()
+    # A map with no table goes by Pottery again
+    assert tracker.drops_left(room) == pots
+    tracker.load_data(yaml.safe_load(saved))
+    assert tracker.drops_left(room) == chosen
+    # So does one whose Pottery is set by hand
+    tracker.set_option("pottery_mode", "dungeon")
+    assert tracker.drops_left(room) == pots
 
 
 def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker):

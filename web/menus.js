@@ -196,8 +196,8 @@ const inRows = (choices, across) => choices.map((choice, place) => ({ ...choice,
 // row as fit in the window's width, and at most as many as their columns say
 // size: side of a choice's button, in CSS pixels. pixels: false to scale the pictures smoothly instead of as pixel art
 // cancelInLastRow: put Cancel at the right end of the last row of choices instead of below it, for a picker whose last
-// row is never full
-function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLastRow = false } = {}) {
+// row is never full. clear: the value that a Clear button beside Cancel gives, or null for no such button
+function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLastRow = false, clear = null } = {}) {
   const dialog = $("picker"), tabs = dialog.querySelector(".picker-tabs");
   dialog.classList.toggle("cancel-in-last-row", cancelInLastRow);
   let picked = null;
@@ -231,7 +231,11 @@ function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLas
   dialog.style.setProperty("--choice-size", `${size}px`);
   tabs.replaceChildren(...(pages.length > 1 ? pages.map((page, number) => element("button", { textContent: page.title, onclick: () => showPage(number) })) : []));
   showPage(first);
-  dialog.querySelector(".answers button").onclick = () => dialog.close();
+  const pick = (value) => { picked = value; dialog.close(); };
+  dialog.querySelector(".answers").replaceChildren(
+    ...(clear === null ? [] : [element("button", { textContent: "Clear", onclick: () => pick(clear) })]),
+    element("button", { textContent: "Cancel", onclick: () => dialog.close() }),
+  );
   dialog.showModal();
   // showModal focuses the first choice, which the browser can draw a focus ring around: no choice is picked yet
   dialog.focus();

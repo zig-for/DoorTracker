@@ -15,6 +15,11 @@ def icon_path(name: str) -> str:
     return f"icons/{name.replace('/', ' of ')}.png"
 
 
+def entrance_icon_path(name: str) -> str:
+    """The file of gui/Doors/pictures.py's entrance_icon."""
+    return f"entrance_icons/{name.replace('/', ' of ')}.png"
+
+
 def item_path(picture: str) -> str:
     """A picture in the items panel, by its name in gui/Doors/items.py."""
     return f"items/{picture}.png"

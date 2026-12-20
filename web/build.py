@@ -35,7 +35,7 @@ from data.doors_sprite_data import CHICKEN, POT, all_icons  # noqa: E402
 from gui.Doors import bosses, items, kill_rooms, overworld, pictures  # noqa: E402
 from gui.Doors.rooms import SUPERTILES, has_dead_rooms  # noqa: E402
 from gui.Doors.choices import INTERIOR_PICTURE_SIDE  # noqa: E402
-from pictures import boss_path, icon_path, interior_path, item_path, number_path, room_path, world_paths  # noqa: E402
+from pictures import boss_path, entrance_icon_path, icon_path, interior_path, item_path, number_path, room_path, world_paths  # noqa: E402
 
 
 def build_python() -> None:
@@ -80,6 +80,9 @@ def build_pictures() -> None:
         icon = pictures.icon(name)
         if icon is not None:
             icon.save(DIST / icon_path(name))
+    (DIST / "entrance_icons").mkdir()
+    for name in overworld.ENTRANCE_ICONS:
+        pictures.entrance_icon(name).save(DIST / entrance_icon_path(name))
     (DIST / "items").mkdir()
     slots = [slot for slot, _place in items.PLACES]
     names = {items.PICTURE_NAMES.get(item, item) for slot in slots for item in slot.items}

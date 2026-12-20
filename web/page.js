@@ -46,6 +46,8 @@ globalThis.page = {
   pickEnemy() { return pickPicture("Enemy", [{ groups: [inRows(contents.enemies, 10)] }], 48); },
   // The ways in take at most half of the last row, which leaves the rest of it for Cancel
   pickIcon(waysIn) { return pickPicture("Annotate door", [{ groups: [contents.icons, JSON.parse(waysIn)] }], 40, { cancelInLastRow: true }); },
+  // The last row of icons is not full either
+  pickEntranceIcon(clear) { return pickPicture("Annotate entrance", [{ groups: [contents.icons] }], 40, { cancelInLastRow: true, clear }); },
   async pickTile(name, unavailableTiles) {
     const unavailable = new Set(JSON.parse(unavailableTiles).map(String));
     const pages = contents.tilePages.map(({ title, groups }) => ({
@@ -57,14 +59,14 @@ globalThis.page = {
     return tile && JSON.stringify(tile);
   },
   // groups: the ways into dungeons, the kinds, and then a {heading, choices} for each group of choices that have a
-  // picture. pictureSide: of the square that such a picture is fitted in
-  pickInterior(entrance, groups, pictureSide) {
+  // picture. pictureSide: of the square that such a picture is fitted in. clear: what the Clear button gives
+  pickInterior(entrance, groups, pictureSide, clear) {
     const [dungeons, kinds, ...pictured] = JSON.parse(groups);
     // A pictured choice has the picture, its padding and its border
     const pictureButton = pictureSide + 6;
     const pictureGroups = pictured.map((group) => ({ ...group, columnWidth: pictureButton, rowHeight: pictureButton, wrap: true }));
     const page = { groups: [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }, ...pictureGroups] };
-    return pickPicture(`${entrance} leads to`, [page], 40, { pixels: false });
+    return pickPicture(`${entrance} leads to`, [page], 40, { pixels: false, clear });
   },
   showMenu(entries, pictures) { return showContextMenu(...menuAt, JSON.parse(entries), JSON.parse(pictures)); },
   highlightDungeon(name) { for (const tab of $("tabs").children) tab.classList.toggle("player", tab.dataset.name === name); },
@@ -464,7 +466,8 @@ function drawDoorsAndChecks() {
 }
 
 // Draws a door's dot, or an entrance's marker on the overworld, centred on (x, y) and in the dot's colours
-function drawDot(x, y, { fill, edge, corners }, radius, outline) {
+// Makes the outline of a dot the context's path
+function traceDot(x, y, corners, radius) {
   context.beginPath();
   // A hole and where one lands have corners, given for a radius of 1. Any other dot is a circle
   if (corners.length) {
@@ -473,6 +476,10 @@ function drawDot(x, y, { fill, edge, corners }, radius, outline) {
   } else {
     context.arc(x, y, radius, 0, 2 * Math.PI);
   }
+}
+
+function drawDot(x, y, { fill, edge, corners }, radius, outline) {
+  traceDot(x, y, corners, radius);
   context.fillStyle = fill;
   context.strokeStyle = edge;
   context.lineWidth = outline;
@@ -656,6 +663,16 @@ function drawPastOverworldPicture(image, [left, top, width], fills) {
 
 let mapTextFontAsked = false; // whether the font of the overworld's text has been asked for
 
+// A picture on the overworld, on its circle if it has one
+function drawMapIcon(icon) {
+  if (icon.disc) drawDot(icon.x, icon.y, icon.disc, icon.disc.radius, icon.disc.outline);
+  const item = picture(icon.picture);
+  if (!item) return;
+  // As large as fits in the square with the picture's own proportions
+  const scale = icon.side / Math.max(item.width, item.height);
+  context.drawImage(item, icon.x - item.width * scale / 2, icon.y - item.height * scale / 2, item.width * scale, item.height * scale);
+}
+
 // A line of text on the overworld, with an outline, centred on its x with its baseline on its y
 function drawMapText(text) {
   context.textAlign = "center";
@@ -691,10 +708,10 @@ function drawOverworld() {
     drawPastOverworldPicture(image, view.pictureWithBorder, view.fillsPastPicture);
     context.drawImage(image, ...view.pictureWithBorder);
   }
-  context.lineCap = context.lineJoin = "round";
-  for (const group of view.caveLineGroups) {
+  const drawLineGroup = (group) => {
     // The group's lines in the colour of their edge, wider, and then all of them in their own colour on top: lines
     // that meet have no edge between them. Their chevrons are drawn over them
+    context.lineCap = context.lineJoin = "round";
     for (const isEdge of [true, false]) {
       for (const line of group) {
         context.strokeStyle = isEdge ? line.edge : line.colour;
@@ -716,21 +733,34 @@ function drawOverworld() {
       }
       context.stroke();
     }
-  }
-  context.lineCap = "butt";
-  context.lineJoin = "miter";
-  // The one the mouse is over is drawn after all the others, on top of them
+    context.lineCap = "butt";
+    context.lineJoin = "miter";
+  };
+  // What the mouse is over is drawn after all the others, on top of them: the lines of the cave or dungeon that the
+  // entrance under the mouse leads into, and then that entrance's marker
   for (const isUnderMouse of [false, true]) {
     const drawnNow = (drawn) => drawn.is_under_mouse === isUnderMouse;
+    view.caveLineGroups.filter((group) => group[0].is_under_mouse === isUnderMouse).forEach(drawLineGroup);
     for (const check of view.checks.filter(drawnNow)) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
-    for (const dot of view.dots.filter(drawnNow)) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
-    for (const icon of view.icons.filter(drawnNow)) {
-      if (icon.disc) drawDot(icon.x, icon.y, icon.disc, icon.disc.radius, icon.disc.outline);
-      const item = picture(icon.picture);
-      if (item) context.drawImage(item, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
+    for (const dot of view.dots.filter(drawnNow)) {
+      // What a marker holds is drawn with it, so that a marker over it covers both
+      drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
+      dot.texts.forEach(drawMapText);
+      if (!dot.icon) continue;
+      // The icon is cut to the dot's shape, and the dot's outline is drawn again over it
+      context.save();
+      traceDot(dot.x, dot.y, dot.corners, dot.radius);
+      context.clip();
+      drawMapIcon(dot.icon);
+      context.restore();
+      traceDot(dot.x, dot.y, dot.corners, dot.radius);
+      context.strokeStyle = dot.edge;
+      context.lineWidth = dot.outline;
+      context.stroke();
     }
+    view.icons.filter(drawnNow).forEach(drawMapIcon);
   }
-  for (const count of view.dungeonCounts) drawMapText(count);
+  view.dungeonCounts.forEach(drawMapText);
   drawPlayer(view.player, view.playerHead);
   // What the entrance under the mouse leads to, on top of everything else
   const preview = view.interiorPreview;

@@ -19,7 +19,7 @@ from pyodide.ffi import JsException
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
+from gui.Doors.choices import CLEAR, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge, GraphModel
 from gui.Doors.kill_rooms import NA, PICKS
 from gui.Doors.mouse import Hit
@@ -27,11 +27,12 @@ from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
-from pictures import boss_path, enemy_path, icon_path, interior_path, item_path, number_path, room_path, world_paths
+from pictures import boss_path, enemy_path, entrance_icon_path, icon_path, interior_path, item_path, number_path, room_path, world_paths
 
 SNI_PORT = 8190  # SNI's gRPC-web port
 LEFT_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON = 0, 1, 2  # MouseEvent.button values
-PICTURE_PATHS = {"icon": icon_path, "item": item_path, "boss": boss_path, "enemy": enemy_path}  # Picture.kind -> the function that returns a picture's path
+# Picture.kind -> the function that returns a picture's path
+PICTURE_PATHS = {"icon": icon_path, "item": item_path, "boss": boss_path, "enemy": enemy_path, "entrance_icon": entrance_icon_path}
 
 
 def picture_path(picture: drawing.Picture | None) -> str | None:
@@ -187,7 +188,10 @@ class Page:
                 for grid in offered.pictured
             ),
         ]
-        return await js_page.pickInterior(entrance, json.dumps(groups), INTERIOR_PICTURE_SIDE) or None
+        return await js_page.pickInterior(entrance, json.dumps(groups), INTERIOR_PICTURE_SIDE, CLEAR) or None
+
+    async def pick_entrance_icon(self) -> str | None:
+        return await js_page.pickEntranceIcon(CLEAR) or None
 
     async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:
         picture_paths = {entry: item_path(name) for entry, name in (pictures or {}).items()}
@@ -571,8 +575,18 @@ class Page:
             }
             for square in overworld.check_squares(model, self._spot_under_mouse)
         ]
+        def icon_drawn(icon: overworld.MapIcon) -> dict:
+            return {**dataclasses.asdict(icon), "picture": picture_path(icon.picture)}
+
         dots = [
-            {"x": marker.x, "y": marker.y, "is_under_mouse": marker.is_under_mouse, **dataclasses.asdict(marker.look)}
+            {
+                "x": marker.x,
+                "y": marker.y,
+                "is_under_mouse": marker.is_under_mouse,
+                **dataclasses.asdict(marker.look),
+                "texts": [dataclasses.asdict(text) for text in marker.texts],
+                "icon": None if marker.icon is None else icon_drawn(marker.icon),
+            }
             for marker in overworld.markers(model, self._spot_under_mouse)
         ]
         preview = overworld.interior_preview(model, self._spot_under_mouse)
@@ -599,10 +613,7 @@ class Page:
                 ],
                 "checks": checks,
                 "dots": dots,
-                "icons": [
-                    {**dataclasses.asdict(icon), "picture": item_path(icon.picture)}
-                    for icon in overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
-                ],
+                "icons": [icon_drawn(icon) for icon in overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)],
                 "dungeonCounts": [dataclasses.asdict(count) for count in overworld.dungeon_counts(model)],
                 "player": overworld.player_on_picture(model),
                 "playerHead": None if head is None else base64.b64encode(head).decode(),
