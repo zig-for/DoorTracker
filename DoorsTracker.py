@@ -32,11 +32,12 @@ from PySide6.QtWidgets import (
 )
 
 from gui import files
-from gui.Doors import link_sprite, overworld, rooms
+from gui.Doors import caves, link_sprite, overworld, rooms
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, OPTIONS, TRACKING_BUTTONS
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Storage, Tracker
 from gui.qt.graph_page import Assets, GraphPage, wait_cursor
 from gui.qt.items_panel import picture
+from gui.qt.caves_page import CavesPage
 from gui.qt.overworld_page import OverworldPage
 from gui.qt.pickers import BossPicker, EgPicker, EnemyPicker, IconPicker, InteriorPicker
 from gui.qt.settings_panel import SettingsPanels
@@ -80,7 +81,7 @@ class MainWindow(QMainWindow):
         self._save_timer.timeout.connect(self._autosave_due)
         self._player_heads: dict[bytes, QPixmap] = {}  # sprite bytes -> pixmap. A cache for player_head
         self.pages: dict[str, GraphPage] = {}  # dungeon name -> its page, in tab order
-        self._tab_names: list[str] = []  # the name of each tab in order: the overworld, then the dungeons
+        self._tab_names: list[str] = []  # the name of each tab in order: the overworld, the caves, then the dungeons
         self.tracker = Tracker(self, storage, args)
         settings = self.tracker.settings
         geometry = None if args.size else settings["window"]
@@ -129,6 +130,8 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.overworld_page = OverworldPage(self, self.tracker.overworld)
         self._add_tab(overworld.TAB, self.overworld_page)
+        self.caves_page = CavesPage(self, self.tracker)
+        self._add_tab(caves.TAB, self.caves_page)
         for name, dungeon in self.tracker.maps.items():
             self.pages[name] = GraphPage(self, dungeon, self.assets, use_gl=not args.no_gl)
             self._add_tab(name, self.pages[name])
@@ -372,6 +375,7 @@ class MainWindow(QMainWindow):
 
     def overworld_changed(self) -> None:
         self.overworld_page.map_changed()
+        self.caves_page.map_changed()  # the settings that make checks of pots and enemies are the overworld's
 
     def held_changed(self) -> None:
         for page in self.pages.values():
@@ -382,6 +386,7 @@ class MainWindow(QMainWindow):
         for page in self.pages.values():
             page.scene.update()
         self.overworld_page.map_changed()
+        self.caves_page.map_changed()
 
     def player_head(self) -> QPixmap | None:
         """The player's head sprite as a pixmap. None if tracker.player_head is None. The player is then drawn as a cross."""

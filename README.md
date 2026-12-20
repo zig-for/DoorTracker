@@ -89,6 +89,7 @@ The `Seed`, `View` and `Tracking` tabs at the top right corner of the map open t
   - Click a square to mark it collected, right click to take that back
   - Seed -> `Pottery`, `Enemy Drops` - Show how many pots and enemy drops are left in each room, and in each cave on the overworld. When auto-tracking, the game says which are checks
   - Click a cave's count to take one off, right click to put one back
+  - Caves tab - Each cave's pots and enemies that are checks, in their rooms. Click one to mark it collected, right click to take that back
   - Drops into a dungeon and the sanctuary mirror route show a question mark, and are not counted as a way in, until you use one or click it
   - The panel in the bottom right shows your items and keys
 - View -> FPS - At the right, above the tabs: how many times the tab in view was drawn in the last second, and how long the last drawing took. The map is only drawn when something changes, so it reads 0 when nothing is happening

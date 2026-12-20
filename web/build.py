@@ -32,7 +32,7 @@ import gui.Doors.mouse  # noqa: E402, F401
 import gui.Doors.tracker  # noqa: E402, F401
 import gui.Doors.view  # noqa: E402, F401
 from data.doors_sprite_data import CHICKEN, POT, all_icons  # noqa: E402
-from gui.Doors import bosses, items, kill_rooms, overworld, pictures  # noqa: E402
+from gui.Doors import bosses, caves, items, kill_rooms, overworld, pictures  # noqa: E402
 from gui.Doors.rooms import SUPERTILES, has_dead_rooms  # noqa: E402
 from gui.Doors.choices import INTERIOR_PICTURE_SIDE  # noqa: E402
 from pictures import boss_path, entrance_icon_path, icon_path, interior_path, item_path, number_path, room_path, world_paths  # noqa: E402
@@ -71,6 +71,8 @@ def build_pictures() -> None:
             pictures.room(whole, tile).save(DIST / room_path(tile), lossless=True)
             if has_dead_rooms(tile):
                 pictures.room(whole, tile, trimmed=True).save(DIST / room_path(tile, trimmed=True), lossless=True)
+        for cave_room in caves.ROOMS:
+            pictures.room(whole, cave_room.tile).save(DIST / room_path(cave_room.tile), lossless=True)
         (DIST / "interiors").mkdir()
         for name in pictures.INTERIOR_ROOMS:
             # Twice the size it is shown at, for a screen with two device pixels to a CSS pixel

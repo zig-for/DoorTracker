@@ -9,8 +9,10 @@ let settings = {}; // a copy of tracker.settings
 let scene = { rooms: [], icons: [], links: [] };
 let positions = { rooms: [], player: null, pushes: [], links: [] };
 const cameras = {}; // dungeon name -> {x, y, zoom}. (x, y) is the centre of the view, in world coordinates
-let shown = null; // name of the dungeon shown. null while the overworld's map is shown
-let overworldShown = false;
+let shown = null; // name of the dungeon shown. null while the overworld's map or the Caves tab is shown
+// "overworld" or "caves" while that tab is shown: what page.py's methods for the tab begin with. null while a dungeon
+// is shown. Each of the two is drawn to fit the canvas, and has no camera
+let fittedTab = null;
 let sceneStale = false, positionsStale = false, heldStale = true, hoverStale = false, frameAsked = false;
 let optionsToSet = {}; // settings changed in the panels since the last frame
 let frameTimes = [], drawMs = 0;
@@ -37,7 +39,7 @@ globalThis.page = {
     cameras[name] = { x, y, zoom };
     if (name === shown) redraw();
   },
-  overworldChanged() { if (overworldShown) redraw(); },
+  overworldChanged() { if (fittedTab) redraw(); },
   heldChanged() { heldStale = true; page.mapChanged(); },
   ask(title, text, answers, isWarning) { return askQuestion(title, text, JSON.parse(answers), { isHtml: isWarning, isWarning }); },
   warn(title, text) { askQuestion(title, text, ["OK"]); },
@@ -157,7 +159,7 @@ function refresh() {
 
 function frame() {
   frameAsked = false;
-  if (!shown && !overworldShown) return;
+  if (!shown && !fittedTab) return;
   // A slider can fire several times per frame, and each set_option lays the map out again. Only apply the last value
   const changes = Object.entries(optionsToSet);
   optionsToSet = {};
@@ -166,7 +168,7 @@ function frame() {
     heldStale = false;
     showHeld(JSON.parse(ui.held()));
   }
-  if (overworldShown) return drawOverworld();
+  if (fittedTab) return fittedTab === "caves" ? drawCaves() : drawOverworld();
   if (settings.simulate) {
     dungeon.model.settle(3);
     positionsStale = true;
@@ -780,21 +782,43 @@ function drawOverworld() {
   $("hover").textContent = view.status;
 }
 
-// event: the pointer's, or null when the mouse has left the canvas
-function overworldMouseMoved(event) {
-  const spotChanged = event ? ui.overworld_mouse_moved(event.offsetX, event.offsetY, ...overworldView()) : ui.overworld_mouse_left();
-  if (spotChanged) redraw();
+// ---------------------------------------------------------------- the Caves tab
+// page.py's caves_ methods supply what to draw, in CSS pixels, and handle the clicks. Each takes overworldView()
+
+function drawCaves() {
+  const view = JSON.parse(ui.caves_scene(...overworldView()));
+  clearCanvas(view.background);
+  context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  for (const room of view.rooms) {
+    const supertile = picture(room.picture);
+    if (supertile) context.drawImage(supertile, ...room.part, room.x, room.y, room.width, room.height);
+  }
+  view.names.forEach(drawMapText);
+  for (const square of view.collected) drawSquare(square.x, square.y, square.side, square.fill, square.edge, square.outline);
+  view.pictures.forEach(drawMapIcon);
+  $("hover").textContent = view.status;
 }
 
-// The button that went down on the overworld's map and has not come up yet, as its MouseEvent.button. null if none
-let overworldButtonDown = null;
+// ---------------------------------------------------------------- the mouse on the overworld's map and the Caves tab
 
-async function overworldButtonReleased(event) {
-  const clicked = overworldButtonDown === event.button;
-  overworldButtonDown = null;
+// event: the pointer's, or null when the mouse has left the canvas
+function fittedTabMouseMoved(event) {
+  const moved = ui[`${fittedTab}_mouse_moved`], left = ui[`${fittedTab}_mouse_left`];
+  const changed = event ? moved(event.offsetX, event.offsetY, ...overworldView()) : left();
+  if (changed) redraw();
+}
+
+// The button that went down on one of the two and has not come up yet, as its MouseEvent.button. null if none
+let fittedTabButtonDown = null;
+
+async function fittedTabButtonReleased(event) {
+  const clicked = fittedTabButtonDown === event.button;
+  fittedTabButtonDown = null;
   if (!clicked) return;
   menuAt = [event.clientX, event.clientY];
-  await ui.overworld_click(event.button, event.offsetX, event.offsetY, ...overworldView());
+  await ui[`${fittedTab}_click`](event.button, event.offsetX, event.offsetY, ...overworldView());
 }
 
 // ---------------------------------------------------------------- mouse
@@ -885,7 +909,7 @@ const ready = () => cameras[shown];
 // gui/Doors/mouse.py decides what a click does. It is passed the hit computed at pointerdown, not at pointerup
 
 canvas.onpointerdown = (event) => {
-  if (overworldShown) overworldButtonDown = event.button;
+  if (fittedTab) fittedTabButtonDown = event.button;
   if (!ready() || press) return;
   if (event.button === 1) event.preventDefault(); // prevent middle-click autoscroll
   mouseMoved([event.offsetX, event.offsetY]);
@@ -897,7 +921,7 @@ canvas.onpointerdown = (event) => {
 // Only the pointer that started the press is tracked, so a second finger is ignored. A mouse's buttons share one pointer
 const pressedBy = (event) => press?.pointer === event.pointerId;
 canvas.onpointermove = (event) => {
-  if (overworldShown) return overworldMouseMoved(event);
+  if (fittedTab) return fittedTabMouseMoved(event);
   if (!ready()) return;
   if (!press) return mouseMoved([event.offsetX, event.offsetY]);
   if (!pressedBy(event)) return;
@@ -910,7 +934,7 @@ canvas.onpointermove = (event) => {
 };
 // With two buttons down, pointerup only fires when the last one is released. That ends the press, whichever button it is
 canvas.onpointerup = async (event) => {
-  if (overworldShown) return overworldButtonReleased(event);
+  if (fittedTab) return fittedTabButtonReleased(event);
   if (!pressedBy(event)) return;
   const clicked = !press.moved && event.button === press.button ? event.button : null;
   press = null;
@@ -925,7 +949,7 @@ canvas.onpointercancel = async (event) => {
   await ui.release(null, 0, 0);
 };
 canvas.onpointerleave = () => {
-  if (overworldShown) overworldMouseMoved(null);
+  if (fittedTab) fittedTabMouseMoved(null);
   else if (ready() && !press) mouseMoved(null);
 };
 canvas.onwheel = (event) => {
@@ -946,12 +970,12 @@ new ResizeObserver(redraw).observe(canvas);
 
 // ---------------------------------------------------------------- menus
 
-// name: a dungeon's, or the overworld's tab
+// name: a dungeon's, the overworld's tab or the Caves tab
 function showTab(name) {
-  overworldShown = name === contents.overworld.tab;
-  overworldButtonDown = null;
-  shown = overworldShown ? null : name;
-  dungeon = overworldShown ? null : tracker.maps.get(name);
+  fittedTab = name === contents.overworld.tab ? "overworld" : name === contents.caves.tab ? "caves" : null;
+  fittedTabButtonDown = null;
+  shown = fittedTab ? null : name;
+  dungeon = fittedTab ? null : tracker.maps.get(name);
   tracker.show(name);
   for (const tab of $("tabs").children) tab.classList.toggle("on", tab.dataset.name === name);
   // Clear the previous tab's hover text and tooltip. Drawing the new tab sets them again
@@ -1120,7 +1144,7 @@ async function start() {
     item.setAttribute("role", "menuitem");
     return item;
   }));
-  const tabNames = [contents.overworld.tab, ...contents.dungeons];
+  const tabNames = [contents.overworld.tab, contents.caves.tab, ...contents.dungeons];
   $("tabs").append(...tabNames.map((name) => {
     const tab = element("button", { textContent: name.replaceAll("_", " "), onclick: () => showTab(name) });
     tab.dataset.name = name;
