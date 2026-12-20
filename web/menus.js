@@ -194,6 +194,7 @@ const inRows = (choices, across) => choices.map((choice, place) => ({ ...choice,
 // A group can also be {choices, columnWidth, rowHeight, heading, wrap}, for a grid whose buttons are that size instead
 // of `size`, and which has that heading above it if one is given. wrap: the choices are in their order, as many to a
 // row as fit in the window's width, and at most as many as their columns say
+// Or a group is {beside: [groups, groups, ...]}: each list of groups is a column, and the columns are side by side
 // size: side of a choice's button, in CSS pixels. pixels: false to scale the pictures smoothly instead of as pixel art
 // cancelInLastRow: put Cancel at the right end of the last row of choices instead of below it, for a picker whose last
 // row is never full
@@ -215,6 +216,7 @@ function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLas
   };
   // The elements of a group: its heading, if it has one, and its grid. A group with no choices has none
   const buildGroup = (group) => {
+    if (group.beside) return [element("div", { className: "beside" }, ...group.beside.map((groups) => element("div", {}, ...groups.flatMap(buildGroup))))];
     const { choices = group, columnWidth = size, rowHeight = size, heading, wrap = false } = group;
     if (!choices.length) return [];
     const grid = element("div", { className: wrap ? "group wrap" : "group" }, ...choices.map(buildChoice));

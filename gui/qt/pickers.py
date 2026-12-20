@@ -5,7 +5,7 @@ from collections.abc import Container
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QTabWidget, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QTabWidget, QToolButton, QVBoxLayout, QWidget
 
 from gui.Doors import overworld, rooms
 from gui.Doors.bosses import BOSSES
@@ -110,8 +110,22 @@ class InteriorPicker(Picker):
             dungeons.addWidget(button, choice.row, choice.column)
         for choice in offered.kinds:
             kinds.addWidget(self._button(choice.leads_to, None, 0), choice.row, choice.column)
-        # Each grid with the heading above it, or None for no heading
-        grids: list[tuple[str | None, QGridLayout]] = [(None, dungeons), (None, kinds), (None, icons)]
+        # The dungeons above the kinds, and the icons to the right of both
+        dungeons_and_kinds = QVBoxLayout()
+        dungeons_and_kinds.setSpacing(self.GAP_BETWEEN_GRIDS)
+        for grid in (dungeons, kinds):
+            if grid.count():
+                grid.setSpacing(2)
+                dungeons_and_kinds.addLayout(grid)
+        dungeons_and_kinds.addStretch()
+        icons.setSpacing(2)
+        beside_icons = QHBoxLayout()
+        beside_icons.setSpacing(2 * self.GAP_BETWEEN_GRIDS)
+        beside_icons.addLayout(dungeons_and_kinds)
+        beside_icons.addLayout(icons)
+        beside_icons.addStretch()
+        # Each layout with the heading above it, or None for no heading
+        grids: list[tuple[str | None, QLayout]] = [(None, beside_icons)]
         for pictured_grid in offered.pictured:
             grid = QGridLayout()
             for choice in pictured_grid.choices:
@@ -129,7 +143,8 @@ class InteriorPicker(Picker):
             if heading:
                 self.grid.addWidget(QLabel(heading), next_row, 0)
                 next_row += 1
-            grid.setSpacing(2)
+            if grid is not beside_icons:
+                grid.setSpacing(2)
             self.grid.addLayout(grid, next_row, 0, Qt.AlignmentFlag.AlignLeft)
             next_row += 1
 

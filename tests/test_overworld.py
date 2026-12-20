@@ -416,7 +416,7 @@ def test_the_map_is_saved_and_loaded_with_the_tracker_file(tracker):
     for entrance, leads_to in found.items():
         tracker.overworld.model.record(entrance, leads_to)
     saved = tracker.tracker_file()
-    assert yaml.safe_load(saved)[overworld.TAB] == {"found": found}
+    assert yaml.safe_load(saved)[overworld.TAB] == {"found": found, "icons": {}}
 
     other = new_tracker()
     other.load_data(yaml.safe_load(saved))
@@ -762,19 +762,47 @@ def test_an_entrance_found_to_lead_into_a_dungeon_has_the_dungeons_abbreviation_
     assert hot_label.height > labels[[label.text for label in labels].index("EP")].height and hot_look.radius > looks[SHOP].radius
 
 
-def test_an_entrance_marked_with_an_icon_has_the_icon_in_place_of_its_marker():
+def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keeps_what_it_leads_to():
     model = new_overworld()
-    assert model.record(SHOP, "Hookshot")
-    icons = [icon for icon in overworld.map_icons(model, None) if icon.is_door_icon]
-    assert [(icon.x, icon.y, icon.picture) for icon in icons] == [(*overworld.spot_picture_point(ENTRANCES[SHOP]), "Hookshot")]
-    assert SHOP not in {marker.entrance for marker in overworld.markers(model, None)}
-    assert overworld.interior_preview(model, ENTRANCES[SHOP]) is None
-    assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: marked Hookshot"
-    # An icon is not an interior that only one entrance leads to
-    assert model.interiors_found() == frozenset()
+    shop_point = overworld.spot_picture_point(ENTRANCES[SHOP])
+
+    def shop_markers():
+        return [marker for marker in overworld.markers(model, None) if marker.entrance == SHOP]
+
+    def shop_icon():
+        (icon,) = [icon for icon in overworld.map_icons(model, None) if icon.picture in ("Skull", "Hammer")]
+        return icon
+
+    def marker_points():
+        return [(marker.x, marker.y) for marker in shop_markers()]
+
+    (plain_marker,) = shop_markers()
+    assert model.record(SHOP, "Skull")
+    assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: marked Skull"
+    # The icon is on a larger circle in the marker's colours, at the entrance
+    (icon_circle,) = shop_markers()
+    assert (icon_circle.look.fill, icon_circle.look.edge) == (plain_marker.look.fill, plain_marker.look.edge)
+    assert icon_circle.look.radius > plain_marker.look.radius and marker_points() == [shop_point]
+    assert (shop_icon().x, shop_icon().y, shop_icon().picture, shop_icon().is_door_icon) == (*shop_point, "Skull", True)
+    # An item has its picture from the items panel
+    assert model.record(SHOP, WELL_CAVE) and model.record(SHOP, "Hammer")
+    assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
+    assert (shop_icon().picture, shop_icon().is_door_icon) == ("Hammer", False)
+    assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: leads to {WELL_CAVE}, marked Hammer"
+    # Beside a dungeon's abbreviation or a dark room's lamp, the icon's circle is to the right of that one
+    for leads_to in ("Eastern Palace", overworld.DARK_ROOM):
+        model.record(SHOP, leads_to)
+        icon = shop_icon()
+        assert icon.x > shop_point[0] and icon.y == shop_point[1] and (icon.x, icon.y) in marker_points()
+    assert len(shop_markers()) == 1  # a dark room has no other marker
+    model.record(SHOP, WELL_CAVE)
     restored = new_overworld()
     restored.load(model.save())
-    assert restored.found == {SHOP: "Hookshot"}
+    assert (restored.found, restored.icons) == (model.found, model.icons)
+    # Picking the icon again takes it off. Clearing an entrance clears both
+    assert model.record(SHOP, "Hammer") and (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
+    assert model.record(SHOP, "Hammer") and model.forget(SHOP) and not model.found and not model.icons
+    assert model.record(SHOP, "Hammer") and model.forget(SHOP) and not model.icons
 
 
 def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():

@@ -63,7 +63,8 @@ globalThis.page = {
     // A pictured choice has the picture, its padding and its border
     const pictureButton = pictureSide + 6;
     const pictureGroups = pictured.map((group) => ({ ...group, columnWidth: pictureButton, rowHeight: pictureButton, wrap: true }));
-    const page = { groups: [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }, icons, ...pictureGroups] };
+    const leftColumn = [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }];
+    const page = { groups: [{ beside: [leftColumn, [{ choices: icons, columnWidth: 28, rowHeight: 28 }]] }, ...pictureGroups] };
     return pickPicture(`${entrance} leads to`, [page], 40, { pixels: false });
   },
   showMenu(entries, pictures) { return showContextMenu(...menuAt, JSON.parse(entries), JSON.parse(pictures)); },

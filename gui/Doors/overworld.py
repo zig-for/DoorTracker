@@ -22,11 +22,12 @@ from typing import Any
 
 from data.interior_rooms import interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
+from data.doors_sprite_data import CHICKEN
 from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.door_icons import ICON_ROWS
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
-from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
+from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, ITEMS, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
@@ -71,7 +72,7 @@ CHECK_GROUP_OFFSETS = {
     "Hookshot Cave": (-5, -12),
 }
 MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
-ENTRANCE_ICON_SIDE = 12  # of the icon an entrance is marked with
+ENTRANCE_ICON_SIDE = 11  # of the icon an entrance is marked with
 # The circle around a dark room's lamp: its fill, how far it is from the sides of the lamp's picture, and its
 # outline's width
 LAMP_CIRCLE_FILL, LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE = "black", 2, 2
@@ -193,10 +194,11 @@ DARK_ROOM = "Dark room"  # an interior the player could not see without the lamp
 KINDS = ("Fairy", "Shop", "Nothing", DARK_ROOM)
 OLD_KINDS = {"Dark cave": DARK_ROOM}  # the name a kind has in files from older versions -> the kind
 # Every value an entrance can be recorded as leading to
-# The icons an entrance can be marked with. One is recorded as what the entrance leads to, like a kind
+LEADS_TO_NAMES = frozenset(INTERIOR_NAMES.values()) | frozenset(KINDS)
+assert len(LEADS_TO_NAMES) == len(INTERIOR_NAMES) + len(KINDS), "an interior and a kind have the same name"
+# The icons an entrance can be marked with, as a note beside what it leads to
 ENTRANCE_ICONS = frozenset(icon for icons in ICON_ROWS for icon in icons)
-LEADS_TO_NAMES = frozenset(INTERIOR_NAMES.values()) | frozenset(KINDS) | ENTRANCE_ICONS
-assert len(LEADS_TO_NAMES) == len(INTERIOR_NAMES) + len(KINDS) + len(ENTRANCE_ICONS), "an interior, a kind or an icon have the same name"
+assert not ENTRANCE_ICONS & LEADS_TO_NAMES, "an icon has the name of an interior or of a kind"
 
 
 def _dungeon_ways_in() -> dict[str, str]:
@@ -514,6 +516,9 @@ class Overworld:
         # Entrance -> what it leads to: the name of an interior, or one of KINDS. Only used in a seed with entrance
         # shuffle
         self.found: dict[str, str] = {}
+        # Entrance -> the icon it is marked with, one of ENTRANCE_ICONS: a note of the player's, beside what the
+        # entrance leads to. Only used in a seed with entrance shuffle
+        self.icons: dict[str, str] = {}
         self.player: PlayerOutside | None = None  # None while the player is inside, or is not tracked
         # What the dungeons' maps add to where the player can get to: the dungeon entrances they can walk to from
         # inside a dungeon, by their names in DUNGEON_WAYS_IN, and what they can do in the dungeons that a rule
@@ -552,29 +557,40 @@ class Overworld:
     def interiors_found(self) -> frozenset[str]:
         """The interiors that an entrance has been found to lead to, by name. A seed puts each behind one entrance,
         so the picker shows these as already picked. One of KINDS is behind many entrances and is never among them."""
-        return frozenset(self.found.values()) - frozenset(KINDS) - ENTRANCE_ICONS
+        return frozenset(self.found.values()) - frozenset(KINDS)
 
-    def record(self, entrance: str, leads_to: str) -> bool:
-        """Record what an entrance leads to: the name of an interior, or one of KINDS. Does nothing with entrance
+    def icon_at(self, entrance: str) -> str | None:
+        """The icon an entrance is marked with. None if it has none, or with entrance shuffle off."""
+        return self.icons.get(entrance) if self.settings["entrance_shuffle"] else None
+
+    def record(self, entrance: str, picked: str) -> bool:
+        """Record what the picker gave for an entrance: what it leads to (the name of an interior, or one of KINDS),
+        or one of ENTRANCE_ICONS to mark it with. Either leaves the other as it is, and the icon the entrance already
+        has takes that icon off. Does nothing with entrance
         shuffle off. If only one entrance can lead to the interior, any other entrance recorded as leading to it is
         cleared. Returns True if anything changed."""
-        if leads_to not in LEADS_TO_NAMES:
-            raise ValueError(f"{entrance!r} leads to {leads_to!r}")
-        if not self.settings["entrance_shuffle"] or self.found.get(entrance) == leads_to:
+        if picked not in LEADS_TO_NAMES | ENTRANCE_ICONS:
+            raise ValueError(f"{entrance!r} leads to {picked!r}")
+        recorded = self.icons if picked in ENTRANCE_ICONS else self.found
+        if not self.settings["entrance_shuffle"]:
             return False
-        if leads_to in SINGLE_INTERIORS:
-            self.found = {other: behind for other, behind in self.found.items() if behind != leads_to}
-        self.found[entrance] = leads_to
+        if recorded.get(entrance) == picked:
+            # Picking the icon an entrance already has takes it off
+            return picked in ENTRANCE_ICONS and self.icons.pop(entrance) == picked
+        if picked in SINGLE_INTERIORS:
+            self.found = recorded = {other: behind for other, behind in self.found.items() if behind != picked}
+        recorded[entrance] = picked
         return True
 
     def can_forget(self, entrance: str) -> bool:
-        return self.settings["entrance_shuffle"] and entrance in self.found
+        return self.settings["entrance_shuffle"] and (entrance in self.found or entrance in self.icons)
 
     def forget(self, entrance: str) -> bool:
-        """Clear what is recorded for an entrance. Returns True if anything changed."""
+        """Clear what is recorded for an entrance: what it leads to, and its icon. Returns True if anything changed."""
         if not self.can_forget(entrance):
             return False
-        del self.found[entrance]
+        self.found.pop(entrance, None)
+        self.icons.pop(entrance, None)
         return True
 
     def entered(self, came_from: PlayerOutside, interior: int) -> bool:
@@ -682,23 +698,29 @@ class Overworld:
 
     def reset(self) -> None:
         self.found = {}
+        self.icons = {}
         self.player = None
 
     def save(self) -> dict[str, Any]:
-        """The overworld map's entry in a tracker file: each found entrance, with what it leads to."""
-        return {"found": dict(sorted(self.found.items()))}
+        """The overworld map's entry in a tracker file: each found entrance with what it leads to, and each marked
+        entrance with its icon."""
+        return {"found": dict(sorted(self.found.items())), "icons": dict(sorted(self.icons.items()))}
 
     def load(self, data: Any) -> None:
         """Load what save() returned. Raises ValueError for anything else, and then changes nothing."""
         found = data.get("found", {}) if isinstance(data, dict) else None
-        if not isinstance(found, dict):
+        icons = data.get("icons", {}) if isinstance(data, dict) else None  # a file from an older version has none
+        if not isinstance(found, dict) or not isinstance(icons, dict):
             raise ValueError(f"{TAB}: {data!r}")
         found = {entrance: OLD_KINDS.get(leads_to, leads_to) for entrance, leads_to in found.items()}
         for entrance, leads_to in found.items():
             if entrance not in ENTRANCES or leads_to not in LEADS_TO_NAMES:
                 raise ValueError(f"{TAB}: {entrance!r} leads to {leads_to!r}")
+        for entrance, icon in icons.items():
+            if entrance not in ENTRANCES or icon not in ENTRANCE_ICONS:
+                raise ValueError(f"{TAB}: {entrance!r} is marked {icon!r}")
         self.reset()
-        self.found = found
+        self.found, self.icons = found, icons
 
 
 # ------------------------------------------------------------------ drawing
@@ -926,9 +948,9 @@ def has_something_inside(overworld: Overworld, interior: str | None) -> bool:
 
 def is_cleared(overworld: Overworld, entrance: Entrance) -> bool:
     """Whether an entrance has been found and has nothing left inside. One found to be a dark room is not: what is
-    in it is not known. Nor is one marked with an icon."""
+    in it is not known."""
     interior = overworld.leads_to(entrance.name)
-    return interior is not None and interior != DARK_ROOM and interior not in ENTRANCE_ICONS and not has_something_inside(overworld, interior)
+    return interior is not None and interior != DARK_ROOM and not has_something_inside(overworld, interior)
 
 
 def entrances_drawn(overworld: Overworld) -> list[Entrance]:
@@ -956,14 +978,13 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     door, in another colour if there is something inside: a dungeon, a cave with another entrance, or a check
     that is not collected. Any other is drawn like a door of a dungeon that is not linked yet: one the player can
     go in by, one their items do not let them go in by, or one nothing found so far leads to. One found to be a
-    dark room has no marker: map_icons has a lamp there, as it has the icon of one marked with an icon. One found to
-    lead into a dungeon has a larger circle, which holds the dungeon's abbreviation: see way_in_labels."""
+    dark room has no marker: map_icons has a lamp there. One found to lead into a dungeon has a larger circle, which
+    holds the dungeon's abbreviation: see way_in_labels. One marked with an icon has a circle as large in the same
+    colours, which holds the icon: see entrance_icon_point for where it is."""
     reached = overworld.reached()
     drawn = []
     for entrance in entrances_drawn(overworld):
         interior = overworld.leads_to(entrance.name)
-        if interior == DARK_ROOM or interior in ENTRANCE_ICONS:
-            continue
         if interior is not None:
             state = DoorState.LINKED
         elif entrance.name not in reached.connected_exits:
@@ -975,10 +996,25 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             look = dataclasses.replace(look, fill=style.ENTRANCE_WITH_SOMETHING_INSIDE)
         if entrance == under_mouse:
             look = drawing.under_mouse(look)
+        large_circle = dataclasses.replace(look, radius=large_marker_radius(entrance, under_mouse), corners=())
+        has_icon = overworld.icon_at(entrance.name) is not None
+        if has_icon:
+            drawn.append(Marker(entrance.name, *entrance_icon_point(overworld, entrance, under_mouse), large_circle, entrance == under_mouse))
         if interior in WAY_IN_LABELS:
-            look = dataclasses.replace(look, radius=way_in_marker_radius(entrance, under_mouse), corners=())
-        drawn.append(Marker(entrance.name, *spot_picture_point(entrance), look, entrance == under_mouse))
+            drawn.append(Marker(entrance.name, *spot_picture_point(entrance), large_circle, entrance == under_mouse))
+        elif interior != DARK_ROOM and not has_icon:
+            drawn.append(Marker(entrance.name, *spot_picture_point(entrance), look, entrance == under_mouse))
     return drawn
+
+
+def entrance_icon_point(overworld: Overworld, entrance: Entrance, under_mouse: Spot | None) -> tuple[float, float]:
+    """The centre of the icon an entrance is marked with, and of the circle behind it: the entrance's position. If
+    the entrance has a lamp or a dungeon's abbreviation there, the icon's circle is to the right of that one and
+    touches it."""
+    x, y = spot_picture_point(entrance)
+    leads_to = overworld.leads_to(entrance.name)
+    beside = leads_to == DARK_ROOM or leads_to in WAY_IN_LABELS
+    return x + (2 * large_marker_radius(entrance, under_mouse) if beside else 0), y
 
 
 @dataclass(frozen=True)
@@ -1204,7 +1240,7 @@ DUNGEON_COUNT_PLACES = {
     "Castle_Tower": ("Agahnims Tower", 0, -12),
     "Palace_of_Darkness": ("Palace of Darkness", 0, 12),
     "Swamp_Palace": ("Swamp Palace", 0, 12),
-    "Skull_Woods": ("Skull Woods First Section Door", 0, 12),
+    "Skull_Woods": ("Skull Woods First Section Door", 0, 38),  # under the two holes south of it
     "Thieves_Town": ("Thieves Town", 0, 12),
     "Ice_Palace": ("Ice Palace", 0, 12),
     "Misery_Mire": ("Misery Mire", 0, 32),  # under its medallion
@@ -1236,15 +1272,15 @@ class MapText:
 # Interior that is a way into a dungeon -> the lines of text in the marker of an entrance found to lead to it: the
 # way in's WAY_IN_TEXTS text
 WAY_IN_LABELS = {interior: WAY_IN_TEXTS[way_in].split("\n") for way_in, interior in DUNGEON_WAYS_IN.items() if way_in in WAY_IN_TEXTS}
-WAY_IN_MARKER_RADIUS = 8  # of the marker that holds the text, in picture pixels
+LARGE_MARKER_RADIUS = 8  # of a marker that holds that text or an icon, in picture pixels
 # The height of the text of a label of one line and of one of two lines, and the gap between two lines, each as a
 # fraction of the marker's radius
 WAY_IN_LABEL_HEIGHTS, WAY_IN_LABEL_LINE_GAP = (0.9, 0.75), 0.125
 
 
-def way_in_marker_radius(entrance: Entrance, under_mouse: Spot | None) -> float:
-    """The radius of the marker of an entrance found to lead into a dungeon. It is larger under the mouse."""
-    return WAY_IN_MARKER_RADIUS + (HOT_CHECK_GROWTH / 2 if entrance == under_mouse else 0)
+def large_marker_radius(entrance: Entrance, under_mouse: Spot | None) -> float:
+    """The radius of the circle that holds a dungeon's abbreviation or an icon. It is larger under the mouse."""
+    return LARGE_MARKER_RADIUS + (HOT_CHECK_GROWTH / 2 if entrance == under_mouse else 0)
 
 
 def way_in_labels(overworld: Overworld, under_mouse: Spot | None) -> list[MapText]:
@@ -1255,7 +1291,7 @@ def way_in_labels(overworld: Overworld, under_mouse: Spot | None) -> list[MapTex
         lines = WAY_IN_LABELS.get(overworld.leads_to(entrance.name) or "")
         if lines is None:
             continue
-        radius = way_in_marker_radius(entrance, under_mouse)
+        radius = large_marker_radius(entrance, under_mouse)
         height = radius * WAY_IN_LABEL_HEIGHTS[len(lines) - 1]
         # The capitals are as tall as the digits. The lines together are centred on the entrance
         capital_height, gap = height * DIGIT_HEIGHT, radius * WAY_IN_LABEL_LINE_GAP
@@ -1366,14 +1402,14 @@ def _line_crosses_box(line: CaveLine, left: float, top: float, right: float, bot
 
 def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> InteriorPreview | None:
     """The preview of what the entrance under the mouse leads to. None if the mouse is over no entrance, or over one
-    that has not been found or is marked with an icon. It is above the marker, or below it where it would go past the top of the map's picture,
+    that has not been found. It is above the marker, or below it where it would go past the top of the map's picture,
     and is moved sideways to stay in the picture.
 
     A way into a dungeon has the picture of the supertile it comes into, if a dungeon's map has that entrance."""
     if not isinstance(under_mouse, Entrance):
         return None
     leads_to = overworld.leads_to(under_mouse.name)
-    if leads_to is None or leads_to in ENTRANCE_ICONS:
+    if leads_to is None:
         return None
     pictured_interior, picture_width, picture_height = None, 0.0, 0.0
     pictured_tile = overworld.dungeon_way_in_tiles().get(WAYS_INTO_DUNGEONS.get(leads_to, ""))
@@ -1447,10 +1483,10 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
 
     Each of MEDALLION_SPOTS has the medallion its seed setting holds. Each entrance found to be a dark room has a
     lamp in place of its marker, in a circle whose outline says whether the player has the lamp to go and look. Each
-    entrance marked with an icon has the icon in place of its marker."""
+    entrance marked with an icon has the icon at entrance_icon_point, on the circle markers has there."""
     lamp_circle_outline = style.DOOR_OPEN if "Lamp" in overworld.progress.items else style.BLOCKED
     dark_rooms = [entrance for entrance in entrances_drawn(overworld) if overworld.leads_to(entrance.name) == DARK_ROOM]
-    marked = [entrance for entrance in entrances_drawn(overworld) if overworld.leads_to(entrance.name) in ENTRANCE_ICONS]
+    marked = [entrance for entrance in entrances_drawn(overworld) if overworld.icon_at(entrance.name) is not None]
 
     def growth(spot: Spot) -> float:
         return HOT_CHECK_GROWTH if spot == under_mouse else 0
@@ -1465,9 +1501,17 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
         return MapIcon(*spot_picture_point(spot), MEDALLION_SIDE + growth(spot), picture, is_under_mouse=spot == under_mouse)
 
     def entrance_icon(entrance: Entrance) -> MapIcon:
-        icon = overworld.found[entrance.name]
-        side = ENTRANCE_ICON_SIDE + growth(entrance)
-        return MapIcon(*spot_picture_point(entrance), side, icon, is_under_mouse=entrance == under_mouse, is_door_icon=True)
+        # An item has its picture from the items panel, which has no background. Any other is a door icon, which is
+        # a square with its own background
+        icon = overworld.icons[entrance.name]
+        is_item = icon in ITEMS or icon == CHICKEN
+        return MapIcon(
+            *entrance_icon_point(overworld, entrance, under_mouse),
+            ENTRANCE_ICON_SIDE + growth(entrance),
+            PICTURE_NAMES.get(icon, icon) if is_item else icon,
+            is_under_mouse=entrance == under_mouse,
+            is_door_icon=not is_item,
+        )
 
     return [*map(lamp, dark_rooms), *map(entrance_icon, marked), *map(medallion, MEDALLION_SPOTS)]
 
@@ -1481,9 +1525,9 @@ def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:
     if isinstance(under_mouse, MedallionSpot):
         return f"{under_mouse.name} medallion: {dict(MEDALLION_CHOICES)[overworld.settings[under_mouse.setting]]}"
     leads_to = overworld.leads_to(under_mouse.name)
-    if leads_to in ENTRANCE_ICONS:
-        return f"{under_mouse.name}: marked {leads_to}"
-    return under_mouse.name if leads_to is None else f"{under_mouse.name}: leads to {leads_to}"
+    icon = overworld.icon_at(under_mouse.name)
+    notes = [*([f"leads to {leads_to}"] if leads_to is not None else []), *([f"marked {icon}"] if icon is not None else [])]
+    return f"{under_mouse.name}: {', '.join(notes)}" if notes else under_mouse.name
 
 
 def player_on_picture(overworld: Overworld) -> tuple[float, float] | None:
