@@ -477,9 +477,16 @@ def _checks_by_interior() -> dict[str, frozenset[str]]:
 
 
 CHECKS_BY_INTERIOR = _checks_by_interior()
+# The interiors of the caves and houses with a location that gives an event: the big bomb in its shop, the floodgate
+# in the dam
+INTERIORS_WITH_AN_EVENT = frozenset(
+    INTERIOR_NAMES[ENTRANCES[entrance].own_interior]
+    for region, entrance in ENTRANCES_OF_CAVE_REGIONS.items()
+    if any(location.name in overworld_reach.location_events for location in CAVE_REGIONS[region].locations)
+)
 # The interiors that are always worth finding the entrance to: a way into a dungeon, an interior of a cave that
-# has another, and the shop that the big bomb is bought in
-INTERIORS_ALWAYS_OF_USE = frozenset(DUNGEON_WAYS_IN.values()).union(*CAVES_WITH_SEVERAL_INTERIORS, {"Big Bomb Shop"})
+# has another, and one with an event
+INTERIORS_ALWAYS_OF_USE = frozenset(DUNGEON_WAYS_IN.values()).union(*CAVES_WITH_SEVERAL_INTERIORS, INTERIORS_WITH_AN_EVENT)
 
 @dataclass(frozen=True)
 class MedallionSpot:
