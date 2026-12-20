@@ -10,11 +10,10 @@ from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QWidget
 
-from gui.Doors import drawing, overworld
+from gui.Doors import overworld
 from gui.Doors.choices import INTERIOR_PICTURE_SIDE
 from gui.Doors.style import BACKGROUND
 from gui.qt.graph_page import dot_outline, draw_dot, draw_player, draw_square
-from gui.qt.items_panel import picture
 
 if TYPE_CHECKING:
     from DoorsTracker import MainWindow
@@ -132,7 +131,7 @@ class OverworldPage(QWidget):
         def draw_icon(icon: overworld.MapIcon) -> None:
             if icon.disc is not None:
                 draw_dot(painter, icon.x, icon.y, icon.disc)
-            item = self.top.assets.pixmap_of(drawing.Picture("entrance_icon", icon.picture)) if icon.is_entrance_icon else picture(icon.picture)
+            item = self.top.assets.pixmap_of(icon.picture)
             assert item is not None
             # As large as fits in the square with the picture's own proportions
             scale = icon.side / max(item.width(), item.height())

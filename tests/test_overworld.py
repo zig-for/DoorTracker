@@ -118,7 +118,7 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     assert overworld.spot_at(model, *overworld.fit(VIEW).view_point(x, y), VIEW) == mire
 
     def pictures():
-        return [icon.picture for icon in overworld.map_icons(model, None)]
+        return [icon.picture.name for icon in overworld.map_icons(model, None)]
 
     unknown = UNKNOWN_MEDALLION_PICTURE
     assert pictures() == [unknown, unknown] and overworld.status_text(model, mire) == "Misery Mire medallion: Unknown"
@@ -142,7 +142,7 @@ def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_wh
     model.record(SHOP, "Dark room")
 
     def lamp(under_mouse=None):
-        (icon,) = [icon for icon in overworld.map_icons(model, under_mouse) if icon.picture == "Lamp"]
+        (icon,) = [icon for icon in overworld.map_icons(model, under_mouse) if icon.picture.name == "Lamp"]
         assert icon.disc is not None
         return icon, icon.disc
 
@@ -157,7 +157,7 @@ def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_wh
     icon_under_mouse, circle_under_mouse = lamp(ENTRANCES[SHOP])
     assert icon_under_mouse.side > icon.side and circle_under_mouse.radius > circle.radius
     # A medallion has no circle
-    assert [icon.disc for icon in overworld.map_icons(model, None) if icon.picture != "Lamp"] == [None, None]
+    assert [icon.disc for icon in overworld.map_icons(model, None) if icon.picture.name != "Lamp"] == [None, None]
 
 
 def test_a_click_on_an_entrance_records_what_is_picked_for_it():
@@ -695,7 +695,7 @@ def test_what_is_done_in_a_dungeon_counts_outside_it(tracker):
 def count_lines(model):
     """The lines of the dungeons' counts as drawn: (the text, its picture) of each."""
     texts, pictures = overworld.dungeon_counts(model), overworld.dungeon_count_pictures(model)
-    return [(count.text, icon.picture) for count, icon in zip(texts, pictures, strict=True)]
+    return [(count.text, icon.picture.name) for count, icon in zip(texts, pictures, strict=True)]
 
 
 def test_a_dungeons_counts_are_drawn_as_a_line_for_its_checks_and_one_for_its_open_doors():
@@ -790,15 +790,15 @@ def test_an_entrance_found_to_lead_to_checks_has_a_chest_until_they_are_collecte
 
     def icon_at(entrance):
         (marker,) = [marker for marker in overworld.markers(model, None) if marker.entrance == entrance]
-        return marker.icon and (marker.icon.picture, marker.icon.is_entrance_icon)
+        return marker.icon and marker.icon.picture
 
     for entrance, interior in ((SHOP, "Chicken House"), ("Library", "Fairy Fountain"), ("Sanctuary", "Eastern Palace")):
         model.record(entrance, interior)
     # Not one with no checks, nor a dungeon, which has its abbreviation
-    assert (icon_at(SHOP), icon_at("Library"), icon_at("Sanctuary")) == ((CHEST_PICTURE, False), None, None)
+    assert (icon_at(SHOP), icon_at("Library"), icon_at("Sanctuary")) == (drawing.Picture("item", CHEST_PICTURE), None, None)
     # The icon the entrance is marked with is drawn in place of the chest
     model.mark(SHOP, "Hammer")
-    assert icon_at(SHOP) == ("Hammer", True)
+    assert icon_at(SHOP) == drawing.Picture("entrance_icon", "Hammer")
     model.unmark(SHOP)
     model.progress.collected.add("Chicken House")
     assert icon_at(SHOP) is None
@@ -827,17 +827,17 @@ def test_an_entrance_marked_with_an_icon_has_the_icon_on_its_marker_and_keeps_wh
     (icon_circle,) = shop_markers()
     assert (icon_circle.look.fill, icon_circle.look.edge) == (plain_marker.look.fill, plain_marker.look.edge)
     assert icon_circle.look.radius > plain_marker.look.radius and marker_points() == [shop_point]
-    assert (shop_icon().x, shop_icon().y, shop_icon().picture, shop_icon().is_entrance_icon) == (*shop_point, "Skull", True)
+    assert (shop_icon().x, shop_icon().y, shop_icon().picture) == (*shop_point, drawing.Picture("entrance_icon", "Skull"))
     assert model.record(SHOP, WELL_CAVE) and model.mark(SHOP, "Hammer")
     assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
-    assert shop_icon().picture == "Hammer"
+    assert shop_icon().picture.name == "Hammer"
     assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: leads to {WELL_CAVE}, marked Hammer"
     # It is on the entrance's one circle whatever the entrance leads to: over a dungeon's abbreviation, and in place
     # of a dark room's lamp
     for leads_to in ("Eastern Palace", overworld.DARK_ROOM):
         model.record(SHOP, leads_to)
-        assert marker_points() == [shop_point] and shop_icon().picture == "Hammer"
-    assert "Lamp" not in {icon.picture for icon in overworld.map_icons(model, None)}
+        assert marker_points() == [shop_point] and shop_icon().picture.name == "Hammer"
+    assert "Lamp" not in {icon.picture.name for icon in overworld.map_icons(model, None)}
     model.record(SHOP, WELL_CAVE)
     restored = new_overworld()
     restored.load(model.save())

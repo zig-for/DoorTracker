@@ -1018,9 +1018,9 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         icon_side = ENTRANCE_ICON_SIDE + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
         has_checks_left = not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected
         if icon_name is not None:
-            icon = MapIcon(*point, icon_side, icon_name, is_under_mouse=entrance == under_mouse, is_entrance_icon=True)
+            icon = MapIcon(*point, icon_side, drawing.Picture("entrance_icon", icon_name), is_under_mouse=entrance == under_mouse)
         elif has_checks_left and interior not in WAY_IN_LABELS:
-            icon = MapIcon(*point, icon_side, CHEST_PICTURE, is_under_mouse=entrance == under_mouse)
+            icon = MapIcon(*point, icon_side, drawing.Picture("item", CHEST_PICTURE), is_under_mouse=entrance == under_mouse)
         if interior in WAY_IN_LABELS:
             texts = _way_in_label_lines(entrance, interior, under_mouse)
             drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, texts, icon))
@@ -1255,12 +1255,10 @@ class MapIcon:
     x: float  # the icon's centre
     y: float
     side: float  # of the square the picture is drawn in, as large as fits with its own proportions, in the middle
-    # The picture's name: an item's (gui/Doors/items.py), or with is_entrance_icon one of ENTRANCE_ICONS
-    # (pictures.entrance_icon)
-    picture: str
+    # Of kind "item", or "entrance_icon" for the icon an entrance is marked with
+    picture: drawing.Picture
     disc: DoorLook | None = None  # a circle drawn behind the picture, with the same centre. None: there is none
     is_under_mouse: bool = False  # as Marker's
-    is_entrance_icon: bool = False
 
 
 # Where each dungeon's counts of checks are drawn: dungeon -> (an entrance of it in the original game, how far the
@@ -1358,7 +1356,7 @@ def _dungeon_count_lines(overworld: Overworld) -> list[tuple[MapText, MapIcon]]:
             left = x - (DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width) / 2
             line_y = top + place * DUNGEON_COUNT_HEIGHT
             text_x = left + DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width / 2
-            icon = MapIcon(left + DUNGEON_COUNT_PICTURE_SIDE / 2, line_y, DUNGEON_COUNT_PICTURE_SIDE, picture)
+            icon = MapIcon(left + DUNGEON_COUNT_PICTURE_SIDE / 2, line_y, DUNGEON_COUNT_PICTURE_SIDE, drawing.Picture("item", picture))
             # The digits' middle is level with the picture's
             baseline = line_y + DUNGEON_COUNT_HEIGHT * DIGIT_HEIGHT / 2
             drawn.append((MapText(text_x, baseline, text), icon))
@@ -1525,10 +1523,10 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
     def lamp(entrance: Entrance) -> MapIcon:
         side = LAMP_SIDE + growth(entrance)
         circle = DoorLook(LAMP_CIRCLE_FILL, lamp_circle_outline, side / 2 + LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE)
-        return MapIcon(*spot_picture_point(entrance), side, "Lamp", circle, entrance == under_mouse)
+        return MapIcon(*spot_picture_point(entrance), side, drawing.Picture("item", "Lamp"), circle, entrance == under_mouse)
 
     def medallion(spot: MedallionSpot) -> MapIcon:
-        picture = medallion_picture(overworld.settings[spot.setting])
+        picture = drawing.Picture("item", medallion_picture(overworld.settings[spot.setting]))
         return MapIcon(*spot_picture_point(spot), MEDALLION_SIDE + growth(spot), picture, is_under_mouse=spot == under_mouse)
 
     return [*map(lamp, dark_rooms), *map(medallion, MEDALLION_SPOTS)]

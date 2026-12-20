@@ -31,7 +31,8 @@ from pictures import boss_path, enemy_path, entrance_icon_path, icon_path, inter
 
 SNI_PORT = 8190  # SNI's gRPC-web port
 LEFT_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON = 0, 1, 2  # MouseEvent.button values
-PICTURE_PATHS = {"icon": icon_path, "item": item_path, "boss": boss_path, "enemy": enemy_path}  # Picture.kind -> the function that returns a picture's path
+# Picture.kind -> the function that returns a picture's path
+PICTURE_PATHS = {"icon": icon_path, "item": item_path, "boss": boss_path, "enemy": enemy_path, "entrance_icon": entrance_icon_path}
 
 
 def picture_path(picture: drawing.Picture | None) -> str | None:
@@ -575,7 +576,7 @@ class Page:
             for square in overworld.check_squares(model, self._spot_under_mouse)
         ]
         def icon_drawn(icon: overworld.MapIcon) -> dict:
-            return {**dataclasses.asdict(icon), "picture": entrance_icon_path(icon.picture) if icon.is_entrance_icon else item_path(icon.picture)}
+            return {**dataclasses.asdict(icon), "picture": picture_path(icon.picture)}
 
         dots = [
             {
