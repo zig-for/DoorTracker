@@ -15,7 +15,7 @@ it is drawn PICTURE_WIDTH by PICTURE_HEIGHT whatever its size (gui/Doors/picture
 import dataclasses
 import itertools
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -514,6 +514,8 @@ class Overworld:
         # Gives the supertile that each way into a dungeon comes into, by its name in DUNGEON_WAYS_IN, for those a
         # dungeon's map has as an entrance: for interior_preview. Set by the tracker
         self.dungeon_way_in_tiles: Callable[[], Mapping[str, tuple[int, int]]] = dict
+        # Gives GraphModel.ways_in_joined of each dungeon's map, in a set order, for cave_lines. Set by the tracker
+        self.dungeon_ways_in_joined: Callable[[], Sequence[Mapping[str, frozenset[str]]]] = list
 
     def leads_to(self, entrance: str) -> str | None:
         """What an entrance leads to: the name of an interior, or one of KINDS. None if entrance shuffle is on and
@@ -964,15 +966,16 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
 
 @dataclass(frozen=True)
 class CaveLine:
-    """A line between the markers of two entrances that lead into the same cave. Everything is in picture pixels."""
+    """A line between the markers of two entrances that lead into the same cave or dungeon, or between one of three or
+    more such markers and the point in the middle of them. Everything is in picture pixels."""
 
-    x: float  # one marker's centre
+    x: float  # one end: a marker's centre, or the middle point
     y: float
-    other_x: float  # the other's
+    other_x: float  # the other end
     other_y: float
     colour: str
-    # The corners of an arrowhead at the middle of the line, if the player can only walk through the cave from the
-    # first marker to the other. Empty if they can walk both ways
+    # The corners of an arrowhead at the middle of the line, if the player can only walk along it from the first end
+    # to the other. Empty if they can walk both ways
     arrowhead: tuple[drawing.Vector, ...] = ()
     width: float = CAVE_LINE_WIDTH
     # The line and its arrowhead are drawn on wider ones of this colour, so that they show on any part of the picture
@@ -980,34 +983,76 @@ class CaveLine:
     edge_width: float = CAVE_LINE_WIDTH + 2 * CAVE_LINE_EDGE
 
 
-def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]:
-    """A line between each two entrances in entrances_drawn that are found to lead into the same cave, if the player
-    can walk from one to the other inside it: see CAVES_WITH_SEVERAL_INTERIORS. Each cave has its own colour,
-    whichever of its entrances are found.
+def _dungeons_as_caves(overworld: Overworld) -> list[dict[str, frozenset[str]]]:
+    """Each dungeon's map as CAVES_WITH_SEVERAL_INTERIORS has a cave: the interior of each of its entrances -> the
+    interiors of the others that the map leads to from it."""
+    return [
+        {
+            DUNGEON_WAYS_IN[way_in]: frozenset(DUNGEON_WAYS_IN[other] for other in joined if other in DUNGEON_WAYS_IN)
+            for way_in, joined in ways_in_joined.items()
+            if way_in in DUNGEON_WAYS_IN
+        }
+        for ways_in_joined in overworld.dungeon_ways_in_joined()
+    ]
 
-    The Connector Lines setting says which caves' lines are drawn: every cave's, only those of the cave that the
-    entrance under the mouse leads into, or none."""
+
+def _groups_walked_between(interiors: Sequence[str], walked_to: Mapping[str, frozenset[str]]) -> list[list[str]]:
+    """These interiors of a cave in groups: two are in the same group if the player can walk from one to the other
+    inside, directly or by way of others of them. Only the groups of two or more."""
+    group_of = {interior: [interior] for interior in interiors}
+    for interior, other in itertools.combinations(interiors, 2):
+        if (other in walked_to[interior] or interior in walked_to[other]) and group_of[interior] is not group_of[other]:
+            joined = group_of[interior] + group_of[other]
+            for member in joined:
+                group_of[member] = joined
+    groups = []
+    for group in group_of.values():
+        if len(group) > 1 and group not in groups:
+            groups.append(group)
+    return groups
+
+
+def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]:
+    """The lines between the entrances in entrances_drawn that are found to lead into the same cave or dungeon, where
+    the player can walk from one to another inside it: see CAVES_WITH_SEVERAL_INTERIORS, and GraphModel.ways_in_joined
+    for a dungeon, which goes by its map. Two entrances have a line between them. Three or more each have a line to
+    the point in the middle of them. Each cave and dungeon has its own colour, whichever of its entrances are found.
+
+    The Connector Lines setting says which lines are drawn: every cave's and dungeon's, only those of the one that
+    the entrance under the mouse leads into, or none."""
     when_drawn = overworld.settings["cave_lines"]
     if when_drawn == CAVE_LINES_NEVER:
         return []
     interior_under_mouse = overworld.leads_to(under_mouse.name) if isinstance(under_mouse, Entrance) else None
     entrance_found_for = {overworld.leads_to(entrance.name): entrance for entrance in entrances_drawn(overworld)}
-    colours = style.link_colours(len(CAVES_WITH_SEVERAL_INTERIORS))
+    caves = [*CAVES_WITH_SEVERAL_INTERIORS, *_dungeons_as_caves(overworld)]
     lines = []
-    for walked_to, colour in zip(CAVES_WITH_SEVERAL_INTERIORS, colours, strict=True):
+
+    def add_line(start: drawing.Vector, end: drawing.Vector, one_way: bool, colour: str) -> None:
+        middle = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+        arrowhead = drawing.arrowhead(middle, start, CAVE_ARROWHEAD_SIDE) if one_way else ()
+        lines.append(CaveLine(*start, *end, colour, arrowhead))
+
+    for walked_to, colour in zip(caves, style.link_colours(len(caves)), strict=True):
         if when_drawn == CAVE_LINES_ON_HOVER and interior_under_mouse not in walked_to:
             continue
         interiors_found = [interior for interior in sorted(walked_to) if interior in entrance_found_for]
-        for interior, other in itertools.combinations(interiors_found, 2):
-            walked_there, walked_back = other in walked_to[interior], interior in walked_to[other]
-            if not (walked_there or walked_back):
+        for group in _groups_walked_between(interiors_found, walked_to):
+            marker = {interior: spot_picture_point(entrance_found_for[interior]) for interior in group}
+            if len(group) == 2:
+                interior, other = group
+                walked_there, walked_back = other in walked_to[interior], interior in walked_to[other]
+                walked_from, walked_into = (interior, other) if walked_there else (other, interior)
+                add_line(marker[walked_from], marker[walked_into], not (walked_there and walked_back), colour)
                 continue
-            walked_from, walked_into = (interior, other) if walked_there else (other, interior)
-            (x, y), (other_x, other_y) = (spot_picture_point(entrance_found_for[end]) for end in (walked_from, walked_into))
-            arrowhead = ()
-            if not (walked_there and walked_back):
-                arrowhead = drawing.arrowhead(((x + other_x) / 2, (y + other_y) / 2), (x, y), CAVE_ARROWHEAD_SIDE)
-            lines.append(CaveLine(x, y, other_x, other_y, colour, arrowhead))
+            middle = (sum(x for x, _y in marker.values()) / len(group), sum(y for _x, y in marker.values()) / len(group))
+            for interior in group:
+                others = set(group) - {interior}
+                walks_out, is_walked_to = bool(walked_to[interior] & others), any(interior in walked_to[other] for other in others)
+                if is_walked_to and not walks_out:
+                    add_line(middle, marker[interior], True, colour)
+                else:
+                    add_line(marker[interior], middle, not is_walked_to, colour)
     return lines
 
 
@@ -1173,6 +1218,21 @@ class InteriorPreview:
     outline: float = INTERIOR_PREVIEW_OUTLINE  # the width of the box's edge
 
 
+def _line_crosses_box(line: CaveLine, left: float, top: float, right: float, bottom: float) -> bool:
+    """Whether any of a line is inside a box."""
+    # The part of the line inside each pair of the box's sides, as fractions of its length. The line crosses the box
+    # if the two parts overlap
+    entered, left_at = 0.0, 1.0
+    for start, length, low, high in ((line.x, line.other_x - line.x, left, right), (line.y, line.other_y - line.y, top, bottom)):
+        if length == 0:
+            if not low <= start <= high:
+                return False
+            continue
+        first, second = sorted(((low - start) / length, (high - start) / length))
+        entered, left_at = max(entered, first), min(left_at, second)
+    return entered <= left_at
+
+
 def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> InteriorPreview | None:
     """The preview of what the entrance under the mouse leads to. None if the mouse is over no entrance, or over one
     that has not been found. It is above the marker, or below it where it would go past the top of the map's picture,
@@ -1197,10 +1257,26 @@ def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> Interior
     width = max(picture_width, name_width) + 2 * INTERIOR_PREVIEW_PADDING
     height = DUNGEON_COUNT_HEIGHT + (picture_height + INTERIOR_PREVIEW_NAME_GAP if picture_height else 0) + 2 * INTERIOR_PREVIEW_PADDING
     marker_x, marker_y = spot_picture_point(under_mouse)
-    centre_x = min(max(marker_x, width / 2), PICTURE_WIDTH - width / 2)
-    top = marker_y - INTERIOR_PREVIEW_FROM_MARKER - height
-    if top < 0:
-        top = marker_y + INTERIOR_PREVIEW_FROM_MARKER
+    # The places the box can have, as its left and top: above the marker, below it, right of it and left of it, each
+    # moved along the marker's side to stay in the picture. The first that is in the picture and that no connector
+    # line crosses is used, or else the one the fewest lines cross
+    beside_x = min(max(marker_x - width / 2, 0), PICTURE_WIDTH - width)
+    beside_y = min(max(marker_y - height / 2, 0), PICTURE_HEIGHT - height)
+    places = [
+        (beside_x, marker_y - INTERIOR_PREVIEW_FROM_MARKER - height),
+        (beside_x, marker_y + INTERIOR_PREVIEW_FROM_MARKER),
+        (marker_x + INTERIOR_PREVIEW_FROM_MARKER, beside_y),
+        (marker_x - INTERIOR_PREVIEW_FROM_MARKER - width, beside_y),
+    ]
+    places = [(left, top) for left, top in places if 0 <= left <= PICTURE_WIDTH - width and 0 <= top <= PICTURE_HEIGHT - height]
+    lines = cave_lines(overworld, under_mouse)
+
+    def lines_crossing(place: tuple[float, float]) -> int:
+        left, top = place
+        return sum(_line_crosses_box(line, left, top, left + width, top + height) for line in lines)
+
+    left, top = min(places, key=lines_crossing)
+    centre_x = left + width / 2
     # The name's digits and capitals are in the middle of its line, which is the last in the box
     baseline = top + height - INTERIOR_PREVIEW_PADDING - DUNGEON_COUNT_HEIGHT * (1 - DIGIT_HEIGHT) / 2
     return InteriorPreview(

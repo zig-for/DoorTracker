@@ -21,10 +21,14 @@ from gui.Doors.logic import BEAT_AGAHNIM, ITEMS_AT, ITEMS_LENGTH, MIRROR_SCROLL,
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
 from gui.qt.pickers import InteriorPicker
-from support import new_tracker
+from data.doors_data import default_one_way_connections
+from data.doors_sprite_data import dungeon_lobbies
+from gui.Doors import seed_map
+from support import VANILLA, a_rom, new_tracker
 from test_tracker import play, reading
 
 SHOP, WELL_CAVE, WELL_DROP = "Kakariko Shop", "Kakariko Well Cave", "Kakariko Well Drop"
+MIDDLE = "the middle point"  # an end of a connector line that is not at an entrance
 VIEW = View(overworld.PICTURE_WIDTH * 2, overworld.PICTURE_HEIGHT * 2)  # a view the picture is drawn in at twice its size
 
 
@@ -240,7 +244,8 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     def lines_by_ends():
         """(the entrance a line starts at, the entrance it ends at) -> the line."""
         entrance_at = {overworld.spot_picture_point(entrance): entrance.name for entrance in ENTRANCES.values()}
-        return {(entrance_at[line.x, line.y], entrance_at[line.other_x, line.other_y]): line for line in overworld.cave_lines(shuffled, None)}
+        drawn = overworld.cave_lines(shuffled, None)
+        return {(entrance_at.get((line.x, line.y), MIDDLE), entrance_at.get((line.other_x, line.other_y), MIDDLE)): line for line in drawn}
 
     # Both caves can only be walked through one way: from the west end down off a ledge to the east end, and from
     # where the hole lands out by the door. Their lines start where the player goes in
@@ -253,20 +258,43 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
         assert point == ((line.x + line.other_x) / 2, (line.y + line.other_y) / 2)
         for corner in back_corners:
             assert math.dist(corner, (line.x, line.y)) < math.dist(corner, (line.other_x, line.other_y))
-    # A cave with three entrances that can be walked through every way has a line between each two of them, and
-    # no arrowheads
-    for entrance, end in zip(("Chicken House", "Bush Covered House", "Light World Bomb Hut"), ("Top", "Middle", "Bottom")):
+    # A cave with three entrances that can be walked through every way has a line from each to the point in the
+    # middle of them, and no arrowheads
+    paradox_entrances = ("Chicken House", "Bush Covered House", "Light World Bomb Hut")
+    for entrance, end in zip(paradox_entrances, ("Top", "Middle", "Bottom")):
         shuffled.record(entrance, f"Paradox Cave ({end})")
-    paradox_lines = [line for ends, line in lines_by_ends().items() if ends not in lines]
-    assert len(paradox_lines) == 3 and not any(line.arrowhead for line in paradox_lines)
+    paradox_lines = {ends: line for ends, line in lines_by_ends().items() if ends not in lines}
+    assert paradox_lines.keys() == {(entrance, MIDDLE) for entrance in paradox_entrances}
+    assert not any(line.arrowhead for line in paradox_lines.values())
+    markers = [overworld.spot_picture_point(ENTRANCES[entrance]) for entrance in paradox_entrances]
+    middle = (sum(x for x, _y in markers) / 3, sum(y for _x, y in markers) / 3)
+    assert all((line.other_x, line.other_y) == pytest.approx(middle) for line in paradox_lines.values())
     # Two entrances of a cave have no line if the player cannot walk from either to the other: both of these drop
     # down to a third
     shuffled.record("Tavern North", "Spectacle Rock Cave Peak")
     shuffled.record("Snitch Lady (East)", "Spectacle Rock Cave")
     assert len(lines_by_ends()) == 5
+    # With the third found, each of the two has a line to the middle, and the middle has one to the third: all one way
     shuffled.record("Snitch Lady (West)", "Spectacle Rock Cave (Bottom)")
-    assert {("Tavern North", "Snitch Lady (West)"), ("Snitch Lady (East)", "Snitch Lady (West)")} <= lines_by_ends().keys()
-    assert len(lines_by_ends()) == 7
+    spectacle_lines = {ends: line for ends, line in lines_by_ends().items() if ends not in lines and ends not in paradox_lines}
+    assert spectacle_lines.keys() == {("Tavern North", MIDDLE), ("Snitch Lady (East)", MIDDLE), (MIDDLE, "Snitch Lady (West)")}
+    assert all(line.arrowhead for line in spectacle_lines.values())
+
+
+def test_the_entrances_a_dungeons_map_joins_have_lines_between_them(tracker):
+    tracker.set_option("entrance_shuffle", True)
+    model = tracker.overworld.model
+    # Desert Palace's map has nothing linked yet, so it leads from none of its entrances to another
+    for entrance, interior in ((SHOP, "Desert Palace Entrance (West)"), ("Library", "Desert Palace Entrance (South)"), ("Sanctuary", "Desert Palace Entrance (East)")):
+        model.record(entrance, interior)
+    assert overworld.cave_lines(model, None) == []
+    # With the dungeon's rooms on its map, as the original game has them, the three are joined
+    seed = seed_map.decode(a_rom(VANILLA, default_one_way_connections))
+    desert = tracker.maps["Desert_Palace"].model
+    desert.show_seed(seed.links(decoupled=False), {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[desert.tab_world]})
+    lines = overworld.cave_lines(model, None)
+    ends = {overworld.spot_picture_point(ENTRANCES[entrance]) for entrance in (SHOP, "Library", "Sanctuary")}
+    assert {(line.x, line.y) for line in lines} == ends and len({(line.other_x, line.other_y) for line in lines}) == 1
 
 
 def test_the_connector_lines_setting_says_which_caves_lines_are_drawn():
@@ -710,6 +738,22 @@ def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():
     preview = overworld.interior_preview(model, at_the_top)
     assert preview is not None
     assert preview.top > overworld.spot_picture_point(at_the_top)[1]
+
+
+def test_the_preview_of_an_entrance_is_put_where_no_connector_line_crosses_it():
+    model = new_overworld()
+    # The other end of the cave is straight above this entrance, where the preview would be
+    below, above = sorted((ENTRANCES["Kakariko Well Cave"], ENTRANCES["Kakariko Well Drop"]), key=lambda entrance: overworld.spot_picture_point(entrance)[1], reverse=True)
+    model.record(below.name, "Old Man Cave (West)")
+    model.record(above.name, "Old Man Cave (East)")
+    (line,) = overworld.cave_lines(model, below)
+    preview = overworld.interior_preview(model, below)
+    assert preview is not None
+    assert not overworld._line_crosses_box(line, preview.left, preview.top, preview.left + preview.width, preview.top + preview.height)
+    # Without the line it is above the marker
+    model.forget(above.name)
+    preview = overworld.interior_preview(model, below)
+    assert preview is not None and preview.top + preview.height < overworld.spot_picture_point(below)[1]
 
 
 def test_an_entrance_that_leads_into_a_dungeon_shows_the_supertile_it_comes_into(tracker):

@@ -311,6 +311,9 @@ class GraphModel:
         # to inside as one. A bunny collects nothing, fights nothing and cannot go through BUNNY_IMPASSABLE
         self.bunny_ways_in: frozenset[str] = frozenset()
         self.bunny_ways_out_reached: frozenset[str] = frozenset()
+        # Entrance, by its name in lobby_doors -> the map's other entrances that the map leads to from it and that the
+        # player can go out by, whatever they hold. For the overworld's lines between a dungeon's entrances
+        self.ways_in_joined: dict[str, frozenset[str]] = {}
         # Called whenever _find_reach has run. The tracker sets it, to work out what that changes outside the dungeon
         self.reach_found: Callable[[], None] | None = None
         # Way into the dungeon, by an entrance's way_in -> where its door outside is in the picture of its
@@ -1544,6 +1547,15 @@ class GraphModel:
 
         self.ways_out_reached = walked_to(self._reachable_as_link)
         self.bunny_ways_out_reached = walked_to(self._reachable) - self.ways_out_reached
+        self.ways_in_joined = {}
+        for entrance in self.lobby_doors:
+            walked_from_it = self._walk([entrance.door], None)[0]
+            self.ways_in_joined[entrance.lobby] = frozenset(
+                other.lobby
+                for other in self.lobby_doors
+                # A drop is not gone back up
+                if other.lobby != entrance.lobby and other.lobby not in DROPS_IN and any(region in walked_from_it for region in regions_at(other.door))
+            )
         # For a check the map does not lead to, what gets done on the way to it is not known: only items are asked
         self._held_unrouted = self._held | EVENTS
         self._unkilled = {room: self._unkillable(room) for room in KILL_ROOMS}

@@ -670,6 +670,7 @@ class Tracker:
         self.overworld.model.dungeon_way_in_tiles = lambda: {
             entrance.lobby: DOORS[entrance.door].tile for dungeon in self.maps.values() for entrance in dungeon.model.lobby_doors if entrance.door in DOORS
         }
+        self.overworld.model.dungeon_ways_in_joined = lambda: [dungeon.model.ways_in_joined for dungeon in self.maps.values()]
         self._finding_reach = False  # True while find_reach runs, and while several_maps_changing holds it off
         self._find_reach()
         for dungeon in self.maps.values():
