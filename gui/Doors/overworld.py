@@ -78,11 +78,13 @@ CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 # The side of the square around an entrance's door that a dungeon's map shows: see door_outside_preview. A screen of
 # the game is 64 picture pixels wide
 DOOR_PREVIEW_SIDE = 48
-# The line of a cave that can only be walked through one way has chevrons along it that point the way. The length of
-# each side of one, how far apart they are along the line, and how many straight pieces a curved line is measured in
-CAVE_CHEVRON_SIDE, CAVE_CHEVRON_SPACING, CAVE_LINE_CURVE_PIECES = 3, 6, 32
-CAVE_CHEVRON_WIDTH = 1.25  # of a chevron's strokes
-CAVE_CHEVRON_HALF_ANGLE = 0.9  # between the way a chevron points and each of its two sides, in radians
+# The line of a cave that can only be walked through one way has chevrons along it that point the way. How far apart
+# they are along the line, and how many straight pieces a curved line is measured in
+CAVE_CHEVRON_SPACING, CAVE_LINE_CURVE_PIECES = 6, 32
+CAVE_CHEVRON_WIDTH = 1  # of a chevron's strokes
+CAVE_CHEVRON_HALF_ANGLE = 0.6  # between the way a chevron points and each of its two sides, in radians
+# The length of each side of a chevron: its strokes reach the sides of the line and no further
+CAVE_CHEVRON_SIDE = (CAVE_LINE_WIDTH - CAVE_CHEVRON_WIDTH) / 2 / math.sin(CAVE_CHEVRON_HALF_ANGLE)
 # The line between the two entrances of a cave is curved if it is shorter than this, to show beside their markers. The shorter it is,
 # the further its middle is from the straight line: by this share of how much shorter it is
 CAVE_LINE_CURVED_BELOW, CAVE_LINE_CURVE = 48, 1.0
