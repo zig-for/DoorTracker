@@ -86,6 +86,33 @@ def test_finding_an_entrance_finds_the_others_that_its_type_places_with_it():
     assert insanity.record("Kakariko Well Drop", "Bat Cave Drop") and len(insanity.found) == 1
 
 
+def test_what_is_found_with_an_entrance_leaves_what_is_already_recorded():
+    full = new_overworld("full")
+    assert full.record("Kakariko Well Cave", "Chicken House") and full.record("Brewery", "North Fairy Cave")
+    assert full.record("Kakariko Well Drop", "Bat Cave Drop") and full.record("Lumberjack Tree Tree", "North Fairy Cave Drop")
+    assert full.found["Kakariko Well Cave"] == "Chicken House" and "Bat Cave Cave" not in full.found.values()
+    assert full.found["Brewery"] == "North Fairy Cave" and "Lumberjack Tree Cave" not in full.found
+
+
+def test_an_inverted_seed_has_the_interiors_of_the_two_towers_behind_each_others_entrances():
+    # The castle's entrances are placed with the tower that is on the castle, which is Ganon's
+    simple = new_overworld("simple", "inverted")
+    assert simple.record(DESERT[0], CASTLE[0])
+    assert simple.found[DESERT[3]] == "Ganons Tower"
+    assert "Agahnims Tower" in simple.interiors_offered("Eastern Palace") and "Ganons Tower" not in simple.interiors_offered("Eastern Palace")
+    # An entrance is swapped with the one that the interior is behind where the seed leaves it
+    swapped = new_overworld("swapped", "inverted")
+    assert swapped.record("Chicken House", "Ganons Tower")
+    assert swapped.found == {"Chicken House": "Ganons Tower", "Agahnims Tower": "Chicken House"}
+
+
+def test_an_entrance_of_a_dungeon_that_the_type_places_on_its_own_can_be_in_the_other_world():
+    model = new_overworld("dungeonsfull")
+    assert model.record("Eastern Palace", "Turtle Rock")
+    offered_in_the_dark_world = model.interiors_offered("Ice Palace")
+    assert "Dark Death Mountain Ledge (East)" in offered_in_the_dark_world and "Turtle Rock Isolated Ledge Entrance" not in offered_in_the_dark_world
+
+
 def test_coming_out_of_a_cave_records_nothing_in_a_type_whose_exits_lead_elsewhere():
     door = ENTRANCES["Chicken House"]
     (exit_room,) = [room for room, interior in overworld.INTERIORS_BY_EXIT_ROOM.items() if interior == "Elder House (East)"]

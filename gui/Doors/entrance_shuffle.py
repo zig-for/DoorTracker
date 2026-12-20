@@ -51,6 +51,9 @@ HOLES = frozenset(EntranceShuffle2.drop_map)
 _LINKED_DROPS = {hole: door for hole, door in EntranceShuffle2.linked_drop_map.items() if hole not in EntranceShuffle2.sw_linked_drop_map}
 # The caves and dungeons whose entrances are all in the same world, in a type that does not cross the worlds
 SAME_WORLD_CAVES = tuple(frozenset(_ENTRANCE_OF_TARGET[way_out] for way_out in cave) for cave in EntranceShuffle2.Connector_List)
+# An inverted seed has the interiors of these two entrances behind each other's, where it does not shuffle them
+# (is_atgt_swapped in the randomizer)
+INVERTED_SWAP = ("Ganons Tower", "Agahnims Tower")
 
 
 @dataclass(frozen=True)
@@ -75,7 +78,11 @@ class Rules:
     interiors_together: Mapping[str, Together]
     swapped: bool  # if one entrance leads to the interior of another, that one leads to the interior of the first
     coupled: bool  # the door out of an interior leads to the entrance that leads into it
-    same_world_caves: bool  # each of SAME_WORLD_CAVES has its entrances in one world
+    # The caves and dungeons that each have their entrances in one world: their interiors
+    same_world_caves: tuple[frozenset[str], ...]
+    # Entrance -> the interior behind it where the seed does not shuffle it, and that interior -> the entrance, for
+    # those that are not behind their own entrance: INVERTED_SWAP's, both ways, in an inverted seed
+    moved_interiors: Mapping[str, str]
 
     def found_with(self, entrance: str, leads_to: str) -> dict[str, str]:
         """What else is known once an entrance is found to lead to an interior: other entrance -> its interior."""
@@ -88,16 +95,20 @@ class Rules:
             elif not group.in_order and len(group.entrances) == 2:
                 found[group.entrances[1 - place]] = led_to_group.entrances[1 - led_to_place]
         if self.swapped:
-            found.update({interior: found_entrance for found_entrance, interior in found.items()})
+            # The entrance that an interior is behind where unshuffled leads to the interior that is behind this one
+            moved = self.moved_interiors
+            found.update({moved.get(interior, interior): moved.get(found_entrance, found_entrance) for found_entrance, interior in found.items()})
         return {other: interior for other, interior in found.items() if other != entrance}
 
 
 class _Pools:
     """The entrances and interiors that the randomizer has not placed yet as it goes through a type's pools, and what
-    it has done with the others."""
+    it has done with the others. An interior is named here by the entrance it is behind where the seed does not
+    shuffle it, as in the randomizer's pools: Rules.moved_interiors has those that are not behind their own."""
 
     def __init__(self, linked_drops: bool):
         self.linked_drops = linked_drops  # a hole and the door of its cave are placed together
+        self.same_world_caves = list(SAME_WORLD_CAVES)
         self.entrances_left = set(UNSHUFFLED_TARGETS)
         self.interiors_left = set(UNSHUFFLED_TARGETS)
         self.can_lead_to: dict[str, set[str]] = {entrance: set() for entrance in UNSHUFFLED_TARGETS}
@@ -179,10 +190,20 @@ def _rules(shuffle: str, mode: str, dark_entrances: frozenset[str], conditions_h
     one of its conditions holds: do_vanilla_connect has what each means."""
     everything = frozenset(UNSHUFFLED_TARGETS)
     if shuffle == VANILLA:
-        return Rules({entrance: frozenset({entrance}) for entrance in everything}, everything, {}, {}, False, True, False)
+        return Rules({entrance: frozenset({entrance}) for entrance in everything}, everything, {}, {}, False, True, (), {})
     type_rules: dict[str, Any] = EntranceShuffle2.modes[shuffle]
     linked_drops = type_rules.get("keep_drops_together", "on") == "on"
     pools = _Pools(linked_drops)
+    moved_interiors = dict(zip(INVERTED_SWAP, reversed(INVERTED_SWAP), strict=True)) if mode == "inverted" else {}
+
+    def moved(name: str) -> str:
+        """An interior's name in the pools from its own, or its own from that."""
+        return moved_interiors.get(name, name)
+
+    def interior_with_exit(way_out: str) -> str:
+        """The name in the pools of the interior that an exit leads out of."""
+        return moved(_ENTRANCE_OF_TARGET[way_out])
+
     if mode == "standard":
         # do_standard_connections: the way from the player's house to Zelda's cell is as in the original game
         pools.keep(["Links House", "Hyrule Castle Secret Entrance Drop"])
@@ -212,7 +233,12 @@ def _rules(shuffle: str, mode: str, dark_entrances: frozenset[str], conditions_h
                 pools.place(*pools.left(entrance_set[place] for entrance_set in sets_moved))
             pools.place_together(sets_moved, True)
         elif special == "same_world":
-            pools.place(*pools.left([*pool["entrances"], *(entrance for cave in pool["connectors"] for entrance in cave)]))
+            # do_same_world_shuffle: only the pool's connectors are kept in one world. An entrance it lists on its own
+            # can be in either, though the same dungeon's others are a connector
+            in_pool = {*pool["entrances"], *(entrance for cave in pool["connectors"] for entrance in cave)}
+            pools.place(*pools.left(sorted(in_pool)))
+            pools.same_world_caves = [cave for cave in pools.same_world_caves if not {moved(interior) for interior in cave} & in_pool]
+            pools.same_world_caves += [frozenset(moved(interior) for interior in cave) for cave in pool["connectors"]]
         elif special == "simple_connector":
             # do_connector_shuffle: the two entrances of each of these caves lead to the two interiors of one of the
             # options
@@ -225,13 +251,13 @@ def _rules(shuffle: str, mode: str, dark_entrances: frozenset[str], conditions_h
             pools.place_together(options, False, as_entrances=False)
         elif special == "old_man_cave_east":
             # do_old_man_cave_exit: the pool names an exit, which goes behind one of the doors that are left
-            interiors = [_ENTRANCE_OF_TARGET[way_out] for way_out in pool["entrances"] if _ENTRANCE_OF_TARGET[way_out] in pools.interiors_left]
+            interiors = [interior_with_exit(way_out) for way_out in pool["entrances"] if interior_with_exit(way_out) in pools.interiors_left]
             pools.place(sorted(pools.entrances_left - HOLES), interiors, uses_entrances=False)
         elif special == "limited":
             # do_limited_shuffle: these entrances lead to the interiors that the pool's options are exits of. The one
             # type with such a pool has as many of those left as it has of these entrances, so none is placed later
             entrances, _interiors = pools.left(pool["entrances"])
-            _entrances, interiors = pools.left(_ENTRANCE_OF_TARGET[way_out] for way_out in pool["options"])
+            _entrances, interiors = pools.left(interior_with_exit(way_out) for way_out in pool["options"])
             pools.place(entrances, interiors)
         elif special in ("limited_lw", "limited_dw"):
             # do_limited_shuffle_exclude_drops: these interiors are behind entrances of one world. An inverted seed
@@ -257,12 +283,17 @@ def _rules(shuffle: str, mode: str, dark_entrances: frozenset[str], conditions_h
         pools.keep(sorted(pools.entrances_left))
     elif type_rules["undefined"] in ("shuffle", "swap"):
         pools.shuffle(sorted(pools.entrances_left | pools.interiors_left))
+    # Out of the pools' names for the interiors, into their own
+    interiors_together = {
+        moved(interior): Together(tuple(moved(other) for other in group.entrances), group.in_order) for interior, group in pools.interiors_together.items()
+    }
     return Rules(
-        {entrance: frozenset(interiors) for entrance, interiors in pools.can_lead_to.items()},
+        {entrance: frozenset(moved(interior) for interior in interiors) for entrance, interiors in pools.can_lead_to.items()},
         frozenset(pools.unshuffled),
         pools.entrances_together,
-        pools.interiors_together,
+        interiors_together,
         type_rules["undefined"] == "swap",
         type_rules.get("decoupled") != "on",
-        type_rules.get("cross_world") != "on",
+        () if type_rules.get("cross_world") == "on" else tuple(pools.same_world_caves),
+        moved_interiors,
     )
