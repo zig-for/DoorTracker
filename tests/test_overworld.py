@@ -775,6 +775,15 @@ def test_the_preview_of_an_entrance_is_put_where_no_connector_line_crosses_it():
     model.forget(above.name)
     preview = overworld.interior_preview(model, below)
     assert preview is not None and preview.top + preview.height < overworld.spot_picture_point(below)[1]
+    # The lines of a cave that the entrance does not lead into do not move it
+    model.record(below.name, "Chicken House")
+    other_end = min((entrance for entrance in ENTRANCES.values() if entrance not in (below, above)), key=lambda entrance: overworld.spot_picture_point(entrance)[1])
+    model.record(above.name, "Old Man Cave (East)")
+    model.record(other_end.name, "Old Man Cave (West)")
+    (line,) = overworld.cave_lines(model, below)
+    preview = overworld.interior_preview(model, below)
+    assert preview is not None and preview.top + preview.height < overworld.spot_picture_point(below)[1]
+    assert overworld._line_crosses_box(line, preview.left, preview.top, preview.left + preview.width, preview.top + preview.height)
 
 
 def test_an_entrance_that_leads_into_a_dungeon_shows_the_supertile_it_comes_into(tracker):

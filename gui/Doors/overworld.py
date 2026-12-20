@@ -84,6 +84,7 @@ CAVE_ARROWHEAD_SMALLEST = 0.4  # the share of that size that the arrowhead of th
 # The line between the two entrances of a cave is curved if it is shorter than this, to show beside their markers. The shorter it is,
 # the further its middle is from the straight line: by this share of how much shorter it is
 CAVE_LINE_CURVED_BELOW, CAVE_LINE_CURVE = 48, 1.0
+CAVE_LINE_WIDENED = 0.5  # how far outwards a curved line's control points are, as a share of how far aside they are
 
 # The parts of the game's save data that hold the flags of the checks on the overworld itself. Table -> (offset in
 # the save data, length in bytes). sni_tracker.py reads them along with the dungeon checks' tables. One of those, the
@@ -1052,10 +1053,17 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
         moved = max(0.0, curved_below - length) * CAVE_LINE_CURVE
         aside_x, aside_y = (along_y / length, -along_x / length) if length else (0.0, -1.0)
         middle = ((x + other_x) / 2 + aside_x * moved, (y + other_y) / 2 + aside_y * moved)
-        # Each end's control point is straight aside from it, so the curve leaves the ends sideways and is along the
-        # straight line around its middle. Its middle is three quarters as far aside as the control points
+        # Each end's control point is aside from it, and outwards from the other end by CAVE_LINE_WIDENED of that: the
+        # curve is wider than the ends are apart, and is along the straight line around its middle. Its middle is
+        # three quarters as far aside as the control points
         control_aside_x, control_aside_y = aside_x * moved * 4 / 3, aside_y * moved * 4 / 3
-        controls = (x + control_aside_x, y + control_aside_y, other_x + control_aside_x, other_y + control_aside_y)
+        outwards_x, outwards_y = -control_aside_y * CAVE_LINE_WIDENED, control_aside_x * CAVE_LINE_WIDENED
+        controls = (
+            x + control_aside_x - outwards_x,
+            y + control_aside_y - outwards_y,
+            other_x + control_aside_x + outwards_x,
+            other_y + control_aside_y + outwards_y,
+        )
         # The arrowhead of a curved line is smaller the shorter the line is, down to CAVE_ARROWHEAD_SMALLEST of its size
         share_of_curved_below = min(1.0, length / curved_below) if curved_below else 1.0
         arrowhead_side = CAVE_ARROWHEAD_SIDE * (CAVE_ARROWHEAD_SMALLEST + (1 - CAVE_ARROWHEAD_SMALLEST) * share_of_curved_below)
@@ -1303,7 +1311,10 @@ def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> Interior
         (marker_x - INTERIOR_PREVIEW_FROM_MARKER - width, beside_y),
     ]
     places = [(left, top) for left, top in places if 0 <= left <= PICTURE_WIDTH - width and 0 <= top <= PICTURE_HEIGHT - height]
-    lines = cave_lines(overworld, under_mouse)
+    # Only the lines of the cave or dungeon that this entrance leads into: those in the colour of the line from it
+    every_line = cave_lines(overworld, under_mouse)
+    own_colours = {line.colour for line in every_line if (marker_x, marker_y) in ((line.x, line.y), (line.other_x, line.other_y))}
+    lines = [line for line in every_line if line.colour in own_colours]
 
     def lines_crossing(place: tuple[float, float]) -> int:
         left, top = place
