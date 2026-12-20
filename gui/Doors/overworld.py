@@ -702,7 +702,7 @@ class Overworld:
             interiors -= {SANCTUARY_INTERIOR}
         if OLD_MAN_CHECK not in self.progress.collected:
             interiors -= {OLD_MAN_START_INTERIOR}
-        return [entrance for entrance in self.entrances if self.leads_to(entrance) in interiors or entrance == self._starting_house_assumed()]
+        return [entrance for entrance in self.entrances if self.leads_to(entrance) in interiors]
 
     def reached(self) -> overworld_reach.Reached:
         """What the player can get to with the items they hold, starting from where the game lets them start.
@@ -1110,7 +1110,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         house_corners = HOUSE_CORNERS if entrance.name in start_entrances else ()
         look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else house_corners)
         # An entrance the player can start from is of use with nothing left inside
-        if has_something_inside(overworld, interior) or (house_corners and interior is not None):
+        if has_something_inside(overworld, interior) or house_corners:
             fill = style.ENTRANCE_WITH_SOMETHING_INSIDE if entrance.name in reached.exits else style.BLOCKED
             look = dataclasses.replace(look, fill=fill)
         if entrance == under_mouse:

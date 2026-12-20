@@ -131,10 +131,9 @@ def test_the_marker_of_an_entrance_that_leads_to_where_the_player_can_start_is_a
     assert set(vanilla.start_entrances()) == {"Links House", "Sanctuary", "Old Man House (Bottom)"}
     # A seed that shuffles the lobbies has the sanctuary's room behind another entrance than the sanctuary's
     assert set(new_overworld("vanilla", lobby_shuffle=True).start_entrances()) == {"Links House"}
-    # With the entrances shuffled, it is the entrance found to lead there. The house the player starts in is taken
-    # to be behind its own entrance until it is found
+    # With the entrances shuffled, it is the entrance found to lead there, and none until one is found
     crossed = new_overworld("crossed", shuffle_links_house=True)
-    assert crossed.start_entrances() == ["Links House"]
+    assert crossed.start_entrances() == []
     assert crossed.record("Brewery", "Sanctuary") and crossed.record("Chicken House", "Links House")
     assert set(crossed.start_entrances()) == {"Brewery", "Chicken House"}
     # Their markers are houses, whether small or large enough to hold a dungeon's abbreviation or a chest
