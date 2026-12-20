@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QWidget
 from gui.Doors import drawing, overworld
 from gui.Doors.choices import INTERIOR_PICTURE_SIDE
 from gui.Doors.style import BACKGROUND
-from gui.qt.graph_page import draw_dot, draw_player, draw_square
+from gui.qt.graph_page import dot_outline, draw_dot, draw_player, draw_square
 from gui.qt.items_panel import picture
 
 if TYPE_CHECKING:
@@ -156,7 +156,12 @@ class OverworldPage(QWidget):
                 for text in marker.texts:
                     draw_map_text(painter, text)
                 if marker.icon is not None:
+                    # The icon is cut to the dot's shape, and the dot's outline is drawn again over it
+                    painter.save()
+                    painter.setClipPath(dot_outline(marker.x, marker.y, marker.look), Qt.ClipOperation.IntersectClip)
                     draw_icon(marker.icon)
+                    painter.restore()
+                    draw_dot(painter, marker.x, marker.y, marker.look, filled=False)
             for icon in icons:
                 if icon.is_under_mouse == is_under_mouse:
                     draw_icon(icon)

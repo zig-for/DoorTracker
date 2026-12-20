@@ -126,14 +126,22 @@ def draw_plate(painter: QPainter, x: float, y: float, side: float, colours: tupl
         draw_pixel_art(painter, QRectF(x - wide / 2, y - tall / 2, wide, tall), picture)
 
 
-def draw_dot(painter: QPainter, x: float, y: float, look: drawing.DoorLook) -> None:
-    """Draw a door's dot centred on (x, y)."""
-    painter.setPen(QPen(QColor(look.edge), look.outline))
-    painter.setBrush(QColor(look.fill))
+def dot_outline(x: float, y: float, look: drawing.DoorLook) -> QPainterPath:
+    """The outline of a door's dot centred on (x, y)."""
+    outline = QPainterPath()
     if look.corners:
-        painter.drawPolygon(QPolygonF([QPointF(x + corner_x * look.radius, y + corner_y * look.radius) for corner_x, corner_y in look.corners]))
+        outline.addPolygon(QPolygonF([QPointF(x + corner_x * look.radius, y + corner_y * look.radius) for corner_x, corner_y in look.corners]))
+        outline.closeSubpath()
     else:
-        painter.drawEllipse(QPointF(x, y), look.radius, look.radius)
+        outline.addEllipse(QPointF(x, y), look.radius, look.radius)
+    return outline
+
+
+def draw_dot(painter: QPainter, x: float, y: float, look: drawing.DoorLook, filled: bool = True) -> None:
+    """Draw a door's dot centred on (x, y). filled: False to draw only its outline."""
+    painter.setPen(QPen(QColor(look.edge), look.outline))
+    painter.setBrush(QColor(look.fill) if filled else Qt.BrushStyle.NoBrush)
+    painter.drawPath(dot_outline(x, y, look))
 
 
 def draw_player(painter: QPainter, x: float, y: float, head: QPixmap | None) -> None:

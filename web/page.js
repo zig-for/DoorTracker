@@ -465,7 +465,8 @@ function drawDoorsAndChecks() {
 }
 
 // Draws a door's dot, or an entrance's marker on the overworld, centred on (x, y) and in the dot's colours
-function drawDot(x, y, { fill, edge, corners }, radius, outline) {
+// Makes the outline of a dot the context's path
+function traceDot(x, y, corners, radius) {
   context.beginPath();
   // A hole and where one lands have corners, given for a radius of 1. Any other dot is a circle
   if (corners.length) {
@@ -474,6 +475,10 @@ function drawDot(x, y, { fill, edge, corners }, radius, outline) {
   } else {
     context.arc(x, y, radius, 0, 2 * Math.PI);
   }
+}
+
+function drawDot(x, y, { fill, edge, corners }, radius, outline) {
+  traceDot(x, y, corners, radius);
   context.fillStyle = fill;
   context.strokeStyle = edge;
   context.lineWidth = outline;
@@ -740,7 +745,17 @@ function drawOverworld() {
       // What a marker holds is drawn with it, so that a marker over it covers both
       drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
       dot.texts.forEach(drawMapText);
-      if (dot.icon) drawMapIcon(dot.icon);
+      if (!dot.icon) continue;
+      // The icon is cut to the dot's shape, and the dot's outline is drawn again over it
+      context.save();
+      traceDot(dot.x, dot.y, dot.corners, dot.radius);
+      context.clip();
+      drawMapIcon(dot.icon);
+      context.restore();
+      traceDot(dot.x, dot.y, dot.corners, dot.radius);
+      context.strokeStyle = dot.edge;
+      context.lineWidth = dot.outline;
+      context.stroke();
     }
     view.icons.filter(drawnNow).forEach(drawMapIcon);
   }
