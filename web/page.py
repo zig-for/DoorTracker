@@ -575,9 +575,15 @@ class Page:
             {"x": marker.x, "y": marker.y, "is_under_mouse": marker.is_under_mouse, **dataclasses.asdict(marker.look)}
             for marker in overworld.markers(model, self._spot_under_mouse)
         ]
+        preview = overworld.interior_preview(model, self._spot_under_mouse)
+        interior_preview = None
+        if preview is not None:
+            room = None if preview.pictured_interior is None else interior_path(preview.pictured_interior)
+            interior_preview = {**dataclasses.asdict(preview), "picture": room}
         return json.dumps(
             {
                 "background": style.BACKGROUND,
+                "interiorPreview": interior_preview,
                 "fit": dataclasses.asdict(overworld.fit(overworld.View(*view))),
                 "pictureSize": [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT],
                 "pictureWithBorder": overworld.PICTURE_WITH_BORDER,

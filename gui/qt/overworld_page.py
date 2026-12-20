@@ -11,6 +11,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QPainter, QPaint
 from PySide6.QtWidgets import QWidget
 
 from gui.Doors import overworld
+from gui.Doors.choices import INTERIOR_PICTURE_SIDE
 from gui.Doors.style import BACKGROUND
 from gui.qt.graph_page import draw_dot, draw_player, draw_square
 from gui.qt.items_panel import picture
@@ -20,10 +21,31 @@ if TYPE_CHECKING:
     from gui.Doors.tracker import OverworldMap
 
 
+# The side of the square that the picture of an interior's room is made to fit in, for the preview of what an entrance
+# leads to. It is drawn scaled to the preview's size on the map
+INTERIOR_PREVIEW_PIXMAP_SIDE = INTERIOR_PICTURE_SIDE * 2
+
+
 @cache
 def load_dungeon_count_font() -> None:
-    """Make the font of the dungeons' counts known to Qt by its name. Done once."""
+    """Make the font of the map's text known to Qt by its name. Done once."""
     QFontDatabase.addApplicationFont(str(overworld.DUNGEON_COUNT_FONT_FILE))
+
+
+def draw_map_text(painter: QPainter, text: overworld.MapText) -> None:
+    """Draw a line of text with an outline, centred on its x with its baseline on its y."""
+    load_dungeon_count_font()
+    font = QFont(text.font)
+    font.setBold(True)
+    font.setPixelSize(round(text.height))
+    # The text as a shape, so that it can be outlined
+    shape = QPainterPath()
+    shape.addText(0, 0, font, text.text)
+    shape.translate(text.x - shape.boundingRect().center().x(), text.y)
+    painter.setPen(QPen(QColor(text.edge), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(shape)
+    painter.fillPath(shape, QColor(text.colour))
 
 
 class OverworldPage(QWidget):
@@ -112,21 +134,17 @@ class OverworldPage(QWidget):
                 item = picture(icon.picture)
                 painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
         for count in overworld.dungeon_counts(model):
-            load_dungeon_count_font()
-            font = QFont(count.font)
-            font.setBold(True)
-            font.setPixelSize(round(count.height))
-            # The text as a shape, so that it can be outlined, centred on the count's x with its baseline on the y
-            text = QPainterPath()
-            text.addText(0, 0, font, count.text)
-            text.translate(count.x - text.boundingRect().center().x(), count.y)
-            painter.setPen(QPen(QColor(count.edge), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawPath(text)
-            painter.fillPath(text, QColor(count.colour))
+            draw_map_text(painter, count)
         player = overworld.player_on_picture(model)
         if player is not None:
             draw_player(painter, *player, self.top.player_head())
+        # What the entrance under the mouse leads to, on top of everything else
+        preview = overworld.interior_preview(model, self._spot_under_mouse)
+        if preview is not None:
+            if preview.pictured_interior is not None:
+                room = self.top.assets.interior(preview.pictured_interior, INTERIOR_PREVIEW_PIXMAP_SIDE)
+                painter.drawPixmap(QRectF(preview.left, preview.top, preview.width, preview.height), room, QRectF(room.rect()))
+            draw_map_text(painter, preview.name)
 
     def showEvent(self, event):
         super().showEvent(event)

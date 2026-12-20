@@ -1057,9 +1057,10 @@ DUNGEON_COUNT_FONT_FILE = Path(__file__).parent.parent.parent / "data" / "fonts"
 
 
 @dataclass(frozen=True)
-class DungeonCount:
-    """The text of a line of a dungeon's counts as drawn on the map: its checks as collected/in logic/out of logic,
-    or under that how many of its doors not linked yet the player can go out by. Everything is in picture pixels."""
+class MapText:
+    """A line of text drawn on the map. A line of a dungeon's counts: its checks as collected/in logic/out of logic,
+    or under that how many of its doors not linked yet the player can go out by. Or the name of the interior that the
+    entrance under the mouse leads to. Everything is in picture pixels."""
 
     x: float  # the text's centre
     y: float  # the text's baseline: the bottom of its digits
@@ -1078,7 +1079,7 @@ CHARACTER_WIDTH = 1233 / 2048
 DIGIT_HEIGHT = 1493 / 2048
 
 
-def _dungeon_count_lines(overworld: Overworld) -> list[tuple[DungeonCount, MapIcon]]:
+def _dungeon_count_lines(overworld: Overworld) -> list[tuple[MapText, MapIcon]]:
     """Each line of the dungeons' counts with the picture before it: a chest before a dungeon's checks, and on a
     second line a door before its doors not linked yet that the player can go out by, if it has any. A line and
     its picture are centred together on the line's position. None if the Checks setting is off."""
@@ -1102,11 +1103,11 @@ def _dungeon_count_lines(overworld: Overworld) -> list[tuple[DungeonCount, MapIc
             icon = MapIcon(left + DUNGEON_COUNT_PICTURE_SIDE / 2, line_y, DUNGEON_COUNT_PICTURE_SIDE, picture)
             # The digits' middle is level with the picture's
             baseline = line_y + DUNGEON_COUNT_HEIGHT * DIGIT_HEIGHT / 2
-            drawn.append((DungeonCount(text_x, baseline, text), icon))
+            drawn.append((MapText(text_x, baseline, text), icon))
     return drawn
 
 
-def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
+def dungeon_counts(overworld: Overworld) -> list[MapText]:
     """The text of each line of the dungeons' counts, near each dungeon's entrance in the original game."""
     return [count for count, _icon in _dungeon_count_lines(overworld)]
 
@@ -1114,6 +1115,57 @@ def dungeon_counts(overworld: Overworld) -> list[DungeonCount]:
 def dungeon_count_pictures(overworld: Overworld) -> list[MapIcon]:
     """The picture before each line of dungeon_counts."""
     return [icon for _count, icon in _dungeon_count_lines(overworld)]
+
+
+# The interior that the entrance under the mouse leads to is shown by its marker: the longer side of its room's
+# picture, how far the picture and the name are from the marker's centre, and the space between the picture and the
+# name under it. All in picture pixels
+INTERIOR_PREVIEW_SIDE, INTERIOR_PREVIEW_FROM_MARKER, INTERIOR_PREVIEW_NAME_GAP = 64, 8, 1
+
+
+@dataclass(frozen=True)
+class InteriorPreview:
+    """What the entrance under the mouse leads to, as drawn by its marker: the picture of the interior's room, with
+    the interior's name under it. Everything is in picture pixels."""
+
+    name: MapText
+    # The interior whose room's picture is drawn (pictures.interior), stretched over the rectangle. None: the interior
+    # has no picture, and only its name is drawn
+    pictured_interior: str | None = None
+    left: float = 0
+    top: float = 0
+    width: float = 0
+    height: float = 0
+
+
+def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> InteriorPreview | None:
+    """The preview of what the entrance under the mouse leads to. None if the mouse is over no entrance, or over one
+    that has not been found. It is above the marker, or below it where it would go past the top of the map's picture,
+    and is moved sideways to stay in the picture."""
+    if not isinstance(under_mouse, Entrance):
+        return None
+    leads_to = overworld.leads_to(under_mouse.name)
+    if leads_to is None:
+        return None
+    picture_width = picture_height = 0.0
+    if leads_to in INTERIOR_ROOMS:
+        _room, (room_left, room_top, room_right, room_bottom) = INTERIOR_ROOMS[leads_to]
+        shrink = INTERIOR_PREVIEW_SIDE / max(room_right - room_left, room_bottom - room_top)
+        picture_width, picture_height = (room_right - room_left) * shrink, (room_bottom - room_top) * shrink
+    name_width = DUNGEON_COUNT_HEIGHT * CHARACTER_WIDTH * len(leads_to)
+    width = max(picture_width, name_width)
+    height = DUNGEON_COUNT_HEIGHT + (picture_height + INTERIOR_PREVIEW_NAME_GAP if picture_height else 0)
+    marker_x, marker_y = spot_picture_point(under_mouse)
+    centre_x = min(max(marker_x, width / 2), PICTURE_WIDTH - width / 2)
+    top = marker_y - INTERIOR_PREVIEW_FROM_MARKER - height
+    if top < 0:
+        top = marker_y + INTERIOR_PREVIEW_FROM_MARKER
+    # The name's digits and capitals are in the middle of its line
+    baseline = top + height - DUNGEON_COUNT_HEIGHT * (1 - DIGIT_HEIGHT) / 2
+    name = MapText(centre_x, baseline, leads_to)
+    if not picture_height:
+        return InteriorPreview(name)
+    return InteriorPreview(name, leads_to, centre_x - picture_width / 2, top, picture_width, picture_height)
 
 
 def medallion_picture(medallion: str) -> str:

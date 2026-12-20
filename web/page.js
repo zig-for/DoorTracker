@@ -654,7 +654,28 @@ function drawPastOverworldPicture(image, [left, top, width], fills) {
   }
 }
 
-let countFontAsked = false; // whether the font of the dungeons' counts has been asked for
+let mapTextFontAsked = false; // whether the font of the overworld's text has been asked for
+
+// A line of text on the overworld, with an outline, centred on its x with its baseline on its y
+function drawMapText(text) {
+  context.textAlign = "center";
+  context.textBaseline = "alphabetic";
+  context.lineJoin = "round";
+  context.lineWidth = 2;
+  context.font = `bold ${text.height}px "${text.font}", monospace`;
+  // The font's file is fetched when it is first asked for. Until it has come the text is in the browser's own
+  // monospace font
+  if (!mapTextFontAsked) {
+    mapTextFontAsked = true;
+    document.fonts.load(context.font).then(redraw);
+  }
+  context.strokeStyle = text.edge;
+  context.fillStyle = text.colour;
+  context.strokeText(text.text, text.x, text.y);
+  context.fillText(text.text, text.x, text.y);
+  context.textAlign = "start";
+  context.lineJoin = "miter";
+}
 
 function drawOverworld() {
   const view = JSON.parse(ui.overworld_scene(...overworldView()));
@@ -703,28 +724,15 @@ function drawOverworld() {
       if (item) context.drawImage(item, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
     }
   }
-  // Each dungeon's counts of checks: text with an outline, centred on the count's x with its baseline on the y
-  context.textAlign = "center";
-  context.textBaseline = "alphabetic";
-  context.lineJoin = "round";
-  context.lineWidth = 2;
-  for (const count of view.dungeonCounts) {
-    context.font = `bold ${count.height}px "${count.font}", monospace`;
-    // The font's file is fetched when it is first asked for. Until it has come the text is in the browser's own
-    // monospace font
-    if (!countFontAsked) {
-      countFontAsked = true;
-      document.fonts.load(context.font).then(redraw);
-    }
-    context.strokeStyle = count.edge;
-    context.fillStyle = count.colour;
-    context.strokeText(count.text, count.x, count.y);
-    context.fillText(count.text, count.x, count.y);
-  }
-  context.textAlign = "start";
-  context.textBaseline = "alphabetic";
-  context.lineJoin = "miter";
+  for (const count of view.dungeonCounts) drawMapText(count);
   drawPlayer(view.player, view.playerHead);
+  // What the entrance under the mouse leads to, on top of everything else
+  const preview = view.interiorPreview;
+  if (preview) {
+    const room = preview.picture && picture(preview.picture);
+    if (room) context.drawImage(room, preview.left, preview.top, preview.width, preview.height);
+    drawMapText(preview.name);
+  }
   $("hover").textContent = view.status;
 }
 

@@ -658,6 +658,34 @@ def test_a_line_of_counts_is_centred_with_its_picture_and_level_with_it():
     assert icons[2].y < icons[3].y < tower_y
 
 
+def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():
+    model = new_overworld()
+    shop, well = ENTRANCES[SHOP], ENTRANCES[WELL_CAVE]
+    # Nothing for an entrance that has not been found, nor with the mouse over none
+    assert overworld.interior_preview(model, shop) is None
+    assert overworld.interior_preview(model, None) is None
+    model.record(SHOP, WELL_CAVE)
+    preview = overworld.interior_preview(model, shop)
+    assert preview is not None
+    assert preview.name.text == WELL_CAVE and preview.pictured_interior == WELL_CAVE
+    # The room's picture is above the marker with the name under it, and both are within the map's picture
+    marker_x, marker_y = overworld.spot_picture_point(shop)
+    assert 0 <= preview.top < preview.top + preview.height < preview.name.y < marker_y
+    assert 0 <= preview.left and preview.left + preview.width <= overworld.PICTURE_WIDTH
+    assert max(preview.width, preview.height) == overworld.INTERIOR_PREVIEW_SIDE
+    # What has no picture of a room is named alone: a kind, or a way into a dungeon
+    model.record(WELL_CAVE, "Fairy")
+    preview = overworld.interior_preview(model, well)
+    assert preview is not None
+    assert preview.name.text == "Fairy" and preview.pictured_interior is None
+    # An entrance at the top of the map has its preview below it
+    at_the_top = min(ENTRANCES.values(), key=lambda entrance: overworld.spot_picture_point(entrance)[1])
+    model.record(at_the_top.name, WELL_CAVE)
+    preview = overworld.interior_preview(model, at_the_top)
+    assert preview is not None
+    assert preview.top > overworld.spot_picture_point(at_the_top)[1]
+
+
 def test_a_bunny_walks_about_the_dark_world_and_lifts_no_rock():
     # Through the castle's gate to the pyramid, without the pearl
     without_pearl = {BEAT_AGAHNIM, "Power Glove"}
