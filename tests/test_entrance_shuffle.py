@@ -3,7 +3,7 @@ import yaml
 
 from support import new_tracker
 
-from gui.Doors import entrance_shuffle, options, overworld
+from gui.Doors import entrance_shuffle, options, overworld, style
 from gui.Doors.choices import interior_choices
 from gui.Doors.logic import Progress
 from gui.Doors.overworld import ENTRANCES, Overworld, PlayerOutside
@@ -141,6 +141,10 @@ def test_the_marker_of_an_entrance_that_leads_to_where_the_player_can_start_is_a
     corners = {marker.entrance: marker.look.corners for marker in overworld.markers(crossed, None)}
     assert corners["Brewery"] == corners["Chicken House"] == overworld.HOUSE_CORNERS
     assert not corners["Links House"] and not corners["Library"]
+    # A house stays blue with nothing left inside: the player can still start from it
+    crossed.progress.collected.add("Link's House")
+    fills = {marker.entrance: marker.look.fill for marker in overworld.markers(crossed, None)}
+    assert fills["Chicken House"] == style.ENTRANCE_WITH_SOMETHING_INSIDE
     # The player with the mirror who has beaten Agahnim can start on the pyramid: a house is there, by the hole
     assert overworld.OTHER_WORLD_START not in corners
     crossed.progress = Progress(items=frozenset({"Magic Mirror", "Beat Agahnim 1"}))

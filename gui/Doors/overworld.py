@@ -1109,7 +1109,8 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             state = DoorState.OPEN if entrance.name in reached.exits else DoorState.BLOCKED
         house_corners = HOUSE_CORNERS if entrance.name in start_entrances else ()
         look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else house_corners)
-        if has_something_inside(overworld, interior):
+        # An entrance the player can start from is of use with nothing left inside
+        if has_something_inside(overworld, interior) or (house_corners and interior is not None):
             fill = style.ENTRANCE_WITH_SOMETHING_INSIDE if entrance.name in reached.exits else style.BLOCKED
             look = dataclasses.replace(look, fill=fill)
         if entrance == under_mouse:
