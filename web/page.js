@@ -705,7 +705,7 @@ function drawOverworld() {
         context.lineWidth = isEdge ? line.edge_width : line.width;
         context.beginPath();
         context.moveTo(line.x, line.y);
-        context.quadraticCurveTo(line.control_x, line.control_y, line.other_x, line.other_y);
+        context.bezierCurveTo(line.control_x, line.control_y, line.other_control_x, line.other_control_y, line.other_x, line.other_y);
         context.stroke();
         context.fill(arrowhead);
         // A canvas ignores a line width of 0 and keeps the one before

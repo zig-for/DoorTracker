@@ -113,7 +113,7 @@ class OverworldPage(QWidget):
                     width, arrowhead_outline = (line.edge_width, line.edge_width - line.width) if is_edge else (line.width, 0)
                     painter.setPen(QPen(colour, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                     curve = QPainterPath(QPointF(line.x, line.y))
-                    curve.quadTo(line.control_x, line.control_y, line.other_x, line.other_y)
+                    curve.cubicTo(line.control_x, line.control_y, line.other_control_x, line.other_control_y, line.other_x, line.other_y)
                     painter.setBrush(Qt.BrushStyle.NoBrush)
                     painter.drawPath(curve)
                     # A pen of width 0 would still draw a line one pixel wide

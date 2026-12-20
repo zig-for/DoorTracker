@@ -257,7 +257,9 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
         # The arrowhead has its middle at the middle of the line and points at the end the player comes out by
         point, *back_corners = line.arrowhead
         arrowhead_middle = tuple(sum(corner[axis] for corner in line.arrowhead) / 3 for axis in (0, 1))
-        assert arrowhead_middle == pytest.approx(((line.x + 2 * line.control_x + line.other_x) / 4, (line.y + 2 * line.control_y + line.other_y) / 4))
+        curve_middle_x = (line.x + 3 * line.control_x + 3 * line.other_control_x + line.other_x) / 8
+        curve_middle_y = (line.y + 3 * line.control_y + 3 * line.other_control_y + line.other_y) / 8
+        assert arrowhead_middle == pytest.approx((curve_middle_x, curve_middle_y))
         assert math.dist(point, (line.x, line.y)) > math.dist(point, (line.other_x, line.other_y))
         for corner in back_corners:
             assert math.dist(corner, (line.x, line.y)) < math.dist(corner, (line.other_x, line.other_y))
@@ -304,16 +306,16 @@ def test_the_line_between_two_entrances_close_together_is_curved():
     def distance_between(pair):
         return math.dist(*(overworld.spot_picture_point(entrance) for entrance in pair))
 
-    def control_point_from_straight_line(pair):
+    def control_point_from_its_end(pair):
         shuffled = shuffled_overworld()
         for entrance, interior in zip(pair, ("Elder House (East)", "Elder House (West)")):
             shuffled.record(entrance.name, interior)
         (line,) = overworld.cave_lines(shuffled, None)
-        return math.dist((line.control_x, line.control_y), ((line.x + line.other_x) / 2, (line.y + line.other_y) / 2))
+        return math.dist((line.control_x, line.control_y), (line.x, line.y))
 
     pairs = sorted(itertools.combinations(ENTRANCES.values(), 2), key=distance_between)
-    assert control_point_from_straight_line(pairs[0]) > 0
-    assert control_point_from_straight_line(pairs[-1]) == 0
+    assert control_point_from_its_end(pairs[0]) > 0
+    assert control_point_from_its_end(pairs[-1]) == 0
 
 
 def test_the_connector_lines_setting_says_which_caves_lines_are_drawn():

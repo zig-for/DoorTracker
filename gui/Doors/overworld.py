@@ -977,9 +977,12 @@ class CaveLine:
     y: float
     other_x: float  # the other end
     other_y: float
-    # The line is a quadratic curve with this control point. It is straight if the point is halfway between the ends
+    # The line is a cubic curve with these control points: the first end's and the other's. It is straight if each
+    # is at its end
     control_x: float
     control_y: float
+    other_control_x: float
+    other_control_y: float
     colour: str
     # The corners of an arrowhead that has its middle at the middle of the line, if the player can only walk along it from the first end
     # to the other. Empty if they can walk both ways
@@ -1049,8 +1052,10 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
         moved = max(0.0, curved_below - length) * CAVE_LINE_CURVE
         aside_x, aside_y = (along_y / length, -along_x / length) if length else (0.0, -1.0)
         middle = ((x + other_x) / 2 + aside_x * moved, (y + other_y) / 2 + aside_y * moved)
-        # A quadratic curve goes half as far aside as its control point, and is along the straight line at its middle
-        control = ((x + other_x) / 2 + aside_x * moved * 2, (y + other_y) / 2 + aside_y * moved * 2)
+        # Each end's control point is straight aside from it, so the curve leaves the ends sideways and is along the
+        # straight line around its middle. Its middle is three quarters as far aside as the control points
+        control_aside_x, control_aside_y = aside_x * moved * 4 / 3, aside_y * moved * 4 / 3
+        controls = (x + control_aside_x, y + control_aside_y, other_x + control_aside_x, other_y + control_aside_y)
         # The arrowhead of a curved line is smaller the shorter the line is, down to CAVE_ARROWHEAD_SMALLEST of its size
         share_of_curved_below = min(1.0, length / curved_below) if curved_below else 1.0
         arrowhead_side = CAVE_ARROWHEAD_SIDE * (CAVE_ARROWHEAD_SMALLEST + (1 - CAVE_ARROWHEAD_SMALLEST) * share_of_curved_below)
@@ -1060,7 +1065,7 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
             corners = drawing.arrowhead(middle, (middle[0] - along_x, middle[1] - along_y), arrowhead_side)
             corners_middle_x, corners_middle_y = (sum(corner[axis] for corner in corners) / len(corners) for axis in (0, 1))
             arrowhead = tuple((corner_x + middle[0] - corners_middle_x, corner_y + middle[1] - corners_middle_y) for corner_x, corner_y in corners)
-        lines.append(CaveLine(x, y, other_x, other_y, *control, colour, arrowhead))
+        lines.append(CaveLine(x, y, other_x, other_y, *controls, colour, arrowhead))
 
     for walked_to, colour in zip(caves, style.link_colours(len(caves)), strict=True):
         if when_drawn == CAVE_LINES_ON_HOVER and interior_under_mouse not in walked_to:
