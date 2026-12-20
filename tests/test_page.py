@@ -181,7 +181,7 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     assert not page.overworld_mouse_moved(*view_point_of("Kakariko Shop"), *canvas)
     hovered = json.loads(page.overworld_scene(*canvas))
     assert hovered["status"] == "Kakariko Shop"
-    assert max(dot["radius"] for dot in hovered["dots"]) > max(dot["radius"] for dot in view["dots"])
+    assert sum(dot["radius"] for dot in hovered["dots"]) > sum(dot["radius"] for dot in view["dots"])
     assert page.overworld_mouse_left() and json.loads(page.overworld_scene(*canvas))["status"] == ""
 
     # A click on an entrance opens the picker for what it leads to, and records the pick

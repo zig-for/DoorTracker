@@ -1015,11 +1015,19 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
 HOUSE_CORNERS: drawing.Corners = ((0.0, -1.4), (1.4, -0.1), (1.0, -0.1), (1.0, 1.1), (-1.0, 1.1), (-1.0, -0.1), (-1.4, -0.1))
 
 
+# The start menu's exit to the world the game does not start in, by the randomizer's name: the player with the mirror
+# who has beaten Agahnim can start on the pyramid, or on the castle in an inverted seed. That is by the pyramid's
+# hole, which an inverted seed has on the castle: this many picture pixels below it
+OTHER_WORLD_START = "Other World S&Q"
+OTHER_WORLD_START_HOLE = "Pyramid Hole"
+OTHER_WORLD_START_BELOW_HOLE = 14.0
+
+
 @dataclass(frozen=True)
 class Marker:
-    """An entrance's dot on the map. Everything is in picture pixels."""
+    """An entrance's dot on the map, or the house of OTHER_WORLD_START. Everything is in picture pixels."""
 
-    entrance: str
+    entrance: str  # or OTHER_WORLD_START
     x: float  # the dot's centre
     y: float
     look: DoorLook
@@ -1066,7 +1074,8 @@ def checks_drawn(overworld: Overworld) -> list[Check]:
 
 
 def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
-    """The marker of each entrance in entrances_drawn.
+    """The marker of each entrance in entrances_drawn, and a house where the player can start outside: see
+    OTHER_WORLD_START.
 
     A hole's marker is the triangle of a hole in a dungeon. One of Overworld.start_entrances has the outline of a
     house, as large as a marker that holds an icon. An entrance that has been found is drawn like a linked
@@ -1118,6 +1127,11 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         elif interior != DARK_ROOM:
             # A house is drawn large, to be told from a circle
             drawn.append(Marker(entrance.name, *point, large_circle if house_corners else look, is_on_top))
+    if OTHER_WORLD_START in reached.exits:
+        # Not an entrance: the player starts outside. It is drawn like an entrance found to have nothing inside
+        hole_x, hole_y = spot_picture_point(overworld.entrances[OTHER_WORLD_START_HOLE])
+        house = dataclasses.replace(drawing.dot_look(DoorState.LINKED, False, HOUSE_CORNERS), radius=LARGE_MARKER_RADIUS)
+        drawn.append(Marker(OTHER_WORLD_START, hole_x, hole_y + OTHER_WORLD_START_BELOW_HOLE, house))
     # The one the mouse is over is the last, over the others of its cave. A medallion's spot has the name of its
     # dungeon's entrance, and is not an entrance
     entrance_under_mouse = under_mouse.name if isinstance(under_mouse, Entrance) else None
