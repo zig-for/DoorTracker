@@ -765,6 +765,11 @@ def test_a_caves_enemies_that_are_checks_are_counted_by_its_checks_and_clicked_d
     assert overworld.status_text(model, mimic_cave) == "Mimic Cave: none left"
     asyncio.run(tracker.overworld.right_click(mimic_cave))
     assert len(overworld.drops_left(model, mimic_cave)) == 1
+    # An entrance found to lead to a cave with an enemy left has a chest, with or without a check left
+    tracker.set_option("entrance_shuffle", "crossed")
+    assert model.record("Kakariko Shop", "Mimic Cave")
+    tracker.set_collected("Mimic Cave", True)
+    assert {marker.entrance: marker.icon for marker in overworld.markers(model, None)}["Kakariko Shop"] is not None
     # A count that would be past the top of the map is under its cave's entrance
     hookshot_cave = counts()["Hookshot Cave", "enemy"]
     assert overworld.spot_picture_point(hookshot_cave)[1] > overworld.spot_picture_point(ENTRANCES["Hookshot Cave"])[1]

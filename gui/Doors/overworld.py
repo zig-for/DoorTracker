@@ -607,9 +607,12 @@ class Overworld:
         house that an entrance leads to in the original game."""
         return [drop for drop in DROPS_BY_ENTRANCE.get(entrance, ()) if drop.kind == kind and self.is_drop_check(drop)]
 
+    def drops_left_inside(self, interior: str | None) -> list[Drop]:
+        """The pots and the enemies of an interior's cave or house that are checks not collected yet."""
+        return [drop for drop in DROPS_BY_INTERIOR.get(interior, ()) if drop.name not in self.progress.collected and self.is_drop_check(drop)]
+
     def has_drops_left(self, interior: str | None) -> bool:
-        """Whether an interior's cave or house has a pot or an enemy that is a check not collected yet."""
-        return any(drop.name not in self.progress.collected and self.is_drop_check(drop) for drop in DROPS_BY_INTERIOR.get(interior, ()))
+        return bool(self.drops_left_inside(interior))
 
     def leads_to(self, entrance: str) -> str | None:
         """What an entrance leads to: the name of an interior, or one of KINDS. None if the seed shuffles the entrance
@@ -1167,7 +1170,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     colours, which holds the icon as Marker.icon: over the abbreviation if it has one, and in place of a dark room's
     lamp. One with no
     icon that is found to lead to checks not all collected has a chest there instead, unless it leads into a
-    dungeon: a red chest if the player can have none of those checks."""
+    dungeon: a red chest if the player can have none of those checks. A pot or an enemy that is a check counts."""
     reached = overworld.reached()
     interiors_with_lines_under_mouse = _interiors_with_lines_under_mouse(overworld, under_mouse)
     start_entrances = set(overworld.start_entrances())
@@ -1200,6 +1203,10 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             icon = MapIcon(*icon_point, icon_side, drawing.Picture("entrance_icon", icon_name), is_under_mouse=entrance == under_mouse)
         elif checks_left and interior not in WAY_IN_LABELS:
             chest = CHEST_PICTURE if checks_left & reached.locations else BLOCKED_CHEST_PICTURE
+            icon = MapIcon(*icon_point, icon_side, drawing.Picture("item", chest), is_under_mouse=entrance == under_mouse)
+        elif drops_left := overworld.drops_left_inside(interior):
+            # A pot or an enemy is had where the player can get to its part of the cave
+            chest = CHEST_PICTURE if any(drop.region in reached.regions for drop in drops_left) else BLOCKED_CHEST_PICTURE
             icon = MapIcon(*icon_point, icon_side, drawing.Picture("item", chest), is_under_mouse=entrance == under_mouse)
         if interior in WAY_IN_LABELS:
             texts = _way_in_label_lines(entrance, interior, under_mouse)
