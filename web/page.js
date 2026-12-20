@@ -9,7 +9,8 @@ let settings = {}; // a copy of tracker.settings
 let scene = { rooms: [], icons: [], links: [] };
 let positions = { rooms: [], player: null, pushes: [], links: [] };
 const cameras = {}; // dungeon name -> {x, y, zoom}. (x, y) is the centre of the view, in world coordinates
-let shown = null; // name of the dungeon shown
+let shown = null; // name of the dungeon shown. null while the overworld's map is shown
+let overworldShown = false;
 let sceneStale = false, positionsStale = false, heldStale = true, hoverStale = false, frameAsked = false;
 let optionsToSet = {}; // settings changed in the panels since the last frame
 let frameTimes = [], drawMs = 0;
@@ -36,6 +37,7 @@ globalThis.page = {
     cameras[name] = { x, y, zoom };
     if (name === shown) redraw();
   },
+  overworldChanged() { if (overworldShown) redraw(); },
   heldChanged() { heldStale = true; page.mapChanged(); },
   ask(title, text, answers, isWarning) { return askQuestion(title, text, JSON.parse(answers), { isHtml: isWarning, isWarning }); },
   warn(title, text) { askQuestion(title, text, ["OK"]); },
@@ -54,9 +56,19 @@ globalThis.page = {
     const tile = await pickPicture("Add supertile", pages, 100, { first, pixels: false });
     return tile && JSON.stringify(tile);
   },
-  showMenu(entries) { return showContextMenu(...menuAt, JSON.parse(entries)); },
+  // groups: the ways into dungeons, the kinds, and then a {heading, choices} for each group of choices that have a
+  // picture. pictureSide: of the square that such a picture is fitted in
+  pickInterior(entrance, groups, pictureSide) {
+    const [dungeons, kinds, ...pictured] = JSON.parse(groups);
+    // A pictured choice has the picture, its padding and its border
+    const pictureButton = pictureSide + 6;
+    const pictureGroups = pictured.map((group) => ({ ...group, columnWidth: pictureButton, rowHeight: pictureButton, wrap: true }));
+    const page = { groups: [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }, ...pictureGroups] };
+    return pickPicture(`${entrance} leads to`, [page], 40, { pixels: false });
+  },
+  showMenu(entries, pictures) { return showContextMenu(...menuAt, JSON.parse(entries), JSON.parse(pictures)); },
   highlightDungeon(name) { for (const tab of $("tabs").children) tab.classList.toggle("player", tab.dataset.name === name); },
-  selectDungeon(name) { showDungeon(name); },
+  selectDungeon(name) { showTab(name); },
   showAutosave(on) { $("autosave").ariaChecked = String(on); },
   showOption(name, value, enabled) {
     settings[name] = JSON.parse(value);
@@ -143,20 +155,21 @@ function refresh() {
 
 function frame() {
   frameAsked = false;
-  if (!shown) return;
+  if (!shown && !overworldShown) return;
   // A slider can fire several times per frame, and each set_option lays the map out again. Only apply the last value
   const changes = Object.entries(optionsToSet);
   optionsToSet = {};
   for (const [name, value] of changes) tracker.set_option(name, value);
+  if (heldStale) {
+    heldStale = false;
+    showHeld(JSON.parse(ui.held()));
+  }
+  if (overworldShown) return drawOverworld();
   if (settings.simulate) {
     dungeon.model.settle(3);
     positionsStale = true;
   }
   refresh();
-  if (heldStale) {
-    heldStale = false;
-    showHeld(JSON.parse(ui.held()));
-  }
   if (!cameras[shown]) fit();
   if (hoverStale && !press) updateHover();
   const began = performance.now();
@@ -177,7 +190,9 @@ function moveCamera(x, y, zoom) {
   redraw();
 }
 
+// Fits the shown dungeon's map to the canvas. Does nothing while the overworld's map is shown, which is always fitted
 function fit() {
+  if (!shown) return;
   moveCamera(...JSON.parse(ui.fit(canvas.clientWidth, canvas.clientHeight)));
 }
 
@@ -310,6 +325,20 @@ function drawRooms(readable) {
       }
       outline.rect(cx + left, cy + top, wide, tall);
     }
+    // An entrance's node shows the surroundings of its door outside. doorOutside is a world and a square of that
+    // world's own picture, which is at the game's full size
+    const world = room.doorOutside ? picture(scene.worldPictures[room.doorOutside[0]]) : null;
+    if (world) {
+      const [left, top, right, bottom] = room.pieces[0];
+      const [, sourceLeft, sourceTop, sourceSide] = room.doorOutside;
+      // Enlarged, it is drawn with hard edges: smoothed it blurs. Shrunk, it is smoothed with the browser's best
+      // filter: the default one skips pixels when it shrinks a picture to under half its size
+      context.imageSmoothingEnabled = (right - left) * cameras[shown].zoom * devicePixelRatio <= sourceSide;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(world, sourceLeft, sourceTop, sourceSide, sourceSide, cx + left, cy + top, right - left, bottom - top);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "low";
+    }
     const hasPlayer = positions.player && positions.player[2] === number;
     if (room.keptExpanded) {
       context.lineWidth = 6;
@@ -429,28 +458,34 @@ function drawDoorsAndChecks() {
     for (const plate of room.plates) drawPlate(plate, cx + plate.x, cy + plate.y);
     for (const door of room.doors) {
       const underMouse = door.name === hover.door;
-      const radius = underMouse ? scene.doorRadius + 2 : door.radius;
-      context.beginPath();
-      // A hole and where one lands have corners, given for a radius of 1. Any other door is a circle
-      if (door.corners.length) {
-        for (const [x, y] of door.corners) context.lineTo(cx + door.x + x * radius, cy + door.y + y * radius);
-        context.closePath();
-      } else {
-        context.arc(cx + door.x, cy + door.y, radius, 0, 2 * Math.PI);
-      }
-      context.fillStyle = door.fill;
-      context.strokeStyle = door.edge;
-      context.lineWidth = underMouse ? 2.5 : door.outline;
-      context.fill();
-      context.stroke();
+      drawDot(cx + door.x, cy + door.y, door, underMouse ? scene.doorRadius + 2 : door.radius, underMouse ? 2.5 : door.outline);
     }
   });
+}
+
+// Draws a door's dot, or an entrance's marker on the overworld, centred on (x, y) and in the dot's colours
+function drawDot(x, y, { fill, edge, corners }, radius, outline) {
+  context.beginPath();
+  // A hole and where one lands have corners, given for a radius of 1. Any other dot is a circle
+  if (corners.length) {
+    for (const [cornerX, cornerY] of corners) context.lineTo(x + cornerX * radius, y + cornerY * radius);
+    context.closePath();
+  } else {
+    context.arc(x, y, radius, 0, 2 * Math.PI);
+  }
+  context.fillStyle = fill;
+  context.strokeStyle = edge;
+  context.lineWidth = outline;
+  context.fill();
+  context.stroke();
 }
 
 function drawIcons(readable) {
   for (const icon of scene.icons) {
     const [cx, cy] = positions.rooms[icon.room], x = cx + icon.x, y = cy + icon.y;
-    if (icon.corners.length && icon.lobby) {
+    if (icon.markerHidden) {
+      // An entrance whose node shows its door outside: only its name is drawn
+    } else if (icon.corners.length && icon.lobby) {
       // A drop from outside: a triangle, with a smaller black one in it in place of a picture
       fillPolygon(icon.corners, x, y, 1, icon.assumed ? "black" : "white");
       context.strokeStyle = "#111";
@@ -475,8 +510,11 @@ function drawIcons(readable) {
     } else {
       drawSquare(x, y, icon.lobby ? 20 : 18, icon.assumed ? "black" : "white", icon.lobby ? "#111" : "white", icon.lobby ? 2 : 1);
       const image = icon.assumed || !icon.picture ? null : picture(icon.picture);
-      if (image) context.drawImage(image, x - 8, y - 8, 16, 16);
-      else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
+      if (image) {
+        if (icon.greyed) context.filter = "grayscale(1)";
+        context.drawImage(image, x - 8, y - 8, 16, 16);
+        context.filter = "none";
+      } else drawText("?", x, y, 15, icon.assumed ? "white" : "#111", "center");
     }
     if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + 23, 10, "white", "center", 3);
   }
@@ -503,13 +541,14 @@ function playerHead(encoded) {
   return playerHeads[encoded];
 }
 
-// Draws the player's head sprite, or a cross if the scene has none
-function drawPlayer() {
-  if (!positions.player) return;
-  const [x, y] = positions.player;
-  if (scene.playerHead) {
+// Draws the player's head sprite at [x, y], or a cross if there is no head to draw. Draws nothing if player is null.
+// head: as playerHead takes it
+function drawPlayer(player, head) {
+  if (!player) return;
+  const [x, y] = player;
+  if (head) {
     context.imageSmoothingEnabled = false;
-    context.drawImage(playerHead(scene.playerHead), x - 8, y - 8, 16, 16);
+    context.drawImage(playerHead(head), x - 8, y - 8, 16, 16);
     context.imageSmoothingEnabled = true;
     return;
   }
@@ -523,16 +562,22 @@ function drawPlayer() {
   context.stroke();
 }
 
+// Gives the canvas as many pixels as it covers on the screen, and fills it with one colour
+function clearCanvas(background) {
+  const wide = Math.round(canvas.clientWidth * devicePixelRatio), tall = Math.round(canvas.clientHeight * devicePixelRatio);
+  if (canvas.width !== wide || canvas.height !== tall) {
+    canvas.width = wide;
+    canvas.height = tall;
+  }
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.fillStyle = background;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+}
+
 function draw() {
   const ratio = devicePixelRatio, width = canvas.clientWidth, height = canvas.clientHeight;
   const { x, y, zoom } = cameras[shown];
-  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
-  }
-  context.setTransform(1, 0, 0, 1, 0, 0);
-  context.fillStyle = scene.background;
-  context.fillRect(0, 0, canvas.width, canvas.height);
+  clearCanvas(scene.background);
   context.setTransform(zoom * ratio, 0, 0, zoom * ratio, (width / 2 - x * zoom) * ratio, (height / 2 - y * zoom) * ratio);
   context.lineJoin = "round";
   const readable = zoom * 11 >= 5;
@@ -541,8 +586,182 @@ function draw() {
   drawLinks();
   drawDoorsAndChecks();
   drawIcons(readable);
-  drawPlayer();
+  drawPlayer(positions.player, scene.playerHead);
   drawLinking();
+}
+
+// ---------------------------------------------------------------- the overworld's map
+// page.py's overworld_ methods supply what to draw and handle the clicks. Each takes overworldView(), as the map is
+// drawn to fit the part of the canvas that no panel covers
+
+// The fields of overworld.View (gui/Doors/overworld.py) in order: the canvas's size, the size of the settings panels'
+// tabs over its top right corner, and the size of the items panel over its bottom right corner
+function overworldView() {
+  const panelTabs = [...$("panel-tabs").children], items = $("items");
+  const tabsWidth = panelTabs.reduce((width, tab) => width + tab.offsetWidth, 0);
+  return [canvas.clientWidth, canvas.clientHeight, tabsWidth, $("panel-tabs").offsetHeight, items.offsetWidth, items.offsetHeight];
+}
+
+// The picture of the overworld: a canvas with the picture of each world side by side, the light world on the left.
+// They are put in one picture so that no line shows where they meet when it is drawn scaled. It is half the size of
+// the worlds' pictures: the whole map is not drawn larger than that, and a canvas of their full size is larger than
+// some browsers allow. worldPictures: the URL of each world's picture, which differ in an inverted seed. null until
+// those have loaded
+const OVERWORLD_REDUCTION = 2;
+const bothWorldsByPictures = new Map(); // the URLs, joined -> the canvas made of them
+function overworldPicture(worldPictures) {
+  const made = bothWorldsByPictures.get(worldPictures.join());
+  if (made) return made;
+  const worlds = worldPictures.map((url) => picture(url));
+  if (!worlds.every(Boolean)) return null;
+  const bothWorlds = document.createElement("canvas");
+  bothWorlds.width = worlds.reduce((width, world) => width + world.naturalWidth / OVERWORLD_REDUCTION, 0);
+  bothWorlds.height = worlds[0].naturalHeight / OVERWORLD_REDUCTION;
+  const reduced = bothWorlds.getContext("2d");
+  reduced.imageSmoothingQuality = "high";
+  let left = 0;
+  for (const world of worlds) {
+    const width = world.naturalWidth / OVERWORLD_REDUCTION;
+    reduced.drawImage(world, left, 0, width, bothWorlds.height);
+    left += width;
+  }
+  bothWorldsByPictures.set(worldPictures.join(), bothWorlds);
+  return bothWorlds;
+}
+
+const overworldTiles = new WeakMap(); // overworldPicture's canvas -> a tile's place in it, joined -> the tile's canvas
+
+// Draws overworld.fills_past_picture's fills (gui/Doors/overworld.py): the picture repeated where the canvas shows
+// more than the picture. image: overworldPicture's, and [left, top, width]: where it is drawn, in picture pixels
+function drawPastOverworldPicture(image, [left, top, width], fills) {
+  const imagePixelsPerPicturePixel = image.width / width;
+  const tiles = overworldTiles.get(image) ?? overworldTiles.set(image, new Map()).get(image);
+  for (const { tile: placeOfTile, filled } of fills) {
+    const [tileLeft, tileTop, tileWidth, tileHeight] = placeOfTile;
+    let tile = tiles.get(placeOfTile.join());
+    if (!tile) {
+      tile = document.createElement("canvas");
+      tile.width = tileWidth * imagePixelsPerPicturePixel;
+      tile.height = tileHeight * imagePixelsPerPicturePixel;
+      const inImage = [tileLeft - left, tileTop - top].map((length) => length * imagePixelsPerPicturePixel);
+      tile.getContext("2d").drawImage(image, ...inImage, tile.width, tile.height, 0, 0, tile.width, tile.height);
+      tiles.set(placeOfTile.join(), tile);
+    }
+    const pattern = context.createPattern(tile, "repeat");
+    pattern.setTransform(new DOMMatrix().translate(tileLeft, tileTop).scale(1 / imagePixelsPerPicturePixel));
+    context.fillStyle = pattern;
+    context.fillRect(...filled);
+  }
+}
+
+let mapTextFontAsked = false; // whether the font of the overworld's text has been asked for
+
+// A line of text on the overworld, with an outline, centred on its x with its baseline on its y
+function drawMapText(text) {
+  context.textAlign = "center";
+  context.textBaseline = "alphabetic";
+  context.lineJoin = "round";
+  context.lineWidth = 2;
+  context.font = `bold ${text.height}px "${text.font}", monospace`;
+  // The font's file is fetched when it is first asked for. Until it has come the text is in the browser's own
+  // monospace font
+  if (!mapTextFontAsked) {
+    mapTextFontAsked = true;
+    document.fonts.load(context.font).then(redraw);
+  }
+  context.strokeStyle = text.edge;
+  context.fillStyle = text.colour;
+  context.strokeText(text.text, text.x, text.y);
+  context.fillText(text.text, text.x, text.y);
+  context.textAlign = "start";
+  context.lineJoin = "miter";
+}
+
+function drawOverworld() {
+  const view = JSON.parse(ui.overworld_scene(...overworldView()));
+  clearCanvas(view.background);
+  // Everything is drawn in picture pixels, scaled to the fit
+  const { scale, left, top } = view.fit, ratio = devicePixelRatio;
+  context.setTransform(scale * ratio, 0, 0, scale * ratio, left * ratio, top * ratio);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high"; // the picture has more pixels than a small window shows
+  const image = overworldPicture(view.worldPictures);
+  if (image) {
+    // Before the picture, as each fill goes a little under it
+    drawPastOverworldPicture(image, view.pictureWithBorder, view.fillsPastPicture);
+    context.drawImage(image, ...view.pictureWithBorder);
+  }
+  context.lineCap = context.lineJoin = "round";
+  for (const group of view.caveLineGroups) {
+    // The group's lines in the colour of their edge, wider, and then all of them in their own colour on top: lines
+    // that meet have no edge between them. Their chevrons are drawn over them
+    for (const isEdge of [true, false]) {
+      for (const line of group) {
+        context.strokeStyle = isEdge ? line.edge : line.colour;
+        context.lineWidth = isEdge ? line.edge_width : line.width;
+        context.beginPath();
+        context.moveTo(line.x, line.y);
+        context.bezierCurveTo(line.control_x, line.control_y, line.other_control_x, line.other_control_y, line.other_x, line.other_y);
+        context.stroke();
+      }
+    }
+    for (const line of group) {
+      context.strokeStyle = line.chevron_colour;
+      context.lineWidth = line.chevron_width;
+      context.beginPath();
+      for (const [backCorner, point, otherBackCorner] of line.chevrons) {
+        context.moveTo(...backCorner);
+        context.lineTo(...point);
+        context.lineTo(...otherBackCorner);
+      }
+      context.stroke();
+    }
+  }
+  context.lineCap = "butt";
+  context.lineJoin = "miter";
+  // The one the mouse is over is drawn after all the others, on top of them
+  for (const isUnderMouse of [false, true]) {
+    const drawnNow = (drawn) => drawn.is_under_mouse === isUnderMouse;
+    for (const check of view.checks.filter(drawnNow)) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
+    for (const dot of view.dots.filter(drawnNow)) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
+    for (const icon of view.icons.filter(drawnNow)) {
+      if (icon.disc) drawDot(icon.x, icon.y, icon.disc, icon.disc.radius, icon.disc.outline);
+      const item = picture(icon.picture);
+      if (item) context.drawImage(item, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
+    }
+  }
+  for (const count of view.dungeonCounts) drawMapText(count);
+  drawPlayer(view.player, view.playerHead);
+  // What the entrance under the mouse leads to, on top of everything else
+  const preview = view.interiorPreview;
+  if (preview) {
+    context.fillStyle = preview.fill;
+    context.strokeStyle = preview.edge;
+    context.lineWidth = preview.outline;
+    context.fillRect(preview.left, preview.top, preview.width, preview.height);
+    context.strokeRect(preview.left, preview.top, preview.width, preview.height);
+    const room = preview.picture && picture(preview.picture);
+    if (room) context.drawImage(room, preview.picture_left, preview.picture_top, preview.picture_width, preview.picture_height);
+    preview.name_lines.forEach(drawMapText);
+  }
+  $("hover").textContent = view.status;
+}
+
+// event: the pointer's, or null when the mouse has left the canvas
+function overworldMouseMoved(event) {
+  const spotChanged = event ? ui.overworld_mouse_moved(event.offsetX, event.offsetY, ...overworldView()) : ui.overworld_mouse_left();
+  if (spotChanged) redraw();
+}
+
+// The button that went down on the overworld's map and has not come up yet, as its MouseEvent.button. null if none
+let overworldButtonDown = null;
+
+async function overworldButtonReleased(event) {
+  const clicked = overworldButtonDown === event.button;
+  overworldButtonDown = null;
+  if (!clicked) return;
+  menuAt = [event.clientX, event.clientY];
+  await ui.overworld_click(event.button, event.offsetX, event.offsetY, ...overworldView());
 }
 
 // ---------------------------------------------------------------- mouse
@@ -633,6 +852,7 @@ const ready = () => cameras[shown];
 // gui/Doors/mouse.py decides what a click does. It is passed the hit computed at pointerdown, not at pointerup
 
 canvas.onpointerdown = (event) => {
+  if (overworldShown) overworldButtonDown = event.button;
   if (!ready() || press) return;
   if (event.button === 1) event.preventDefault(); // prevent middle-click autoscroll
   mouseMoved([event.offsetX, event.offsetY]);
@@ -644,6 +864,7 @@ canvas.onpointerdown = (event) => {
 // Only the pointer that started the press is tracked, so a second finger is ignored. A mouse's buttons share one pointer
 const pressedBy = (event) => press?.pointer === event.pointerId;
 canvas.onpointermove = (event) => {
+  if (overworldShown) return overworldMouseMoved(event);
   if (!ready()) return;
   if (!press) return mouseMoved([event.offsetX, event.offsetY]);
   if (!pressedBy(event)) return;
@@ -656,6 +877,7 @@ canvas.onpointermove = (event) => {
 };
 // With two buttons down, pointerup only fires when the last one is released. That ends the press, whichever button it is
 canvas.onpointerup = async (event) => {
+  if (overworldShown) return overworldButtonReleased(event);
   if (!pressedBy(event)) return;
   const clicked = !press.moved && event.button === press.button ? event.button : null;
   press = null;
@@ -669,7 +891,10 @@ canvas.onpointercancel = async (event) => {
   press = null;
   await ui.release(null, 0, 0);
 };
-canvas.onpointerleave = () => { if (ready() && !press) mouseMoved(null); };
+canvas.onpointerleave = () => {
+  if (overworldShown) overworldMouseMoved(null);
+  else if (ready() && !press) mouseMoved(null);
+};
 canvas.onwheel = (event) => {
   event.preventDefault();
   if (!ready()) return;
@@ -688,11 +913,16 @@ new ResizeObserver(redraw).observe(canvas);
 
 // ---------------------------------------------------------------- menus
 
-function showDungeon(name) {
-  shown = name;
-  dungeon = tracker.maps.get(name);
+// name: a dungeon's, or the overworld's tab
+function showTab(name) {
+  overworldShown = name === contents.overworld.tab;
+  overworldButtonDown = null;
+  shown = overworldShown ? null : name;
+  dungeon = overworldShown ? null : tracker.maps.get(name);
   tracker.show(name);
   for (const tab of $("tabs").children) tab.classList.toggle("on", tab.dataset.name === name);
+  // Clear the previous tab's hover text and tooltip. Drawing the new tab sets them again
+  $("hover").textContent = canvas.title = "";
   page.mapChanged();
 }
 
@@ -722,11 +952,14 @@ addEventListener("keydown", (event) => {
   if (shortcut) {
     event.preventDefault();
     shortcut();
-  } else if (event.key === "Escape") dungeon?.cancel_link();
+  } else if (event.key === "Escape") {
+    dungeon?.cancel_link();
+  }
 });
 addEventListener("pagehide", () => tracker?.save_now());
 
 function relayout() {
+  if (!shown) return; // the overworld's map has no layout
   const map = dungeon;
   showWaitCursor(() => map.relayout());
 }
@@ -854,12 +1087,13 @@ async function start() {
     item.setAttribute("role", "menuitem");
     return item;
   }));
-  $("tabs").append(...contents.dungeons.map((name) => {
-    const tab = element("button", { textContent: name.replaceAll("_", " "), onclick: () => showDungeon(name) });
+  const tabNames = [contents.overworld.tab, ...contents.dungeons];
+  $("tabs").append(...tabNames.map((name) => {
+    const tab = element("button", { textContent: name.replaceAll("_", " "), onclick: () => showTab(name) });
     tab.dataset.name = name;
     return tab;
   }));
-  showDungeon(contents.dungeons.includes(settings.tab) ? settings.tab : contents.dungeons[0]);
+  showTab(tabNames.includes(settings.tab) ? settings.tab : tabNames[0]);
   ui.start();
   optionShown();
   console.log(`Started in ${Math.round(performance.now() - began)} ms`);

@@ -3,8 +3,10 @@ Pickers and menus are opened through Tracker.ui."""
 
 from dataclasses import dataclass
 
+from data.doors_sprite_data import REACHABLE
+from gui.Doors import overworld
 from gui.Doors.graph_model import Edge
-from gui.Doors.rooms import Node, Tile
+from gui.Doors.rooms import DROPS_IN, ENTRANCES_BY_NODE, MIRROR_ROUTE, Node, Tile
 from gui.Doors.tracker import DungeonMap
 
 # Context menu entries
@@ -30,10 +32,17 @@ class Hit:
 
 def door_of(dungeon: DungeonMap, hit: Hit) -> str | None:
     """The door that a click on this hit acts on: hit.door, or the door of an annotation icon. None for an entrance
-    icon and for anything that is not a door."""
-    if hit.icon is not None and hit.icon not in dungeon.model.lobby_door_names():
-        return hit.icon
-    return hit.door
+    icon and for anything that is not a door. The mirror route's icon is on its dot, and counts as the door where
+    the player links it: in a seed that shuffles the lobbies. While its link is in progress an entrance icon
+    counts as the entrance's door, which the link ends at."""
+    model = dungeon.model
+    if hit.icon is None:
+        return hit.door
+    if hit.icon == MIRROR_ROUTE:
+        is_a_door_to_click = bool(model.settings.get("lobby_shuffle"))
+    else:
+        is_a_door_to_click = hit.icon not in model.lobby_door_names() or dungeon.selected_door == MIRROR_ROUTE
+    return hit.icon if is_a_door_to_click else hit.door
 
 
 def node_to_move(dungeon: DungeonMap, hit: Hit, room_under: Node | None) -> Node | None:
@@ -84,13 +93,24 @@ class Press:
             await left_click(self.dungeon, self.hit)
 
 
+def marker_under(dungeon: DungeonMap, hit: Hit) -> Hit:
+    """The hit that a click acts on. A click on an entrance's node, where the entrance's marker is not drawn
+    (overworld.marker_is_hidden), is a click on the marker."""
+    door = ENTRANCES_BY_NODE.get(hit.node) if hit.node is not None else None
+    if door is not None and hit == Hit(node=hit.node) and overworld.marker_is_hidden(dungeon.tracker.overworld.model, dungeon.model, door):
+        return Hit(icon=door)
+    return hit
+
+
 async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
+    hit = marker_under(dungeon, hit)
     door = door_of(dungeon, hit)
-    if hit.icon is not None and dungeon.model.entrance_only(hit.icon):
-        # A drop or mirror entrance: mark it as used. A right click unmarks it
-        dungeon.set_entrance_used(hit.icon, True)
-    elif door is not None:
+    if door is not None:
         dungeon.click_door(door)
+    elif hit.icon in DROPS_IN and dungeon.model.entrance_only(hit.icon):
+        # A drop has no dot to open the icon picker from, and the only thing to say of it is that the player can
+        # get to it. A right click takes the mark off, as it does any icon
+        dungeon.annotate(hit.icon, REACHABLE)
     elif hit.check is not None:
         dungeon.tracker.set_collected(hit.check, True)
     elif hit.boss is not None:
@@ -127,6 +147,7 @@ async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str 
     Returns FIT or RELAYOUT if the user picked that entry from the menu. The UI performs those two, because it owns
     the view and shows a wait cursor during a relayout."""
     model, ui = dungeon.model, dungeon.tracker.ui
+    hit = marker_under(dungeon, hit)
     if hit.check is not None:
         dungeon.tracker.set_collected(hit.check, False)
     elif hit.boss is not None:
@@ -134,14 +155,14 @@ async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str 
     elif hit.enemy is not None:
         if model.enemy_shuffle:
             dungeon.set_enemy(*hit.enemy, None)
-    elif hit.icon is not None and model.entrance_only(hit.icon):
-        dungeon.set_entrance_used(hit.icon, False)
     elif hit.icon is not None:
         dungeon.remove_annotation(hit.icon)
     elif hit.door is not None:
-        icon = await ui.pick_icon(dungeon, hit.door)
-        if icon:
-            dungeon.annotate(hit.door, icon)
+        # The mirror route's dot is for linking it. What the door is cannot be changed
+        if not model.entrance_only(hit.door):
+            icon = await ui.pick_icon(dungeon, hit.door)
+            if icon:
+                dungeon.annotate(hit.door, icon)
     elif hit.edge is not None:
         # An edge with no link is a fixed connection inside a supertile, which cannot be removed
         if hit.edge.link is not None:

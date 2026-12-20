@@ -10,7 +10,7 @@ a = Analysis(
     binaries=[],
     # The door randomizer's files whose source the tracker reads when it starts, for how some of their functions
     # are written. The modules it imports from the randomizer are found from the imports
-    datas=[(f'ALttPDoorRandomizer/{name}', 'ALttPDoorRandomizer') for name in ('Rules.py', 'BaseClasses.py', 'InitialSram.py', 'Doors.py', 'Bosses.py')]
+    datas=[(f'ALttPDoorRandomizer/{name}', 'ALttPDoorRandomizer') for name in ('Rules.py', 'BaseClasses.py', 'InitialSram.py', 'Doors.py', 'Bosses.py', 'OverworldShuffle.py')]
     # and its item pictures, for the items panel
     + [('ALttPDoorRandomizer/data/itemgfx', 'ALttPDoorRandomizer/data/itemgfx')]
     # and its tables of what each weapon does to each enemy, which its kill room rule reads

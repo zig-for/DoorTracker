@@ -54,11 +54,13 @@ addEventListener("pointerdown", (event) => { if (!event.target.closest(".menu"))
 const contextMenu = $("context-menu");
 let menuClosed = () => {}; // resolves showContextMenu's promise
 
-// Shows a context menu at (x, y) in the window. Returns a promise of the label picked, or null
-function showContextMenu(x, y, labels) {
+// Shows a context menu at (x, y) in the window. Returns a promise of the label picked, or null.
+// pictures: label -> the path of the picture shown before it
+function showContextMenu(x, y, labels, pictures = {}) {
   closeContextMenu(null);
+  contextMenu.classList.toggle("pictured", Object.keys(pictures).length > 0);
   contextMenu.replaceChildren(...labels.map((label) => {
-    const item = element("button", { textContent: label, onclick: () => closeContextMenu(label) });
+    const item = element("button", { onclick: () => closeContextMenu(label) }, ...(pictures[label] ? [element("img", { src: encodeURI(pictures[label]), alt: "" })] : []), label);
     item.setAttribute("role", "menuitem");
     return item;
   }));
@@ -187,7 +189,11 @@ const inRows = (choices, across) => choices.map((choice, place) => ({ ...choice,
 
 // Shows a picture picker. Returns a promise of the clicked choice's value, or null if the picker is closed.
 // pages: [{title, groups}]. With more than one page, each gets a tab. first: index of the page shown first
-// groups: lists of choices, each list in its own grid. A choice is {value, title, row, column, picture or text, taken}
+// groups: lists of choices, each list in its own grid. A choice is {value, title, row, column, picture, text, taken,
+// faint}. It has a picture, a text, or both. taken: the choice cannot be picked. faint: it is drawn faint, and can be picked
+// A group can also be {choices, columnWidth, rowHeight, heading, wrap}, for a grid whose buttons are that size instead
+// of `size`, and which has that heading above it if one is given. wrap: the choices are in their order, as many to a
+// row as fit in the window's width, and at most as many as their columns say
 // size: side of a choice's button, in CSS pixels. pixels: false to scale the pictures smoothly instead of as pixel art
 // cancelInLastRow: put Cancel at the right end of the last row of choices instead of below it, for a picker whose last
 // row is never full
@@ -195,16 +201,30 @@ function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLas
   const dialog = $("picker"), tabs = dialog.querySelector(".picker-tabs");
   dialog.classList.toggle("cancel-in-last-row", cancelInLastRow);
   let picked = null;
-  const buildChoice = ({ value, title, row, column, picture, text, taken }) => {
-    const button = element("button", { title, disabled: Boolean(taken), onclick: () => { picked = value; dialog.close(); } });
+  const buildChoice = ({ value, title, row, column, picture, text, taken, faint }) => {
+    const button = element("button", { title, disabled: Boolean(taken), className: faint ? "faint" : "", onclick: () => { picked = value; dialog.close(); } });
     button.style.gridArea = `${row + 1} / ${column + 1}`;
-    if (picture) button.append(element("img", { loading: "lazy", src: encodeURI(picture), alt: title, className: pixels ? "pixels" : "" }));
-    else button.textContent = text;
+    if (picture) {
+      button.append(element("img", { loading: "lazy", src: encodeURI(picture), alt: title, className: pixels ? "pixels" : "" }));
+      // A choice with both has its text across the bottom of its picture
+      if (text) button.append(element("span", { className: "label", textContent: text }));
+    } else {
+      button.textContent = text;
+    }
     return button;
   };
+  // The elements of a group: its heading, if it has one, and its grid. A group with no choices has none
+  const buildGroup = (group) => {
+    const { choices = group, columnWidth = size, rowHeight = size, heading, wrap = false } = group;
+    if (!choices.length) return [];
+    const grid = element("div", { className: wrap ? "group wrap" : "group" }, ...choices.map(buildChoice));
+    grid.style.setProperty("--column-width", `${columnWidth}px`);
+    grid.style.setProperty("--row-height", `${rowHeight}px`);
+    if (wrap) grid.style.setProperty("--most-across", Math.max(...choices.map(({ column }) => column)) + 1);
+    return heading ? [element("div", { className: "heading", textContent: heading }), grid] : [grid];
+  };
   const showPage = (number) => {
-    dialog.querySelector(".choices").replaceChildren(
-      ...pages[number].groups.filter((group) => group.length).map((group) => element("div", { className: "group" }, ...group.map(buildChoice))));
+    dialog.querySelector(".choices").replaceChildren(...pages[number].groups.flatMap(buildGroup));
     [...tabs.children].forEach((tab, place) => tab.classList.toggle("on", place === number));
   };
   dialog.querySelector("h3").textContent = title;
@@ -213,5 +233,7 @@ function pickPicture(title, pages, size, { first = 0, pixels = true, cancelInLas
   showPage(first);
   dialog.querySelector(".answers button").onclick = () => dialog.close();
   dialog.showModal();
+  // showModal focuses the first choice, which the browser can draw a focus ring around: no choice is picked yet
+  dialog.focus();
   return new Promise((resolve) => { dialog.onclose = () => resolve(picked); });
 }

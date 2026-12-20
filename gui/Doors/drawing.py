@@ -3,6 +3,7 @@ counts, and the colours and pictures of rooms, doors, checks, bosses and enemies
 draw from these functions.
 """
 
+import dataclasses
 import math
 from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
@@ -10,10 +11,10 @@ from dataclasses import dataclass
 from data.doors_sprite_data import POT, REACHABLE
 from gui.Doors import style
 from gui.Doors.checks import Drop
-from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, Edge, EnemySpot, GraphModel
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
 from gui.Doors.items import BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
-from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
@@ -74,12 +75,12 @@ class DoorIcon:
 
     door: str
     node: Node  # the node the icon is drawn on: model.marker_node(door)
-    # (x, y): the icon's centre, relative to the node's centre, in world units. An annotation is at its door. An
-    # entrance's marker is in the middle of the entrance's node, and its name is drawn under the node
+    # (x, y): the icon's centre, relative to the node's centre, in world units. An annotation is at its door, and so
+    # is the mirror route's marker. Any other entrance's marker is at model.entrance_marker_at() in the entrance's node
     x: float
     y: float
     picture: str  # icon name, as pictures.icon takes it
-    lobby: str | None  # the entrance's name. None for an annotation
+    lobby: str | None  # the entrance's name, which is drawn under the icon. None for an annotation and for the mirror route
     # The corners of an icon that is a triangle, relative to (x, y). Empty for any other icon, which is a square.
     # The marker of a drop into the dungeon from outside is one, with a smaller black triangle in it in place of its
     # picture. So is an annotation on a hole or on where one lands, which shows the part of its picture that is in
@@ -169,7 +170,8 @@ class Curve:
     start: Vector
     controls: tuple[Vector, ...]
     end: Vector
-    # (tip, tail) for a one-way line: the arrowhead is at tip and points away from tail. None for a two-way line
+    # (tip, tail) for a one-way line: the arrowhead is at tip, which is the door the line goes to, and points away
+    # from tail. The path ends at the back of the arrowhead, not at tip. None for a two-way line
     arrow: tuple[Vector, Vector] | None
 
 
@@ -194,15 +196,38 @@ def curve(line: Line, pos: Mapping[Node, Sequence[float]]) -> Curve:
         first = (first[0] + side_x * bow, first[1] + side_y * bow)
         second = (second[0] + side_x * bow, second[1] + side_y * bow)
     controls = tuple(point for point in (first, second) if point is not None)
+    start, end = (ax, ay), (bx, by)
     arrow = None
     if line.one_way is not None:
         # A Bézier curve's tangent at an end point passes through the control point next to it, so that control
         # point is the arrow's tail. A straight line's tail is its other end
-        if line.one_way == (line.edge.b, line.edge.a):
-            arrow = ((ax, ay), controls[0] if controls else (bx, by))
+        points_at_a = line.one_way == (line.edge.b, line.edge.a)
+        if points_at_a:
+            arrow = (start, controls[0] if controls else end)
         else:
-            arrow = ((bx, by), controls[-1] if controls else (ax, ay))
-    return Curve((ax, ay), controls, (bx, by), arrow)
+            arrow = (end, controls[-1] if controls else start)
+        # The line ends at the back of the arrowhead. Drawn to the door, its width would show past the head's point
+        (tip_x, tip_y), (tail_x, tail_y) = arrow
+        to_tail = math.hypot(tail_x - tip_x, tail_y - tip_y)
+        head_length = LINK_ARROWHEAD_SIDE * math.cos(ARROWHEAD_HALF_ANGLE)
+        if to_tail > head_length:
+            back = (tip_x + (tail_x - tip_x) * head_length / to_tail, tip_y + (tail_y - tip_y) * head_length / to_tail)
+            start, end = (back, end) if points_at_a else (start, back)
+    return Curve(start, controls, end, arrow)
+
+
+# Between the direction an arrowhead points in and each of its two sides, in radians
+ARROWHEAD_HALF_ANGLE = 0.4
+LINK_ARROWHEAD_SIDE = 16  # the length of each of those sides, for the arrowhead of a one-way line on a dungeon's map
+
+
+def arrowhead(tip: Vector, tail: Vector, side: float) -> tuple[Vector, ...]:
+    """The three corners of an arrowhead that has its point at tip and points away from tail, the point first. side:
+    the length of each of the two sides that meet at the point."""
+    (tip_x, tip_y), (tail_x, tail_y) = tip, tail
+    direction = math.atan2(tip_y - tail_y, tip_x - tail_x)
+    back_corners = ((tip_x - side * math.cos(angle), tip_y - side * math.sin(angle)) for angle in (direction - ARROWHEAD_HALF_ANGLE, direction + ARROWHEAD_HALF_ANGLE))
+    return (tip, *back_corners)
 
 
 def dot_corners(model: GraphModel, door: str) -> Corners:
@@ -229,10 +254,21 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
         lobby = lobbies.get(door)
         if lobby is None:
             found.append(DoorIcon(door, node, *model.port_offset(door), icon, None, scaled(dot_corners(model, door), ANNOTATION_RADIUS)))
+        elif door == MIRROR_ROUTE:
+            # Its marker has no node of its own: drawn at its door, as an annotation is, with the game's picture of
+            # the mirror
+            found.append(DoorIcon(door, node, *model.port_offset(door), "Magic Mirror", None))
         else:
             corners = scaled(HOLE_CORNERS, DROP_MARKER_RADIUS) if lobby.lobby in DROPS_IN else ()
-            found.append(DoorIcon(door, node, 0, 0, "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
+            found.append(DoorIcon(door, node, *model.entrance_marker_at(), "Drop" if lobby.fallen_down else lobby.lobby, lobby.lobby, corners))
     return found
+
+
+def picture_is_greyed(model: GraphModel, icon: DoorIcon) -> bool:
+    """Whether an icon's picture is drawn in grey. The mirror route's marker is, while the player cannot use the
+    route. That changes with what the player has done, with the map as it is, so it is asked each time the icon is
+    drawn."""
+    return icon.door == MIRROR_ROUTE and model.assumed(icon.door)
 
 
 def counts(model: GraphModel, node: Node, drops_left: Sequence[Drop]) -> list[Count]:
@@ -264,13 +300,23 @@ class DoorLook:
     corners: Corners = ()  # of a dot that is not a circle, for a radius of 1: multiply by the radius drawn
 
 
-def door_look(model: GraphModel, door: str, selected: bool) -> DoorLook:
-    """How to draw a door's dot. selected: the door is the first door of a link in progress."""
-    corners = dot_corners(model, door)
+def dot_look(state: DoorState, selected: bool, corners: Corners = ()) -> DoorLook:
+    """How to draw the dot of a door in this state. selected: it is the first of two that the user is connecting,
+    which is drawn the same whatever its state."""
     if selected:
         return DoorLook(style.DOOR_SELECTED, style.OUTLINE, style.DOOR_RADIUS + 1, 2, corners)
-    look = style.DOOR_STYLES[model.door_state(door)]
+    look = style.DOOR_STYLES[state]
     return DoorLook(look.fill, look.edge, style.DOOR_RADIUS * look.scale, look.outline, corners)
+
+
+def door_look(model: GraphModel, door: str, selected: bool) -> DoorLook:
+    """How to draw a door's dot. selected: the door is the first door of a link in progress."""
+    return dot_look(model.door_state(door), selected, dot_corners(model, door))
+
+
+def under_mouse(look: DoorLook) -> DoorLook:
+    """How to draw a dot while the mouse is over it: the same colours, larger and with a thicker outline."""
+    return dataclasses.replace(look, radius=style.HOT_DOT_RADIUS, outline=style.HOT_DOT_OUTLINE)
 
 
 @dataclass(frozen=True)
@@ -280,15 +326,19 @@ class RoomLook:
     colour: str  # the dungeon's colour, used for the room's border
     pale: str  # colour lightened, used for the background around the picture
     trimmed: bool  # True: draw the picture that has the supertile's dead rooms painted over (the Trim Rooms setting)
-    # True for the node of an entrance. It is drawn as a box in the pale colour, with no picture and no title: the
-    # entrance's marker and name are drawn on it as a DoorIcon
+    # True for the node of an entrance. It is drawn as a box in the pale colour, with no room's picture and no title:
+    # the entrance's marker and name are drawn on it as a DoorIcon
     plain: bool = False
+    # For the node of an entrance, with the Exit Preview setting on: the entrance's LobbyDoor.way_in. The UI draws
+    # overworld.door_outside_preview of it in the box, where there is one
+    way_in: str | None = None
 
 
 def room_look(model: GraphModel, node: Node) -> RoomLook:
     if node in ENTRANCES_BY_NODE:
         colour = style.dungeon_colour(model.dungeon_name)
-        return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True)
+        way_in = model.entrance_nodes()[node].way_in if model.settings.get("exit_preview") else None
+        return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, way_in=way_in)
     hidden = model.is_hidden_dark(node.tile)
     colour = style.dungeon_colour(supertile(node.tile).dungeon)
     trimmed = bool(model.settings.get("trim_rooms")) and has_dead_rooms(node.tile)

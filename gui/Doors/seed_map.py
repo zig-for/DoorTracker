@@ -1,6 +1,6 @@
 """What a seed did with the doors, the falls and the bosses, read out of its ROM: which door leads to which, which
-door each dungeon entrance comes in by, where each hole and each drop from outside lands, and which boss is in each
-boss room.
+door each dungeon entrance comes in by, where each hole and each drop from outside lands, which boss is in each
+boss room, which interior each door and hole outside leads to, and which medallion opens each dungeon that takes one.
 
 The randomizer writes, for every door a seed can move, where it leads (Rom.py: door.getAddress() gets
 door.dest.getTarget(door)), and for every dungeon entrance the room and door it comes in by. This reads those back
@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import MANUAL_DROPS, tile_of
+from gui.Doors.seed_settings import MEDALLIONS
 
 # After gui.Doors.randomizer, which makes the randomizer importable
 from ALttPDoorRandomizer.BaseClasses import Direction, DoorType  # noqa: E402
@@ -20,6 +21,7 @@ from ALttPDoorRandomizer.DoorShuffle import default_one_way_connections  # noqa:
 from ALttPDoorRandomizer.source.dungeon.EnemyList import SpriteType  # noqa: E402
 from ALttPDoorRandomizer.source.dungeon.RoomList import boss_rooms, gt_boss_room  # noqa: E402
 from ALttPDoorRandomizer.source.enemizer import Bossmizer  # noqa: E402
+from ALttPDoorRandomizer.source.overworld.EntranceData import door_addresses  # noqa: E402
 from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa: E402
 from ALttPDoorRandomizer.Utils import snes_to_pc  # noqa: E402
 
@@ -31,6 +33,10 @@ OPPOSITE = {Direction.North: Direction.South, Direction.South: Direction.North, 
 # Two bytes for each entrance, by its number: the room it comes into, and how far the screen is scrolled across
 # that room, which says which of the room's south doors it is
 ENTRANCE_ROOMS, ENTRANCE_SCROLLS = 0x14577, 0x14AA9
+# One byte: the number of the entrance the player comes in by when they start the game in the sanctuary, which is
+# also where the mirror takes them from there. A seed that puts the sanctuary's room in another dungeon writes one of
+# that dungeon's entrances here (Rom.py, where it writes world.sanc_portal)
+SANCTUARY_START_ENTRANCE = 0x159A6
 # Where the game keeps the address of its table of each room's sprites, in bank 9, and the bank the randomizer puts
 # every room's list of sprites in: DataTables.py's pointer_addresses["uw_sprites"], and EnemyList.py's
 # write_sprite_data_to_rom
@@ -88,6 +94,15 @@ ENTRANCE_YS, ENTRANCE_XS = 0x14CBD, 0x14DC7
 # What is read of the entrances that drops come in by, by name in READS: the table each is read from
 DROP_READS = {"drop_rooms": ENTRANCE_ROOMS, "drop_ys": ENTRANCE_YS, "drop_xs": ENTRANCE_XS}
 FIRST_DROP_ENTRANCE = min(number for number, _landing in DROP_LANDINGS.values())
+# One byte for each door outside, by its number in the randomizer's door_addresses: the number of the interior it
+# leads to. Rom.py writes each where it patches the door table
+OUTSIDE_DOOR_INTERIORS = 0xDBB73
+# One byte for each dungeon a medallion opens: the medallion's place in MEDALLIONS. Rom.py writes them where it
+# patches the medallion requirements. Setting -> the byte's address
+MEDALLION_ADDRESSES = {"mire_medallion": 0x180022, "turtle_rock_medallion": 0x180023}
+# Door outside -> its number, and hole outside -> the first of the addresses its interior's number is written at
+OUTSIDE_DOOR_NUMBERS = {name: place for name, (place, *_rest) in door_addresses.items() if not isinstance(place, list)}
+OUTSIDE_HOLE_ADDRESSES = {name: place[0] for name, (place, *_rest) in door_addresses.items() if isinstance(place, list)}
 
 
 def _reads() -> dict[str, tuple[int, int]]:
@@ -101,17 +116,22 @@ def _reads() -> dict[str, tuple[int, int]]:
         "links": (min(places), max(places) + 4 - min(places)),  # the longest link is four bytes
         "entrance_rooms": (ENTRANCE_ROOMS + min(numbers) * 2, entrances),
         "entrance_scrolls": (ENTRANCE_SCROLLS + min(numbers) * 2, entrances),
+        "sanctuary_start_entrance": (SANCTUARY_START_ENTRANCE, 1),
         # Where the table of each room's sprites is: the randomizer can move it
         "sprite_table_at": (snes_to_pc(SPRITE_TABLE_AT), 2),
         "landings": (snes_to_pc(LANDING_ROWS_AT), rows * LANDING_ROW_SIZE),
         **{name: (table + FIRST_DROP_ENTRANCE * 2, drop_entrances) for name, table in DROP_READS.items()},
+        **{setting: (address, 1) for setting, address in MEDALLION_ADDRESSES.items()},
+        "outside_door_interiors": (OUTSIDE_DOOR_INTERIORS, max(OUTSIDE_DOOR_NUMBERS.values()) + 1),
+        "outside_hole_interiors": (min(OUTSIDE_HOLE_ADDRESSES.values()), max(OUTSIDE_HOLE_ADDRESSES.values()) + 1 - min(OUTSIDE_HOLE_ADDRESSES.values())),
     }
 
 
 # What to read of a ROM first, by name: (address, length). See next_reads for the rest
 READS = _reads()
-# The part of READS that says which door each dungeon entrance comes in by: what entrance_doors takes
-ENTRANCE_READS = {name: READS[name] for name in ("entrance_rooms", "entrance_scrolls")}
+# The part of READS that says which door each dungeon entrance comes in by, and which entrance a start in the
+# sanctuary comes in by: what entrance_doors and sanctuary_start_entrance take
+ENTRANCE_READS = {name: READS[name] for name in ("entrance_rooms", "entrance_scrolls", "sanctuary_start_entrance")}
 
 
 def _boss_sprites() -> dict[int, str]:
@@ -165,6 +185,15 @@ class SeedMap:
     # holes leaves their landings as the base ROM has them, which need not be one of LANDING_DOORS
     falls: dict[str, str] = field(default_factory=dict)
     drops: dict[str, str] = field(default_factory=dict)
+    # The dungeon entrance a start in the sanctuary comes in by: see sanctuary_start_entrance. None where the seed was
+    # not read from a ROM
+    sanctuary_start_entrance: str | None = None
+    # Door or hole outside, as the randomizer's door_addresses names it -> the number of the interior it leads to.
+    # Empty where the seed was not read from a ROM
+    outside_interiors: dict[str, int] = field(default_factory=dict)
+    # The medallion that opens each of the two dungeons one opens, by the dungeon's setting. Empty where the seed was
+    # not read from a ROM
+    medallions: dict[str, str] = field(default_factory=dict)
 
     def links(self, decoupled: bool) -> list[tuple[str, str]]:
         """The doors the seed joined, as (door, the door it leads to).
@@ -209,6 +238,16 @@ def entrance_doors(memory: Mapping[str, bytes]) -> dict[str, str]:
         # the entrance's own
         entrances[portal.name] = door.name if door is not None and door.portalAble else portal.door.name
     return entrances
+
+
+def sanctuary_start_entrance(memory: Mapping[str, bytes]) -> str | None:
+    """The dungeon entrance the player comes in by when they start in the sanctuary, as the randomizer names it. None
+    if the ROM has no dungeon entrance's number there.
+
+    memory: what was read of the ROM, by name in ENTRANCE_READS."""
+    _doors, portals = doors_and_portals()
+    names = {portal.ent_offset: portal.name for portal in portals}
+    return names.get(memory["sanctuary_start_entrance"][0])
 
 
 def decode(memory: Mapping[str, bytes]) -> SeedMap:
@@ -256,4 +295,8 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
         door = LANDING_DOORS.get((word(memory["drop_rooms"], at), word(memory["drop_ys"], at), word(memory["drop_xs"], at)))
         if door is not None:
             drops[drop] = door
-    return SeedMap(leads, entrances, bosses, falls, drops)
+    first_hole_address = READS["outside_hole_interiors"][0]
+    outside_interiors = {name: memory["outside_door_interiors"][number] for name, number in OUTSIDE_DOOR_NUMBERS.items()}
+    outside_interiors |= {name: memory["outside_hole_interiors"][address - first_hole_address] for name, address in OUTSIDE_HOLE_ADDRESSES.items()}
+    medallions = {setting: MEDALLIONS[memory[setting][0]] for setting in MEDALLION_ADDRESSES if memory[setting][0] < len(MEDALLIONS)}
+    return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory), outside_interiors, medallions)

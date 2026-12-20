@@ -36,9 +36,26 @@ ATTIC_AT, ATTIC_BIT = 0x0CB, 0x01
 # come in with the water still there; the tracker does not, as it goes by the mark as it is read
 OPEN_FLOODGATE = "Open Floodgate"
 FLOODGATE_AT, FLOODGATE_BIT = 0x051, 0x01
+# Not an item: the randomizer's name for Agahnim having been beaten in his tower. The game's progress is 3 from then on
+BEAT_AGAHNIM = "Beat Agahnim 1"
+# Not items: what the overworld's rules ask for that goes by a setting of the seed. PYRAMID_OPEN holds in a seed that
+# starts with the pyramid's hole open. The others hold once the player has what the seed asks for: the medallion
+# that opens the dungeon, and the crystals that open Ganon's Tower. See seed_settings.facts and seed_settings.opened
+PYRAMID_OPEN = "pyramid open"
+MIRE_MEDALLION = "medallion for Misery Mire"
+TURTLE_ROCK_MEDALLION = "medallion for Turtle Rock"
+GANONS_TOWER_CRYSTALS = "crystals for Ganons Tower"
+# The randomizer's name for the flute once the bird has been freed in Kakariko. The game marks it in the flute's bits:
+# 0x02 for a flute that is not working yet, 0x01 for one that is
+FLUTE_ACTIVATED = "Ocarina (Activated)"
 # The rest are not items either: each holds in a seed with one of the seed's settings, and is held along with the
 # items in such a seed (gui/Doors/seed_settings.py)
 SWORDLESS = "swordless"
+# An inverted seed: the player starts in the dark world, and is a bunny in the light world without the pearl
+INVERTED = "inverted"
+# The mirror that only works inside a dungeon. A seed with doors shuffled starts with it. The game keeps it in the
+# Magic Mirror's slot, as the value below that mirror's: with the Magic Mirror, this is held too
+MIRROR_SCROLL = "Mirror Scroll"
 # Item Functionality is Hard, or Expert: a bottle fills less of the magic bar, and some items do less
 HARD_ITEMS, EXPERT_ITEMS = "hard items", "expert items"
 
@@ -46,6 +63,9 @@ HARD_ITEMS, EXPERT_ITEMS = "hard items", "expert items"
 # its own, item -> (address, bit) for the big keys among others, and small key -> the addresses its count is kept
 # at
 _SLOTS, _FLAGS, _COUNTS = tables_in(InitialSram.set_starting_equipment, "set_table", "or_table", "keys")
+# An item that has both a slot and a bit -> (address, value, address of its bit, bit)
+(_SLOTS_WITH_BITS,) = tables_in(InitialSram.set_starting_equipment, "set_or_table")
+_FLUTE_SLOT, _FLUTE_SLOT_VALUE, FLUTE_AT, FLUTE_ACTIVATED_BIT = _SLOTS_WITH_BITS[FLUTE_ACTIVATED]
 # The tracker's names for the dungeons
 DUNGEONS = [tab for tab in dungeon_worlds if dungeon_name(tab) in dungeon_bigs]
 
@@ -53,6 +73,7 @@ DUNGEONS = [tab for tab in dungeon_worlds if dungeon_name(tab) in dungeon_bigs]
 AT_LEAST = {
     **_SLOTS,
     "Bow": (0x340, 1),
+    MIRROR_SCROLL: (0x353, 1),
     "Power Glove": (0x354, 1),
     "Titans Mitts": (0x354, 2),
     "Pegasus Boots": (0x355, 1),
@@ -100,6 +121,9 @@ BOTTLES_AT = range(0x35C, 0x360)  # what is in each of the four bottles; 0 for n
 # Bottles are held as these, one for each the player has, so a rule that asks for two asks for the second
 BOTTLES = ["Bottle", "2 Bottles", "3 Bottles", "4 Bottles"]
 READABLE = frozenset(AT_LEAST) | frozenset(BITS) | frozenset(BOTTLES)
+# The pendants and crystals: prize -> (address, bit). They are not in READABLE: the items panel has them in slots of
+# their own, items.PRIZE_SLOTS
+PRIZES = {item: where for item, where in _FLAGS.items() if item.endswith(" Pendant") or item.startswith("Crystal ")}
 SWORD = 0x359
 NO_SWORDS = 0xFF  # what a swordless seed puts in the sword's byte
 HEALTH_AT = 0x36C  # the most health the player can have, in eighths of a heart
@@ -118,7 +142,7 @@ def with_hearts(items: frozenset[str], count: int) -> frozenset[str]:
 
 
 # What is held on a new map
-STARTING_ITEMS = with_hearts(frozenset(), FIRST_HEARTS)
+STARTING_ITEMS = with_hearts(frozenset({MIRROR_SCROLL}), FIRST_HEARTS)
 
 
 @dataclass
@@ -140,8 +164,13 @@ def items_held(save: bytes) -> frozenset[str]:
     held = {item for item, (address, least) in AT_LEAST.items() if at(address) >= least}
     held |= {item for item, (address, bit) in BITS.items() if at(address) & bit}
     held |= set(BOTTLES[: sum(1 for address in BOTTLES_AT if at(address))])
+    held |= {prize for prize, (address, bit) in PRIZES.items() if at(address) & bit}
+    if at(FLUTE_AT) & FLUTE_ACTIVATED_BIT:
+        held.add(FLUTE_ACTIVATED)
     if at(PROGRESS_AT) >= 2:
         held.add(ZELDA_DELIVERED)
+    if at(PROGRESS_AT) >= 3:
+        held.add(BEAT_AGAHNIM)
     return with_hearts(frozenset(held), at(HEALTH_AT) // 8)
 
 

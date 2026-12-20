@@ -9,7 +9,7 @@ import asyncio
 import base64
 import dataclasses
 import json
-from collections.abc import Coroutine, Iterable
+from collections.abc import Container, Coroutine, Iterable, Mapping
 
 import js
 from js import page as js_page  # the functions page.js exposes to Python
@@ -17,9 +17,9 @@ from pyodide.ffi import JsException
 
 # page.js imports preload.py before this module. preload.py installs grpc_web, which gui.Doors.tracker needs
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import drawing, hover, items, mouse, style, view
+from gui.Doors import drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, WAY_IN_TEXTS, tile_pages
+from gui.Doors.choices import ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge, GraphModel
 from gui.Doors.kill_rooms import NA, PICKS
 from gui.Doors.mouse import Hit
@@ -27,7 +27,7 @@ from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
-from pictures import boss_path, enemy_path, icon_path, item_path, number_path, room_path
+from pictures import boss_path, enemy_path, icon_path, interior_path, item_path, number_path, room_path, world_paths
 
 SNI_PORT = 8190  # SNI's gRPC-web port
 LEFT_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON = 0, 1, 2  # MouseEvent.button values
@@ -100,6 +100,24 @@ def icon_choice(name: str, row: int, column: int, taken: bool = False) -> dict:
     return {"value": name, "title": name.replace("_", " "), "row": row, "column": column, "taken": taken, **look}
 
 
+def interior_group(interiors: list[InteriorChoice], already_found: Container[str], pictured: bool = False) -> list[dict]:
+    """One grid of the picker for what an overworld entrance leads to, in the format menus.js's pickPicture takes.
+    already_found: the interiors that an entrance has been found to lead to. Each is drawn faint. pictured: each
+    choice shows the picture of its interior's room, with its text over the picture."""
+    return [
+        {
+            "value": choice.leads_to,
+            "title": choice.leads_to,
+            "row": choice.row,
+            "column": choice.column,
+            "text": choice.text,
+            "faint": choice.leads_to in already_found,
+            **({"picture": interior_path(choice.leads_to)} if pictured else {}),
+        }
+        for choice in interiors
+    ]
+
+
 def tile_choices(places: Iterable[tuple[Tile, tuple[int, int]]]) -> list[dict]:
     return [
         {"value": tile, "title": WHOLE.title(Node(*tile)), "row": row, "column": column, "picture": room_path(tile)}
@@ -116,6 +134,7 @@ class Page:
         self.edges: list[Edge] = []
         self._save: asyncio.TimerHandle | None = None
         self._press: mouse.Press | None = None
+        self._spot_under_mouse: overworld.Spot | None = None  # on the overworld's map
         storage = BrowserStorage()
         if storage.blocked:
             self.warn("Storage blocked", "This browser does not let the page keep anything, so maps and settings are lost when it is closed.")
@@ -157,8 +176,22 @@ class Page:
         column, row = json.loads(picked)
         return column, row
 
-    async def menu(self, *entries: str) -> str | None:
-        return await js_page.showMenu(json.dumps(entries)) or None
+    async def pick_interior(self, entrance: str) -> str | None:
+        offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
+        already_found = self.tracker.overworld.model.interiors_found()
+        groups = [
+            interior_group(offered.dungeons, already_found),
+            interior_group(offered.kinds, already_found),
+            *(
+                {"heading": grid.heading, "choices": interior_group(grid.choices, already_found, pictured=True)}
+                for grid in offered.pictured
+            ),
+        ]
+        return await js_page.pickInterior(entrance, json.dumps(groups), INTERIOR_PICTURE_SIDE) or None
+
+    async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:
+        picture_paths = {entry: item_path(name) for entry, name in (pictures or {}).items()}
+        return await js_page.showMenu(json.dumps(entries), json.dumps(picture_paths)) or None
 
     def option_changed(self, name: str) -> None:
         js_page.showOption(name, json.dumps(self.tracker.settings[name]), self.tracker.can_set(name))
@@ -189,6 +222,9 @@ class Page:
         camera = self.tracker.maps[dungeon].follow_player(canvas.clientWidth, canvas.clientHeight)
         if camera is not None:
             js_page.cameraMoved(dungeon, *camera)
+
+    def overworld_changed(self) -> None:
+        js_page.overworldChanged()
 
     def held_changed(self) -> None:
         js_page.heldChanged()
@@ -225,6 +261,7 @@ class Page:
         return json.dumps(
             {
                 "dungeons": list(self.tracker.maps),
+                "overworld": {"tab": overworld.TAB},
                 "panels": panels,
                 "settings": self.tracker.settings,
                 "slowOptions": list(BLOCK_OPTIONS),
@@ -298,13 +335,14 @@ class Page:
         icons = [
             {
                 "door": icon.door,
-                "entranceOnly": model.entrance_only(icon.door),
                 "room": numbers[icon.node],
                 "x": icon.x,
                 "y": icon.y,
                 # None: page.js draws "?"
                 "picture": None if icon.picture == REACHABLE else icon_path(icon.picture),
                 "lobby": icon.lobby,
+                "greyed": drawing.picture_is_greyed(model, icon),
+                "markerHidden": overworld.marker_is_hidden(self.tracker.overworld.model, model, icon.door),
                 "corners": icon.corners,
                 "assumed": bool(icon.lobby) and model.assumed(icon.door),
                 "text": hover.icon_text(model, icon.door),
@@ -340,6 +378,7 @@ class Page:
                 "linkingColour": style.DOOR_SELECTED,
                 "thumb": THUMB,
                 "supertile": SUPERTILE,
+                "worldPictures": world_paths(self.tracker.overworld.model.is_inverted),
                 "doorRadius": style.DOOR_RADIUS,
                 "checkSize": CHECK_SIZE,
                 "countSize": drawing.COUNT_SIZE,
@@ -359,9 +398,12 @@ class Page:
             for dot in model.door_dots(node)
         ]
         look = drawing.room_look(model, node)
+        door_outside = look.way_in and overworld.door_outside_preview(self.tracker.overworld.model, look.way_in)
         return {
             "picture": None if look.plain else room_path(node.tile, look.trimmed),
             "plain": look.plain,
+            # For an entrance's node: the square to draw in it, as overworld.preview_in_world_file gives it, or None
+            "doorOutside": door_outside and overworld.preview_in_world_file(door_outside),
             "pieces": sorted(model.pieces(node), key=lambda piece: (piece[1], piece[0])),
             "colour": look.colour,
             "pale": look.pale,
@@ -397,7 +439,7 @@ class Page:
             "picture": picture_path(drawing.check_picture(check.kind)),
             "pictureHeight": drawing.check_picture_height(check.kind),
             "pictureOpacity": drawing.COLLECTED_OPACITY if check.name in self.tracker.progress.collected else 1,
-            "text": hover.check_text(self.model, check.name),
+            "text": hover.check_text(self.model.progress, check.name),
         }
 
     def _plates(self, node: Node) -> list[dict]:
@@ -512,3 +554,80 @@ class Page:
 
     async def double_click(self, found: str, x: float, y: float) -> None:
         await mouse.double_click(self.map, self._hit(found)[0], x, y)
+
+    # ------------------------------------------------------------ the overworld's map
+    # page.js draws it in the canvas while the overworld's tab is shown. Each method takes view: the fields of
+    # overworld.View in order, in CSS pixels. A mouse position is in CSS pixels from the canvas's top left corner
+
+    def overworld_scene(self, *view: float) -> str:
+        """As JSON: everything page.js needs to draw the overworld's map. fit is where the picture is drawn: its
+        scale, and its top left corner in CSS pixels from the canvas's. Every other position and size is in picture
+        pixels."""
+        model, head = self.tracker.overworld.model, self.tracker.player_head
+        checks = [
+            {
+                **{"x": square.x, "y": square.y, "side": square.side, "outline": square.outline, "is_under_mouse": square.is_under_mouse},
+                **{"fill": square.colours.fill, "edge": square.colours.outline},
+            }
+            for square in overworld.check_squares(model, self._spot_under_mouse)
+        ]
+        dots = [
+            {"x": marker.x, "y": marker.y, "is_under_mouse": marker.is_under_mouse, **dataclasses.asdict(marker.look)}
+            for marker in overworld.markers(model, self._spot_under_mouse)
+        ]
+        preview = overworld.interior_preview(model, self._spot_under_mouse)
+        interior_preview = None
+        if preview is not None:
+            room = None
+            if preview.pictured_interior is not None:
+                room = interior_path(preview.pictured_interior)
+            elif preview.pictured_tile is not None:
+                room = room_path(preview.pictured_tile)
+            interior_preview = {**dataclasses.asdict(preview), "picture": room}
+        return json.dumps(
+            {
+                "background": style.BACKGROUND,
+                "interiorPreview": interior_preview,
+                "fit": dataclasses.asdict(overworld.fit(overworld.View(*view))),
+                "pictureSize": [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT],
+                "pictureWithBorder": overworld.PICTURE_WITH_BORDER,
+                "fillsPastPicture": [dataclasses.asdict(fill) for fill in overworld.fills_past_picture(overworld.View(*view))],
+                "worldPictures": world_paths(model.is_inverted),
+                "caveLineGroups": [
+                    [dataclasses.asdict(line) for line in group]
+                    for group in overworld.cave_line_groups(overworld.cave_lines(model, self._spot_under_mouse))
+                ],
+                "checks": checks,
+                "dots": dots,
+                "icons": [
+                    {**dataclasses.asdict(icon), "picture": item_path(icon.picture)}
+                    for icon in overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
+                ],
+                "dungeonCounts": [dataclasses.asdict(count) for count in overworld.dungeon_counts(model)],
+                "player": overworld.player_on_picture(model),
+                "playerHead": None if head is None else base64.b64encode(head).decode(),
+                "status": overworld.status_text(model, self._spot_under_mouse),
+            }
+        )
+
+    def overworld_mouse_moved(self, x: float, y: float, *view: float) -> bool:
+        """Returns True if the mouse is over another marker or square than before, or over none now: page.js then
+        draws the map again."""
+        return self._set_spot_under_mouse(overworld.spot_at(self.tracker.overworld.model, x, y, overworld.View(*view)))
+
+    def overworld_mouse_left(self) -> bool:
+        """The mouse left the canvas. Returns as overworld_mouse_moved does."""
+        return self._set_spot_under_mouse(None)
+
+    def _set_spot_under_mouse(self, spot: overworld.Spot | None) -> bool:
+        changed = spot != self._spot_under_mouse
+        self._spot_under_mouse = spot
+        return changed
+
+    async def overworld_click(self, button: int, x: float, y: float, *view: float) -> None:
+        """button: the MouseEvent.button of the click."""
+        spot = overworld.spot_at(self.tracker.overworld.model, x, y, overworld.View(*view))
+        if button == LEFT_BUTTON:
+            await self.tracker.overworld.click(spot)
+        elif button == RIGHT_BUTTON:
+            await self.tracker.overworld.right_click(spot)

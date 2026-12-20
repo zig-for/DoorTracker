@@ -1,5 +1,14 @@
 """The paths of the page's pictures. build.py writes the files, and page.py sends the paths to page.js."""
 
+# The picture of each world of the overworld, the light world first, and the same of an inverted seed:
+# gui/Doors/pictures.py's WORLD_PICTURE_FILES and INVERTED_WORLD_PICTURE_FILES
+WORLD_PATHS = ("overworld/lightworld.png", "overworld/darkworld.png")
+INVERTED_WORLD_PATHS = ("overworld/lightworld_inverted.png", "overworld/darkworld_inverted.png")
+
+
+def world_paths(inverted: bool) -> tuple[str, ...]:
+    return INVERTED_WORLD_PATHS if inverted else WORLD_PATHS
+
 
 def icon_path(name: str) -> str:
     """An icon's file. "/" is replaced because two item names contain it."""
@@ -22,6 +31,11 @@ def boss_path(name: str) -> str:
 
 def enemy_path(kind: str) -> str:
     return f"enemies/{kind}.png"
+
+
+def interior_path(name: str) -> str:
+    """The picture of an interior's room, for the overworld's entrance picker."""
+    return f"interiors/{name}.webp"
 
 
 def room_path(tile: tuple[int, int], trimmed: bool = False) -> str:

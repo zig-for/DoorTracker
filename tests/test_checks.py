@@ -9,9 +9,9 @@ from data.doors_data import regions_to_doors
 from data.doors_sprite_data import REACHABLE
 from gui.Doors.checks import DROPS, checks
 from gui.Doors.graph_model import CHECKS_BY_TILE, CheckState, DoorState
-from gui.Doors import seed_settings
+from gui.Doors import drawing, seed_settings
 from gui.Doors.logic import HEARTS, ITEMS_AT, ITEMS_LENGTH, ORANGE, READABLE, holds, items_held, with_hearts
-from gui.Doors.rooms import DOORS, SPLIT, SUPERTILES, Node, tile_of
+from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, SPLIT, SUPERTILES, Node, tile_of
 from gui.Doors.rules import check_regions, check_rules, passage_rules, seeded_rules
 from gui.Doors.style import BLOCKED, DOOR_OPEN
 from support import At, hold, model_leading_to, new_model
@@ -66,6 +66,11 @@ def test_items_are_read_from_the_save_data():
     save[0x3C5 - ITEMS_AT] = 2
     assert "Zelda Delivered" in items_held(bytes(save))
     assert seed_settings.read(bytes(save)) == {"swordless": True}
+    # The green pendant, the first crystal, a flute that works, and the progress once Agahnim is beaten
+    for address, value in {0x374: 0x04, 0x37A: 0x02, 0x38C: 0x01, 0x3C5: 3}.items():
+        save[address - ITEMS_AT] = value
+    assert {"Green Pendant", "Crystal 1", "Ocarina", "Ocarina (Activated)", "Beat Agahnim 1"} <= items_held(bytes(save))
+    assert "Red Pendant" not in items_held(bytes(save))
 
 
 def test_a_check_is_blocked_until_the_item_its_rule_names_is_held():
@@ -169,8 +174,9 @@ def test_the_sanctuarys_north_door_is_only_come_in_by():
     assert model.door_state("Sanctuary N") is DoorState.BLOCKED
     model.add_link(*link)
     assert model.door_state("Sewers Pull Switch Down Stairs") is DoorState.BLOCKED
-    # From the sewers: into the sanctuary
-    model = new_model("Hyrule_Castle")
+    # From the sewers: into the sanctuary. In a seed that shuffles the lobbies, so that the sanctuary's own door is
+    # not an entrance from the start
+    model = new_model("Hyrule_Castle", lobby_shuffle=True)
     for door in link:
         model.add_tile(DOORS[door].tile, has_been_lit=True)
     model.add_lobby_door("Sewers Pull Switch Down Stairs", "Sanctuary")
@@ -406,7 +412,8 @@ def test_a_door_on_screen_changes_colour_when_the_items_held_do(window, app):
     window.select_dungeon("Turtle_Rock")
     page = window.pages["Turtle_Rock"]
     page.model.add_tile(DOORS[door].tile, has_been_lit=True)
-    page.model.add_lobby_door("TR Hub SW", "Turtle Rock Main")
+    # Marked as a place the player can get to: getting to one of Turtle Rock's entrances takes a lot more
+    page.model.add_lobby_door("TR Hub SW", REACHABLE)
     page.model.update()
     page.rebuild()
     page.fit_view()
@@ -454,7 +461,8 @@ def test_a_check_the_map_does_not_lead_to_is_unrouted():
 
 def test_a_door_marked_as_somewhere_the_player_can_get_to_is_a_way_in():
     name = "Swamp Palace - Entrance"
-    model = new_model("Swamp_Palace")
+    # In a seed that shuffles the lobbies, so that the palace's own way in is not on the map from the start
+    model = new_model("Swamp_Palace", lobby_shuffle=True)
     model.add_tile(checks[name]["tile"], has_been_lit=True)
     model.update()
     # For the enemies by the chest, which it takes killing
@@ -581,6 +589,79 @@ def test_a_check_the_map_does_not_lead_to_that_takes_an_item_not_held_is_both():
     assert model.check_state(name) is CheckState.UNROUTED_BLOCKED
 
 
+def no_drops(tile):
+    """For check_counts, in a seed where no pot or enemy is a check."""
+    return []
+
+
+def check_numbers(model, drop_checks=no_drops):
+    """A map's counts of checks: (collected, in logic, out of logic)."""
+    counts = model.check_counts(drop_checks)
+    return counts.collected, counts.in_logic, counts.out_of_logic
+
+
+def test_a_dungeons_counts_have_each_check_as_collected_in_logic_or_out_of_logic():
+    # The big chest's room, and the lobby that every map of Thieves' Town starts with, which has one chest
+    big_chest = "Thieves' Town - Big Chest"
+    model = model_leading_to(big_chest, "Thieves_Town")
+    assert check_numbers(model) == (0, 1, 1)
+    for_the_big_chest = frozenset({"Big Key (Thieves Town)", "Hammer"})
+    hold(model, for_the_big_chest)
+    assert check_numbers(model) == (0, 2, 0)
+    model.progress.collected.add(big_chest)
+    assert check_numbers(model) == (1, 1, 0)
+    # A collected check is counted as collected whether or not the player could collect it now
+    hold(model, frozenset())
+    assert check_numbers(model) == (1, 1, 0)
+
+
+def test_a_dungeons_counts_have_the_pots_and_enemies_that_are_checks():
+    model = model_leading_to("Thieves' Town - Big Chest", "Thieves_Town")
+    drops_on_the_map = [drop for tile in model.tiles for drop in DROPS.get(tile, ())]
+    assert drops_on_the_map
+
+    def every_drop(tile):
+        return DROPS.get(tile, ())
+
+    without_drops, with_drops = check_numbers(model), check_numbers(model, every_drop)
+    assert sum(with_drops) == sum(without_drops) + len(drops_on_the_map)
+    # One the player can walk to is in logic, and is counted as collected once it is
+    in_the_room = next(drop for drop in drops_on_the_map if drop.region == "Thieves Conveyor Bridge")
+    model.progress.collected.add(in_the_room.name)
+    collected, in_logic, out_of_logic = with_drops
+    assert check_numbers(model, every_drop) == (collected + 1, in_logic - 1, out_of_logic)
+
+
+def test_a_check_the_map_does_not_lead_to_is_not_counted():
+    name = "Ganons Tower - Validation Chest"
+    model = new_model("Ganons_Tower")
+    model.update()
+    without_the_room = check_numbers(model)
+    # The chest's room, with nothing leading to it
+    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.update()
+    assert check_numbers(model) == without_the_room
+    # Nor does an entrance on the way out of the room lead across the gap to the chest
+    model.add_lobby_door("GT Validation WS", "Ganons_Tower")
+    model.update()
+    assert check_numbers(model) == without_the_room
+    model.progress.collected.add(name)
+    assert check_numbers(model) == without_the_room
+
+
+def test_a_dungeons_counts_have_the_unlinked_doors_the_player_can_go_out_by():
+    # Every way out of the hub is by the cane's platform
+    model = new_model("Turtle_Rock")
+    model.add_tile(DOORS["TR Hub NE"].tile, has_been_lit=True)
+    model.add_lobby_door("TR Hub SW", "Turtle_Rock")
+    model.update()
+    without_the_cane = model.check_counts(no_drops).open_doors
+    hold(model, frozenset({"Cane of Somaria"}))
+    ways_out_of_the_hub = {"TR Hub SE", "TR Hub ES", "TR Hub EN", "TR Hub NW", "TR Hub NE"}
+    assert all(model.door_state(door) is DoorState.OPEN for door in ways_out_of_the_hub)
+    assert model.check_counts(no_drops).open_doors >= without_the_cane + len(ways_out_of_the_hub)
+
+
 def test_a_fall_is_not_a_way_back_up():
     # The chest is in the room with the hole; the entrance is in the room the hole lands in
     name = "Ice Palace - Freezor Chest"
@@ -674,32 +755,43 @@ def test_a_rule_can_ask_for_a_region_reached_or_for_something_not_done():
     assert holds(chomps, frozenset({"Bombs"}), {"TR Chain Chomps Top": ORANGE})
 
 
-def test_a_drop_is_no_way_in_until_the_player_has_used_it_or_says_so():
+def test_a_drop_or_the_mirror_route_is_no_way_in_until_the_player_can_get_to_it_outside_or_marks_it():
     # The secret room's chests, in the room the sewer drop lands in, with no other way to it on the map
     name = "Sewers - Secret Room - Left"
     model = new_model("Hyrule_Castle")
     assert model.assumed("Sewer Drop")
     assert model.check_state(name) is CheckState.UNROUTED
 
-    model.set_entrance_used("Sewer Drop", True)
-    assert model.check_state(name) is CheckState.OPEN
-    model.set_entrance_used("Sewer Drop", False)
+    model.set_reached_outside({"Sewer Drop": True}, frozenset())
+    assert not model.assumed("Sewer Drop") and model.check_state(name) is CheckState.OPEN
+    model.set_reached_outside({"Sewer Drop": False}, frozenset())
     assert model.check_state(name) is CheckState.UNROUTED
+    # A player who can only get to it as a bunny lands in the room, and opens no chest there
+    model.set_reached_outside({"Sewer Drop": True}, frozenset(), frozenset({"Sewer Drop"}))
+    assert model.check_state(name) is CheckState.BLOCKED
+    assert model.bunny_ways_out_reached == {"Sewer Drop"} and "Sewer Drop" not in model.ways_out_reached
+    model.set_reached_outside({"Sewer Drop": False}, frozenset())
 
-    # Being seen in the drop's supertile is not using the drop, nor is coming in by the stairs at its top, behind
-    # blocks that only push the other way
-    tile = checks[name]["tile"]
-    model.move_player(tile, 400, 290)
-    model.arrive("Sewers Secret Room Up Stairs")
-    assert model.assumed("Sewer Drop")
-    # Falling into the dungeon there is
-    model.dropped_in(tile, 400, 290)
-    assert not model.assumed("Sewer Drop")
-    assert model.check_state(name) is CheckState.OPEN
-    # and that is kept with the map
+    # Marked as a place the player can get to, which is kept with the map
+    model.annotate("Sewer Drop", REACHABLE, [])
+    assert not model.assumed("Sewer Drop") and model.check_state(name) is CheckState.OPEN
     reloaded = new_model("Hyrule_Castle")
     reloaded.load(model.save())
     assert reloaded.check_state(name) is CheckState.OPEN
+    # With the mark taken off, the drop is the entrance there again
+    model.remove_annotation("Sewer Drop")
+    assert ("Sewer Drop", "Sewer Drop") in [(entrance.door, entrance.lobby) for entrance in model.lobby_doors]
+    assert model.assumed("Sewer Drop") and model.check_state(name) is CheckState.UNROUTED
+
+    # The mirror route, once the sanctuary is on the map, goes by the overworld's map alone. A mark on it, which a
+    # file of an older version can have, is taken off
+    model.add_tile(DOORS[MIRROR_ROUTE].tile)
+    assert model.assumed(MIRROR_ROUTE)
+    model.annotate(MIRROR_ROUTE, REACHABLE, [])
+    assert (MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE) in [(entrance.door, entrance.lobby) for entrance in model.lobby_doors]
+    assert model.assumed(MIRROR_ROUTE)
+    model.set_reached_outside({MIRROR_ROUTE_ENTRANCE: True}, frozenset())
+    assert not model.assumed(MIRROR_ROUTE)
 
 
 def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):
@@ -709,8 +801,9 @@ def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):
     app.processEvents()
     model = page.model
     # The marker is on the drop's own node
-    x, y = model.pos[model.marker_node("Sewer Drop")]
-    marker = page.view.mapFromScene(QPointF(x, y))
+    (icon,) = [icon for icon in drawing.door_icons(model) if icon.door == "Sewer Drop"]
+    x, y = model.pos[icon.node]
+    marker = page.view.mapFromScene(QPointF(x + icon.x, y + icon.y))
     assert page.hit_at(At(marker)).icon == "Sewer Drop"
 
     # A click says it can be used, a right click takes that back; a second click changes nothing

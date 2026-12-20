@@ -13,6 +13,7 @@ from gui.Doors import seed_map, seed_settings
 from gui.Doors.checks import checks
 from gui.Doors.graph_model import GraphModel
 from gui.Doors.logic import Progress
+from gui.Doors.overworld import ENTRANCES
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, INTERIOR_DOORS, SPLIT, SUPERTILES, supertile
 from gui.Doors.rules import check_regions
@@ -67,7 +68,11 @@ class FakeUI:
     async def pick_tile(self, dungeon):
         return self._pick("tile")
 
-    async def menu(self, *entries):
+    async def pick_interior(self, entrance):
+        return self._pick("interior")
+
+    async def menu(self, *entries, pictures=None):
+        self.menu_pictures = pictures
         picked = self._pick(entries)
         assert picked is None or picked in entries
         return picked
@@ -92,6 +97,7 @@ class FakeUI:
     def map_replaced(self, dungeon): ...
     def rooms_moved(self, dungeon): ...
     def player_moved(self, dungeon): ...
+    def overworld_changed(self): ...
     def held_changed(self): ...
     def repaint_maps(self): ...
     def highlight_dungeon(self, dungeon): ...
@@ -141,12 +147,16 @@ class Image:
         self.data[at : at + len(values)] = bytes(values)
 
 
-def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None):
+def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None, sanctuary_start=None, outside=None, medallions=("Ether", "Quake")):
     """What the tracker reads of a ROM whose doors are joined in these pairs: written as the randomizer's Rom.py
     writes it. Every dungeon entrance is at its own door, but for those in moved: entrance -> the door it is at.
+    sanctuary_start: the entrance a start in the sanctuary comes in by. With none, the ROM names no entrance for it.
     Every boss room has its own boss, but for those in bosses: room -> the boss the seed put there.
     Every fall has its landing written, as in a seed that shuffles them. It is the fall's own, but for those in
-    falls and drops: hole that is a door, or drop from outside -> the door it lands at."""
+    falls and drops: hole that is a door, or drop from outside -> the door it lands at.
+    Every door and hole outside leads to its own interior, but for those in outside: entrance -> the entrance whose
+    interior it leads to.
+    medallions: the one that opens Misery Mire, and the one that opens Turtle Rock."""
     doors, portals = doors_and_portals()
     named = {door.name: door for door in doors}
     rom = Image()
@@ -172,6 +182,8 @@ def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None):
         image[seed_map.ENTRANCE_ROOMS + portal.ent_offset * 2] = portal.current_room()
         at = seed_map.ENTRANCE_SCROLLS + portal.ent_offset * 2
         image[at : at + 2] = bytes(portal.scroll_x())
+        if portal.name == sanctuary_start:
+            image[seed_map.SANCTUARY_START_ENTRANCE] = portal.ent_offset
 
     landing_at = {door: landing for landing, door in seed_map.LANDING_DOORS.items()}
     for hole, (row, own_landing) in seed_map.HOLE_LANDINGS.items():
@@ -181,6 +193,14 @@ def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None):
         landing = landing_at[drops[drop]] if drops and drop in drops else own_landing
         for table, word in zip(seed_map.DROP_READS.values(), landing):
             rom.write_bytes(table + number * 2, word.to_bytes(2, "little"))
+    for entrance in ENTRANCES:
+        interior = ENTRANCES[(outside or {}).get(entrance, entrance)].own_interior
+        if entrance in seed_map.OUTSIDE_DOOR_NUMBERS:
+            rom.write_byte(seed_map.OUTSIDE_DOOR_INTERIORS + seed_map.OUTSIDE_DOOR_NUMBERS[entrance], interior)
+        else:
+            rom.write_byte(seed_map.OUTSIDE_HOLE_ADDRESSES[entrance], interior)
+    for address, medallion in zip(seed_map.MEDALLION_ADDRESSES.values(), medallions, strict=True):
+        rom.write_byte(address, seed_settings.MEDALLIONS.index(medallion))
     # Read as the tracker reads it: what is read first says where some of the rest is
     memory, reads = {}, seed_map.READS
     while reads:

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from gui.Doors.graph_model import CheckState, DoorState
 
 DOOR_RADIUS = 5.5  # radius of a door's dot in world units, before it is multiplied by DoorStyle.scale
+HOT_DOT_RADIUS, HOT_DOT_OUTLINE = DOOR_RADIUS + 2, 2.5  # of a dot while the mouse is over it, whatever its style
 
 DUNGEON_COLOURS = {
     "Hyrule_Castle": "#566573",
@@ -37,6 +38,11 @@ DROP_COLOUR = "#4a4f57"
 ENTRANCE_COLOUR = "#111"  # line colour from an entrance's node to its door
 JOINED_COLOUR = "white"  # line colour of a joined link
 INTERIOR_COLOUR = "#222"  # line colour of a connection inside a supertile
+# The marker of an overworld entrance found to lead to a dungeon, a cave with another entrance or a check not collected
+ENTRANCE_WITH_SOMETHING_INSIDE = "#2979ff"
+INTERIOR_PREVIEW_FILL, INTERIOR_PREVIEW_EDGE = "#1c1c1c", "white"  # the box of what the entrance under the mouse leads to
+CAVE_LINE_EDGE = "white"  # along each side of the line between two entrances of a cave, on the overworld's picture
+CAVE_CHEVRON = "white"  # the chevrons along such a line that can only be walked one way
 OUTLINE = "#111"  # outline colour of door dots, checks and plates
 
 

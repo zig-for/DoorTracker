@@ -78,6 +78,10 @@ class SettingsPanels(QWidget):
             self.bodies[name] = body
         self.open(None)
 
+    def tabs_size(self) -> tuple[int, int]:
+        """(width, height) of the tabs alone. The row they are in is wider while a panel is open."""
+        return sum(tab.width() for tab in self.tabs.values()), self.tab_row.height()
+
     def _body(self, columns: list[list[tuple[str, list[Row]]]], values: Mapping[str, Any]) -> QWidget:
         body = QWidget()
         body.setObjectName("body")

@@ -9,7 +9,7 @@ from collections import deque
 from typing import TYPE_CHECKING
 
 from PIL import Image
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -39,14 +39,14 @@ from PySide6.QtWidgets import (
 )
 
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import drawing, hover, mouse, pictures, view
+from gui.Doors import drawing, hover, mouse, overworld, pictures, view
 from gui.Doors.drawing import BOSS_SIZE, COUNT_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, EnemySpot, GraphModel
-from gui.Doors.rooms import DUNGEON_BACKGROUNDS, EdgeKind, Node, Tile, supertile
+from gui.Doors.rooms import DUNGEON_BACKGROUNDS, MIRROR_ROUTE, EdgeKind, Node, Tile, supertile
 from gui.Doors.style import BACKGROUND, DOOR_RADIUS, DOOR_SELECTED, DOOR_STYLES, EDGE_FADED, PLAYER
-from gui.qt.items_panel import ItemsPanel, picture
+from gui.qt.items_panel import ItemsPanel, greyed, picture
 
 if TYPE_CHECKING:
     from DoorsTracker import MainWindow
@@ -109,17 +109,43 @@ def draw_pixel_art(painter: QPainter, target: QRectF, picture: QPixmap) -> None:
     painter.drawPixmap(target, _enlarged[key], QRectF(_enlarged[key].rect()))
 
 
+def draw_square(painter: QPainter, x: float, y: float, side: float, fill: str, edge: str, outline: float) -> None:
+    """Draw a filled square centred on (x, y). edge: the colour of its outline. outline: the outline's width."""
+    painter.setPen(QPen(QColor(edge), outline))
+    painter.setBrush(QColor(fill))
+    painter.drawRect(QRectF(x - side / 2, y - side / 2, side, side))
+
+
 def draw_plate(painter: QPainter, x: float, y: float, side: float, colours: tuple[str, str], picture: QPixmap | None) -> None:
     """Draw a square plate centred on (x, y) with a picture on it. The picture keeps its aspect ratio and is scaled so
     that its longer side is side - 2 * PLATE_EDGE. colours: (fill, edge)."""
-    fill, edge = colours
-    painter.setPen(QPen(QColor(edge), 1))
-    painter.setBrush(QColor(fill))
-    painter.drawRect(QRectF(x - side / 2, y - side / 2, side, side))
+    draw_square(painter, x, y, side, *colours, 1)
     if picture is not None:
         scale = (side - 2 * PLATE_EDGE) / max(picture.width(), picture.height())
         wide, tall = picture.width() * scale, picture.height() * scale
         draw_pixel_art(painter, QRectF(x - wide / 2, y - tall / 2, wide, tall), picture)
+
+
+def draw_dot(painter: QPainter, x: float, y: float, look: drawing.DoorLook) -> None:
+    """Draw a door's dot centred on (x, y)."""
+    painter.setPen(QPen(QColor(look.edge), look.outline))
+    painter.setBrush(QColor(look.fill))
+    if look.corners:
+        painter.drawPolygon(QPolygonF([QPointF(x + corner_x * look.radius, y + corner_y * look.radius) for corner_x, corner_y in look.corners]))
+    else:
+        painter.drawEllipse(QPointF(x, y), look.radius, look.radius)
+
+
+def draw_player(painter: QPainter, x: float, y: float, head: QPixmap | None) -> None:
+    """Draw the player marker centred on (x, y): the player's head, or a red X if there is no head to draw."""
+    if head is None:
+        painter.setPen(QPen(QColor(PLAYER), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QPointF(x - 7, y - 7), QPointF(x + 7, y + 7))
+        painter.drawLine(QPointF(x + 7, y - 7), QPointF(x - 7, y + 7))
+    else:
+        # Much larger than it is in the game, to be found at a glance, and with its pixels kept square
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+        painter.drawPixmap(QRectF(x - PLAYER_HEAD / 2, y - PLAYER_HEAD / 2, PLAYER_HEAD, PLAYER_HEAD), head, QRectF(head.rect()))
 
 
 def pixmap(image: Image.Image) -> QPixmap:
@@ -140,7 +166,52 @@ class Assets:
         self.eg_img = eg_img  # the whole EG map
         self._tiles: dict[tuple[Tile, bool], dict[int, QPixmap]] = {}
         self._thumbnails: dict[tuple[Tile, int], QPixmap] = {}
+        self._interiors: dict[tuple[str, int], QPixmap] = {}
         self._pixmaps: dict[drawing.Picture, QPixmap | None] = {}
+        self._overworld: dict[bool, QPixmap] = {}  # whether the seed is inverted -> the picture of its overworld
+        # (whether the seed is inverted, (left, top, width, height) in that picture) -> that part of it
+        self._overworld_tiles: dict[tuple[bool, tuple[int, int, int, int]], QPixmap] = {}
+        # (overworld.door_outside_preview's square, whether the seed is inverted, how many times the square is
+        # halved) -> its picture: see door_preview
+        self._door_previews: dict[tuple[tuple[float, float, float], bool, int], QPixmap] = {}
+
+    def overworld(self, inverted: bool) -> QPixmap:
+        """The picture of the overworld of a seed that is inverted or is not (pictures.overworld)."""
+        if inverted not in self._overworld:
+            self._overworld[inverted] = pixmap(pictures.overworld(inverted))
+        return self._overworld[inverted]
+
+    def overworld_tile(self, inverted: bool, in_picture: QRect) -> QPixmap:
+        """A part of overworld()'s picture, for repeating past the picture's edges."""
+        place = (inverted, (in_picture.x(), in_picture.y(), in_picture.width(), in_picture.height()))
+        if place not in self._overworld_tiles:
+            self._overworld_tiles[place] = self.overworld(inverted).copy(in_picture)
+        return self._overworld_tiles[place]
+
+    def door_preview(self, preview: tuple[float, float, float], inverted: bool, wanted_px: float) -> QPixmap:
+        """The square of the overworld's picture that overworld.door_outside_preview gave, in a seed that is inverted
+        or is not, for drawing wanted_px wide.
+
+        The painter's own smoothing skips pixels when it shrinks a picture to under half its size. So the square is
+        halved here, with a filter that does not, until the painter has less than that left to shrink it by."""
+        if (preview, inverted, 0) not in self._door_previews:
+            self._door_previews[preview, inverted, 0] = pixmap(pictures.door_outside(preview, inverted))
+        full = self._door_previews[preview, inverted, 0]
+        halvings = 0
+        while full.width() / 2 ** (halvings + 1) >= wanted_px:
+            halvings += 1
+        if (preview, inverted, halvings) not in self._door_previews:
+            side = full.width() // 2**halvings
+            smaller = full.scaled(side, side, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            self._door_previews[preview, inverted, halvings] = smaller
+        return self._door_previews[preview, inverted, halvings]
+
+    def interior(self, name: str, side: int) -> QPixmap:
+        """The picture of an interior's room (pictures.interior), for the overworld's entrance picker."""
+        key = (name, side)
+        if key not in self._interiors:
+            self._interiors[key] = QPixmap.fromImage(rgb_image(pictures.interior(self.eg_img, name, side)))
+        return self._interiors[key]
 
     def thumbnail(self, tile: Tile, size: int) -> QPixmap:
         """Supertile picture at an exact size, for the supertile picker."""
@@ -224,6 +295,7 @@ class RoomItem(QGraphicsItem):
         self.hidden = look.hidden
         self.compact = node in model.compact
         self.plain = look.plain
+        self.way_in = look.way_in
         self.title = look.title
         self.pinned = node in model.fixed
         self.keep_expanded = node in model.kept_expanded
@@ -251,6 +323,17 @@ class RoomItem(QGraphicsItem):
         first = self.pieces[0]
         if self.compact or self.plain:
             painter.fillRect(first, self.pale)
+            # An entrance's node shows the surroundings of its door outside. Asked each time: the door is known
+            # once the overworld's map has it
+            outside = self.page.tracker.overworld.model
+            preview = overworld.door_outside_preview(outside, self.way_in) if self.way_in else None
+            if preview is not None:
+                wanted_px = first.width() * lod * painter.device().devicePixelRatioF()
+                square = self.page.assets.door_preview(preview, outside.is_inverted, wanted_px)
+                # Enlarged, it is drawn with hard edges: smoothed it blurs
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, wanted_px <= square.width())
+                painter.drawPixmap(first, square, QRectF(square.rect()))
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         elif self.hidden:
             painter.fillRect(first, QColor("#000"))
             font = QFont()
@@ -467,12 +550,9 @@ class DoorsItem(QGraphicsItem):
         page = self.page
         # Checks are squares, under the door dots: green to find, red when the player's items do not get it,
         # hollow when the map does not lead to it yet, grey once collected
-        half = CHECK_SIZE / 2
         for check in self.checks:
             style = drawing.check_style(page.model, check.name)
-            painter.setPen(QPen(QColor(style.outline), 1.5))
-            painter.setBrush(QColor(style.fill))
-            painter.drawRect(QRectF(check.x - half, check.y - half, CHECK_SIZE, CHECK_SIZE))
+            draw_square(painter, check.x, check.y, CHECK_SIZE, style.fill, style.outline, 1.5)
             # A key in a pot has a pot in its square, and one an enemy drops a key: fainter once collected. The
             # square's colour shows through around them
             shown = page.assets.pixmap_of(drawing.check_picture(check.kind))
@@ -504,16 +584,7 @@ class DoorsItem(QGraphicsItem):
             draw_plate(painter, enemy.x, enemy.y, ENEMY_SIZE, drawing.enemy_plate(page.model, enemy), shown)
         for dot in self.dots:
             look = drawing.door_look(page.model, dot.door, dot.door == page.dungeon.selected_door)
-            radius, outline = look.radius, look.outline
-            if dot.door == page.hot_door:
-                # Under the mouse: same colours, drawn larger with a thicker outline
-                radius, outline = DOOR_RADIUS + 2, 2.5
-            painter.setPen(QPen(QColor(look.edge), outline))
-            painter.setBrush(QColor(look.fill))
-            if look.corners:
-                painter.drawPolygon(QPolygonF([QPointF(dot.x + x * radius, dot.y + y * radius) for x, y in look.corners]))
-            else:
-                painter.drawEllipse(QPointF(dot.x, dot.y), radius, radius)
+            draw_dot(painter, dot.x, dot.y, drawing.under_mouse(look) if dot.door == page.hot_door else look)
 
 
 class CountsItem(QGraphicsItem):
@@ -570,15 +641,7 @@ class PlayerItem(QGraphicsItem):
         return QPainterPath()
 
     def paint(self, painter, option, widget=None):
-        head = self.page.top.player_head()
-        if head is None:
-            painter.setPen(QPen(QColor(PLAYER), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawLine(QPointF(-7, -7), QPointF(7, 7))
-            painter.drawLine(QPointF(7, -7), QPointF(-7, 7))
-        else:
-            # Much larger than it is in the room, to be found at a glance, and with its pixels kept square
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
-            painter.drawPixmap(QRectF(-PLAYER_HEAD / 2, -PLAYER_HEAD / 2, PLAYER_HEAD, PLAYER_HEAD), head, QRectF(head.rect()))
+        draw_player(painter, 0, 0, self.page.top.player_head())
 
 
 class IconItem(QGraphicsItem):
@@ -590,7 +653,10 @@ class IconItem(QGraphicsItem):
         self.door = icon.door
         self.hit = Hit(icon=icon.door)
         self.icon = page.assets.icon(icon.picture)
+        # Only the mirror route's marker is ever drawn in grey: see drawing.picture_is_greyed
+        self.greyed_icon = greyed(self.icon, opacity=1.0) if self.icon is not None and icon.door == MIRROR_ROUTE else None
         self.lobby = icon.lobby
+        self.door_icon = icon
         self.spot = QPointF(icon.x, icon.y)
         self.corners = icon.corners
 
@@ -611,8 +677,24 @@ class IconItem(QGraphicsItem):
         return path
 
     def paint(self, painter, option, widget=None):
+        # Asked each time: it changes once the overworld's map has the entrance's door outside
+        if not overworld.marker_is_hidden(self.page.tracker.overworld.model, self.page.model, self.door):
+            self._paint_marker(painter)
+        if self.lobby:
+            lod = option.levelOfDetailFromTransform(painter.worldTransform())
+            if lod * 10 >= 5:
+                font = QFont()
+                font.setPixelSize(10)
+                font.setBold(True)
+                painter.setFont(font)
+                # Text colour chosen for contrast with the tab background
+                painter.setPen(self.page.text_colour)
+                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 16, 120, 14)
+                painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.lobby.replace("_", " "))
+
+    def _paint_marker(self, painter):
         box = QRectF(self.spot.x() - 9, self.spot.y() - 9, 18, 18)
-        # An entrance the player has not used: a white question mark on black until they do, or click it
+        # A drop the player cannot get to from outside: a white question mark on black
         assumed = bool(self.lobby) and self.page.model.assumed(self.door)
         painter.setPen(QPen(QColor("#111") if self.lobby else QColor("white"), 2 if self.lobby else 1))
         painter.setBrush(QColor("black" if assumed else "white"))
@@ -644,18 +726,10 @@ class IconItem(QGraphicsItem):
             draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() + middle - 8, 16, 16), self.icon)
             painter.restore()
         elif self.icon is not None:
-            draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), self.icon)
-        if self.lobby:
-            lod = option.levelOfDetailFromTransform(painter.worldTransform())
-            if lod * 10 >= 5:
-                font = QFont()
-                font.setPixelSize(10)
-                font.setBold(True)
-                painter.setFont(font)
-                # Text colour chosen for contrast with the tab background
-                painter.setPen(self.page.text_colour)
-                text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 16, 120, 14)
-                painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.lobby.replace("_", " "))
+            picture_drawn = self.icon
+            if self.greyed_icon is not None and drawing.picture_is_greyed(self.page.model, self.door_icon):
+                picture_drawn = self.greyed_icon
+            draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), picture_drawn)
 
 
 class LinkItem(QGraphicsPathItem):
@@ -704,15 +778,7 @@ class LinkItem(QGraphicsPathItem):
         self.setPath(path)
 
         if curve.arrow is not None:
-            (tip_x, tip_y), (from_x, from_y) = curve.arrow
-            angle = math.atan2(tip_y - from_y, tip_x - from_x)
-            head = QPolygonF(
-                [
-                    QPointF(tip_x, tip_y),
-                    QPointF(tip_x - 16 * math.cos(angle - 0.4), tip_y - 16 * math.sin(angle - 0.4)),
-                    QPointF(tip_x - 16 * math.cos(angle + 0.4), tip_y - 16 * math.sin(angle + 0.4)),
-                ]
-            )
+            head = QPolygonF([QPointF(*corner) for corner in drawing.arrowhead(*curve.arrow, drawing.LINK_ARROWHEAD_SIDE)])
             if self.arrow is None:
                 self.arrow = QGraphicsPolygonItem(self)
                 self.arrow.setPen(Qt.PenStyle.NoPen)
@@ -1270,7 +1336,7 @@ class GraphPage(QWidget):
         elif hit.node is not None:
             node = hit.node
             if hit.check is not None:
-                text = hover.check_text(model, hit.check)
+                text = hover.check_text(model.progress, hit.check)
             elif hit.boss is not None:
                 (boss,) = [boss for boss in model.boss_spots(node) if boss.tile == hit.boss]
                 text = hover.boss_text(boss)

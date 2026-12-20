@@ -8,7 +8,7 @@ import yaml
 
 from gui.Doors import seed_settings
 from gui.Doors.layout import REPEL_RANGE
-from gui.Doors.seed_settings import ENEMY_DROPS, ITEM_FUNCTIONALITY, MODES, POTTERY, TRAP_DOOR_MODES
+from gui.Doors.seed_settings import CRYSTAL_COUNTS, ENEMY_DROPS, ITEM_FUNCTIONALITY, MEDALLION_CHOICES, MODES, POTTERY, TRAP_DOOR_MODES
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,9 @@ Row = Option | Buttons | Dropdown | TickBox
 
 
 REPULSION = (("rooms", "Rooms"), ("circles", "Circles"))
+# When the overworld's map draws the lines between the entrances of a cave (overworld.cave_lines)
+CAVE_LINES_ALWAYS, CAVE_LINES_ON_HOVER, CAVE_LINES_NEVER = "always", "hover", "never"
+CAVE_LINES = ((CAVE_LINES_ALWAYS, "Always"), (CAVE_LINES_ON_HOVER, "Hover"), (CAVE_LINES_NEVER, "Never"))
 SHOW_REPULSION_TIP = (
     "Draw what pushes blocks apart. Two blocks push when the same kind of outline overlaps.\n"
     "Solid: the push between rooms, which reaches as far as the Spacing slider says.\n"
@@ -64,6 +67,9 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     Option("swordless", "Swordless"),
                     Option("item_functionality", "Item Functionality", choices=ITEM_FUNCTIONALITY),
                     Option("boss_shuffle", "Boss Shuffle", "Off: each boss room has its own boss"),
+                    Option("entrance_shuffle", "Entrance Shuffle", "Off: every overworld entrance leads to its original interior"),
+                    Option("crystals_gt", "Ganon's Tower Crystals", choices=CRYSTAL_COUNTS),
+                    Option("open_pyramid", "Open Pyramid", "Off: the pyramid's hole opens once Agahnim is beaten in Ganon's Tower"),
                     Option("decoupled_doors", "Decoupled Doors"),
                     Option("lobby_shuffle", "Lobby Shuffle", "With Drop Shuffle: a drop into a dungeon from outside can land at any landing in it"),
                     Option("drop_shuffle", "Drop Shuffle"),
@@ -83,6 +89,9 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                 [
                     Option("show_all_doors", "All Doors"),
                     Option("show_checks", "Checks"),
+                    Option("hide_cleared", "Hide Cleared Icons", "The overworld leaves out collected checks, and found entrances with nothing left inside"),
+                    Option("cave_lines", "Connector Lines", "Hover: only those of the cave that the entrance under the mouse leads into", choices=CAVE_LINES),
+                    Option("exit_preview", "Exit Preview", "Each entrance on a dungeon's map shows the surroundings of its door outside"),
                     Option("labels", "Labels"),
                     Option("show_fps", "FPS"),
                     Option("show_repulsion", "Repulsion", SHOW_REPULSION_TIP),
@@ -120,9 +129,10 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     TickBox("tracking", "Auto-tracking"),
                     Buttons((("reconnect", "Reconnect to SNI"),)),
                     Dropdown("device", "Device", refresh="refresh_devices"),
+                    Option("track_entrances", "Autotrack Entrances", "With Entrance Shuffle: an entrance is recorded when the player goes in or comes out by it"),
                     Option("map_reveals", "Map Reveals Rooms", "Once a dungeon's map is held, its tab gets its rooms, links and entrances from the game"),
                     Option("compass_reveals", "Compass Reveals Bosses", "Once a dungeon's compass is held, each boss room on its tab shows its boss"),
-                    Buttons((("reveal_all", "Cheat: Reveal All Tiles"),)),
+                    Buttons((("reveal_all", "Cheat: Reveal All"),)),
                 ],
             ),
             (
@@ -144,6 +154,10 @@ TRACKING_BUTTONS = [
 OPTIONS = {
     row.name: row for columns in PANELS.values() for column in columns for _heading, rows in column for row in rows if isinstance(row, Option)
 }
+# setting -> its (value, label) pairs, for each setting that is one of several strings. The medallions have no control
+# in a panel: they are picked on the overworld's map
+CHOICES = {name: option.choices for name, option in OPTIONS.items() if option.choices}
+CHOICES |= dict.fromkeys(("mire_medallion", "turtle_rock_medallion"), MEDALLION_CHOICES)
 # setting -> the GraphModel attribute it sets
 MODEL_OPTIONS = {
     "show_all_doors": "show_all_doors",
@@ -165,6 +179,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # The View panel
     "show_all_doors": False,
     "show_checks": True,
+    "hide_cleared": False,
+    "cave_lines": CAVE_LINES_ALWAYS,
+    "exit_preview": True,
     "labels": True,
     "show_fps": False,
     "trim_rooms": True,
@@ -182,6 +199,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # The Tracking panel
     "tracking": True,  # the Auto-tracking checkbox. Tracker.connected says whether a game is connected
     "device": None,  # the device the user last picked
+    "track_entrances": True,
     "map_reveals": False,
     "compass_reveals": False,
 }
@@ -215,7 +233,7 @@ def right_kind(name: str, value: Any) -> bool:
     if isinstance(default, bool):
         return isinstance(value, bool)
     if isinstance(default, str):
-        return value in [choice for choice, _label in OPTIONS[name].choices]
+        return value in dict(CHOICES[name])
     if isinstance(default, float):
         # isfinite rejects .nan and .inf, which yaml parses as floats
         return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)

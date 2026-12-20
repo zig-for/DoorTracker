@@ -7,6 +7,8 @@
   --hover: #3a3f49;
   --line: #4b515c;
 }
+/* The font of the dungeons' counts on the overworld */
+@font-face { font-family: "DejaVu Sans Mono"; font-weight: bold; src: url("fonts/DejaVuSansMono-Bold.ttf"); }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bar); color: var(--text); font: 13px system-ui, sans-serif; }
 button, select, input { font: inherit; }
@@ -25,6 +27,9 @@ header { display: flex; align-items: center; }
 .menu > button[aria-expanded="true"] + div { display: block; }
 [role="menu"] button { display: flex; justify-content: space-between; width: 100%; padding: 5px 14px 5px 28px; background: none; border: none; text-align: left; white-space: nowrap; }
 #context-menu button { padding-left: 14px; }
+/* A context menu whose entries have pictures: each picture is before its label */
+#context-menu.pictured button { justify-content: flex-start; align-items: center; gap: 8px; }
+#context-menu.pictured img { width: 16px; height: 16px; }
 [role="menu"] button:hover, [role="menu"] button:focus-visible { background: var(--hover); outline: none; }
 .menu kbd { margin-left: 24px; color: var(--faint); font: inherit; }
 [role="menuitemcheckbox"] { position: relative; }
@@ -47,8 +52,9 @@ header { display: flex; align-items: center; }
 main { flex: 1; min-height: 0; position: relative; }
 canvas { position: absolute; width: 100%; height: 100%; touch-action: none; }
 
-/* The Seed, View and Tracking panels, over the top right corner of the map */
-#panels { position: absolute; top: 0; right: 0; max-height: 100%; overflow: auto; background: var(--panel); border-bottom-left-radius: 6px; }
+/* The Seed, View and Tracking panels, over the top right corner of the map. z-index: an open panel that reaches the
+   items panel is drawn over it */
+#panels { position: absolute; top: 0; right: 0; z-index: 1; max-height: 100%; overflow: auto; background: var(--panel); border-bottom-left-radius: 6px; }
 #panel-tabs { display: flex; justify-content: flex-end; }
 #panel-tabs button { background: none; border: none; border-bottom: 2px solid transparent; padding: 5px 12px 3px; color: var(--faint); }
 #panel-tabs button:hover, #panel-tabs button[aria-expanded="true"] { color: var(--text); }
@@ -69,13 +75,14 @@ canvas { position: absolute; width: 100%; height: 100%; touch-action: none; }
 .row button:hover:enabled, .answers button:hover { background: var(--hover); }
 
 /* The items panel, over the bottom right corner. pointer-events: none lets a click beside its tab through to the map */
-#items { position: absolute; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; user-select: none; }
+#items { position: absolute; right: 0; bottom: 0; max-height: 100%; display: flex; flex-direction: column; align-items: flex-end; pointer-events: none; user-select: none; }
 #items > * { pointer-events: auto; background: var(--panel); border-top-left-radius: 6px; }
 #items button { padding: 0; border: none; }
-#items-tab { width: 36px; height: 16px; display: flex; align-items: center; justify-content: center; }
+#items-tab { flex: none; width: 36px; height: 16px; display: flex; align-items: center; justify-content: center; }
 #items-tab::before { content: ""; border: 5px solid transparent; border-bottom: 7px solid var(--text); border-top: none; }
 #items-tab[aria-expanded="true"]::before { transform: rotate(180deg); }
-#items-body { padding: 9px 9px 4px; }
+/* In a map lower than the panel, the body is cut off at the bottom: the panel does not reach over the bar above the map */
+#items-body { min-height: 0; overflow: hidden; padding: 9px 9px 4px; }
 #items-body button { background: none; }
 .item-grid { display: grid; grid-template-columns: repeat(8, 32px); grid-auto-rows: 32px; gap: 2px; justify-content: center; }
 .cell { position: relative; display: flex; justify-content: center; width: 32px; height: 32px; }
@@ -102,15 +109,30 @@ dialog a { color: #8ab8ff; }
 .answers { display: flex; gap: 6px; justify-content: flex-end; }
 #picker { max-width: 90vw; }
 .picker-tabs { margin-bottom: 8px; }
+#picker:focus { outline: none; }
 .choices { max-height: 70vh; overflow: auto; margin-bottom: 10px; }
-.group { display: grid; grid-auto-columns: var(--choice-size); grid-auto-rows: var(--choice-size); gap: 3px; }
-.group + .group { margin-top: 12px; }
+/* menus.js sets --column-width and --row-height on each group, and --most-across on one that wraps */
+.group { --gap: 3px; display: grid; gap: var(--gap); grid-auto-columns: var(--column-width); grid-auto-rows: var(--row-height); }
+/* A group whose choices wrap. A choice's grid-area does nothing in it */
+.group.wrap { display: flex; flex-wrap: wrap; max-width: calc(var(--most-across) * (var(--column-width) + var(--gap)) - var(--gap)); }
+.group.wrap button { flex: none; width: var(--column-width); height: var(--row-height); }
+/* The scroll bar's width is kept free, so that the picker is wide enough for --most-across choices beside the bar */
+.choices:has(.wrap) { scrollbar-gutter: stable; }
+.group + .group, .group + .heading { margin-top: 12px; }
+.choices .heading { margin-bottom: 4px; }
 /* pre-line: a choice's text can be two lines */
 .choices button { min-width: 0; padding: 2px; background: var(--panel); border: 1px solid transparent; white-space: pre-line; line-height: 1.15; }
 .choices button:hover:enabled { border-color: var(--text); }
 .choices button:disabled { opacity: 0.25; }
+.choices button.faint { color: var(--faint); }
+.choices button.faint img { opacity: 0.25; }
+/* A choice's text across the bottom of its picture */
+.choices button { position: relative; }
+.choices .label { position: absolute; left: 2px; right: 2px; bottom: 2px; padding: 1px; background: #000a; font-size: 9px; line-height: 1.1; white-space: normal; }
 /* Cancel at the right end of the last row of choices: moved up by that row, with no gap below the choices */
 #picker.cancel-in-last-row .choices { margin-bottom: 0; }
 #picker.cancel-in-last-row .answers { position: relative; width: fit-content; margin-left: auto; margin-top: calc(-1 * var(--choice-size)); height: var(--choice-size); align-items: center; }
 .choices img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* A picture with a text across its bottom is at the top of its button, so that the text covers less of it */
+.choices img:has(+ .label) { object-position: top; }
 .choices .pixels { image-rendering: pixelated; }

@@ -4,7 +4,8 @@ from collections import Counter
 
 from gui.Doors.drawing import Count, one_way
 from gui.Doors.graph_model import BossSpot, Edge, EnemySpot, GraphModel
-from gui.Doors.rooms import ENTRANCES_BY_NODE, EdgeKind, Node
+from gui.Doors.logic import Progress
+from gui.Doors.rooms import ENTRANCES_BY_NODE, MIRROR_ROUTE, EdgeKind, Node
 
 
 def door_text(model: GraphModel, door: str) -> str:
@@ -37,8 +38,8 @@ def node_text(model: GraphModel, node: Node) -> str:
     return f"{', '.join(model.rooms.regions(node)[:4]) or model.rooms.title(node)}   (EG {node.x},{node.y})"
 
 
-def check_text(model: GraphModel, check: str) -> str:
-    return check + ("   (collected)" if check in model.progress.collected else "")
+def check_text(progress: Progress, check: str) -> str:
+    return check + ("   (collected)" if check in progress.collected else "")
 
 
 def boss_text(boss: BossSpot) -> str:
@@ -57,10 +58,11 @@ def count_text(count: Count) -> str:
 
 
 def icon_text(model: GraphModel, door: str) -> str:
-    """The hover text of a door icon: the door's name and the icon's name. door: the door the icon is on."""
-    return f"{door}: {model.special_doors.get(door, '')}"
+    """The hover text of a door icon: the door's name and the icon's name. door: the door the icon is on. The
+    mirror route's is its name alone."""
+    return door if door == MIRROR_ROUTE else f"{door}: {model.special_doors.get(door, '')}"
 
 
 def linking_text(door: str) -> str:
     """The text the UIs put before the hover text while a link is in progress. door: the link's first door."""
-    return f"Linking {door} — click another door (Esc to cancel)"
+    return f"Linking {door}"

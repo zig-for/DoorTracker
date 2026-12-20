@@ -10,9 +10,21 @@ from PIL import Image, ImageDraw
 from data.doors_sprite_data import CHICKEN, ITEM_SHEET_PATH, POT, POT_PATH, all_icons
 from data.room_bounds import room_bounds
 from gui.Doors import bosses, items, kill_rooms
-from gui.Doors.rooms import SUPERTILE, Tile, has_dead_rooms
+from gui.Doors.overworld import INTERIOR_ROOMS, preview_in_world_file
+from gui.Doors.rooms import SUPERTILE, Tile, has_dead_rooms, tile_of
 
 ICON = 16  # side of a door icon, in pixels
+# The picture of each world, the light world first, made by tools/make_overworld.py. Each is of the whole world at the
+# game's size, 4096 pixels each way, with a border on its outer sides: see overworld.PICTURE_BORDER
+OVERWORLD_REDUCTION = 2  # how many times smaller than those files overworld() is
+WORLD_PICTURE_FILES = tuple(Path(__file__).parent.parent.parent / "data" / "overworld" / name for name in ("lightworld.png", "darkworld.png"))
+# The same of an inverted seed, whose overworld differs in places: the hole and the extra door on the castle, among
+# others
+INVERTED_WORLD_PICTURE_FILES = tuple(file.with_stem(f"{file.stem}_inverted") for file in WORLD_PICTURE_FILES)
+
+
+def world_picture_files(inverted: bool) -> tuple[Path, ...]:
+    return INVERTED_WORLD_PICTURE_FILES if inverted else WORLD_PICTURE_FILES
 
 
 @functools.cache
@@ -33,6 +45,46 @@ def room(whole: Image.Image, tile: Tile, trimmed: bool = False) -> Image.Image:
         for left, top, right, bottom in bounds["dead"]:
             draw.rectangle((left - 2, top - 2, right + 1, bottom + 1), fill=tuple(bounds["background"]))
     return picture
+
+
+def interior(whole: Image.Image, name: str, side: int) -> Image.Image:
+    """The picture of the room of one of INTERIOR_ROOMS, cropped from whole, the EG map picture, and scaled down to
+    fit in a square of side pixels."""
+    room_number, (left, top, right, bottom) = INTERIOR_ROOMS[name]
+    column, row = tile_of(room_number)
+    tile_left, tile_top = column * SUPERTILE, row * SUPERTILE
+    picture = whole.crop((tile_left + left, tile_top + top, tile_left + right, tile_top + bottom)).convert("RGB")
+    picture.thumbnail((side, side), Image.Resampling.BILINEAR, reducing_gap=2.0)
+    return picture
+
+
+@functools.cache
+def _read_world(path: Path) -> Image.Image:
+    """A world's picture as its file has it, with a palette: at 4096 pixels each way, that is a quarter of the memory
+    of RGBA. The result is cached, so callers must not modify it."""
+    with Image.open(path) as picture:
+        return picture.copy()
+
+
+def overworld(inverted: bool) -> Image.Image:
+    """The picture of the overworld of a seed that is inverted or is not: both worlds side by side, the light world
+    on the left. They are put in one picture so that no line shows where they meet when it is drawn scaled. It is
+    half the size of the files: the whole map is not drawn larger than that, and at full size it would take four
+    times the memory."""
+    worlds = [_read_world(file).convert("RGB").reduce(OVERWORLD_REDUCTION) for file in world_picture_files(inverted)]
+    both = Image.new("RGB", (sum(world.width for world in worlds), worlds[0].height))
+    left = 0
+    for world in worlds:
+        both.paste(world, (left, 0))
+        left += world.width
+    return both
+
+
+def door_outside(preview: tuple[float, float, float], inverted: bool) -> Image.Image:
+    """The square of a world's picture that overworld.door_outside_preview gave, at the file's full size."""
+    world, file_left, file_top, file_side = preview_in_world_file(preview)
+    picture = _read_world(world_picture_files(inverted)[world])
+    return picture.crop((file_left, file_top, file_left + file_side, file_top + file_side)).convert("RGB")
 
 
 def item(name: str) -> Image.Image:

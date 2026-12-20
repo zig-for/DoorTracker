@@ -123,7 +123,17 @@ for _pair in interior_doors:
 DROPS_IN = frozenset(DROP_ENTRANCES.values())
 # The doors a seed can make a dungeon entrance that is walked in by: the randomizer puts those on no other door
 LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if door.portalAble)
-MIRROR_ROUTE = "Sanctuary Mirror Route"  # a door that is only a way into the dungeon, drawn as an entrance with no dot
+# Those the randomizer has as dead ends: little of the dungeon can be got to from an entrance on one
+DEAD_END_LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if door.portalAble and door.deadEnd)
+# Dungeon entrance that is walked in by, as the randomizer names it -> the door it comes in by in the original game.
+# A seed that does not shuffle the lobbies leaves each there
+ORIGINAL_LOBBIES = {portal.name: portal.door.name for portal in doors_and_portals()[1]}
+SANCTUARY_ENTRANCE = "Sanctuary"  # the randomizer's name for the sanctuary's entrance, which is one of the castle's
+# A way out of the sanctuary's room that is no door. A map has it as an entrance with no dot: the player can start
+# the game in the room. In a seed that shuffles the lobbies, the mirror takes them from there to an entrance of the
+# dungeon the room is in: see GraphModel.mirror_route_lobby
+MIRROR_ROUTE = "Sanctuary Mirror Route"
+MIRROR_ROUTE_ENTRANCE = "Sanctuary_Mirror"  # the name of the entrance a dungeon's map has on MIRROR_ROUTE
 
 MANUAL_REGIONS_ADDED = {
     "Eastern Hint Tile WN": "Eastern Hint Tile Blocked Path",
@@ -183,8 +193,8 @@ DEFAULT_DOORS = {}
 for _door_set in [logical_connections, interior_doors, falldown_pits, dungeon_warps]:
     DEFAULT_DOORS.update(_door_set)
 DEFAULT_DOORS.update(MANUAL_DROPS)
-# Keys of DEFAULT_DOORS that cannot be gone back through: holes, warps and drops
-ONE_WAY = {name for name, _target in list(falldown_pits) + list(dungeon_warps)} | set(MANUAL_DROPS)
+# What cannot be gone back through: the keys of DEFAULT_DOORS that are holes, warps and drops, and the mirror route
+ONE_WAY = {name for name, _target in list(falldown_pits) + list(dungeon_warps)} | set(MANUAL_DROPS) | {MIRROR_ROUTE}
 # The holes among them. A seed can send a hole somewhere else; a warp always goes where it goes
 HOLES = {name for name, _target in falldown_pits} | set(MANUAL_DROPS)
 # Where the holes that are doors land: only ever fallen onto

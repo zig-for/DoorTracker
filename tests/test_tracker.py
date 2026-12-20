@@ -15,8 +15,10 @@ from gui.Doors import link_sprite, seed_map
 from gui.Doors.checks import DROPS
 from gui.Doors.graph_model import THUMB
 from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, STARTING_ITEMS
+from gui.Doors.overworld import ENTRANCES, INTERIOR_NAMES
+from gui.Doors.overworld import TAB as OVERWORLD_TAB
 from gui.Doors.randomizer import doors_and_portals
-from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, SUPERTILES
+from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, SUPERTILES
 from gui.Doors.tracker import DISCONNECT, NEW_MAP, OK
 from support import VANILLA, a_rom, new_tracker, rom_reads
 
@@ -37,12 +39,13 @@ def door_facing(facing, avoid=None):
 
 
 def reading(
-    tile, x, y, lamp=True, transitioning=False, on_stairs=False, layer="00", indoors=True, seed="0102030405", falling=False, dungeon=DUNGEON, entrance="00"
+    tile, x, y, lamp=True, transitioning=False, on_stairs=False, layer="00", indoors=True, seed="0102030405", falling=False, dungeon=DUNGEON, entrance="00", room=None
 ):
     """What the tracker reads from memory with the player at pixel (x, y) of a supertile.
 
     transitioning: passing through a door. on_stairs: going down the stairs inside a room.
     entrance: the number of the entrance the player came in by.
+    room: the number of the room the player is in, if it is not the supertile's.
     """
 
     def coordinate(supertile, pixel):
@@ -58,7 +61,9 @@ def reading(
         "link_y": coordinate(tile[1], y),
         "link_x": coordinate(tile[0], x),
         "falling": "02" if falling else "00",
+        "overworld_area": "00",
         "mirror": "00",
+        "room": (tile[1] * 16 + tile[0] if room is None else room).to_bytes(2, "little").hex(),
         "transitioning": "01" if transitioning or on_stairs else "00",
         "layer": layer,
         "dead": "00",
@@ -247,6 +252,7 @@ def test_the_stairs_inside_a_room_are_not_a_door_passed(tracker, monkeypatch):
 
 
 def test_no_entrance_is_added_when_tracking_starts_with_the_player_in_a_dungeon(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     tile, doors = supertile_with_doors_facing("So")
     here = reading(tile, doors["So"]["x"], doors["So"]["y"])
     rom = rom_with_entrance_at(doors["So"]["name"])
@@ -354,6 +360,15 @@ def test_checks_the_game_has_flagged_are_collected(tracker, monkeypatch):
         # A pot emptied and an enemy's drop taken are collected too, under the names the randomizer gives them
         "Eastern Dark Pots Pot #6": ("pot", 0xBA, 0x8000 >> 5),
         "Eastern Darkness Enemy #3": ("enemy", 0x99, 0x8000 >> 2),
+        # The overworld's checks. The game flags them in bytes of its save data, read here as words: bit 0x40 of
+        # the byte of overworld area 0x2A, and of area 0x81, which is the high byte of its word
+        "Flute Spot": ("overworld", 0x2A // 2, 0x40),
+        "Zora's Ledge": ("overworld", 0x81 // 2, 0x40 << 8),
+        "Mushroom": ("npc", 0, 0x1000),
+        # Bit 0x01 of save data byte 0x3C9, which is the high byte of the second word read from 0x3C6
+        "Hobo": ("misc", 1, 0x01 << 8),
+        # A chest in a cave is flagged in its room's word, like a dungeon's
+        "Blind's Hideout - Top": ("room", 0x11D, 0x10),
     }
     # A chest's neighbour bit belongs to no check, and marks nothing
     noise = [("room", 0xA8, 0x8000)]
@@ -456,17 +471,6 @@ def test_the_player_is_drawn_with_the_head_of_the_games_own_sprite(window, app, 
     assert pixel(0, 0) == (0, 0, 248, 255)
 
 
-def test_falling_into_a_dungeon_by_a_drop_makes_the_drop_a_way_in(tracker, monkeypatch):
-    castle = tracker.maps["Hyrule_Castle"].model
-    assert castle.assumed("Sewer Drop")
-    # The sewer drop's supertile, in the castle's dungeon, at about where the drop lands
-    landing = dict(tile=(1, 1), x=400, y=290, dungeon="00")
-    steps = [("falling", reading(**landing, falling=True))] + [(f"landed {k}", reading(**landing)) for k in range(3)]
-
-    play(tracker, monkeypatch, steps)
-    assert not castle.assumed("Sewer Drop")
-
-
 def test_falling_in_by_a_hole_makes_it_an_entrance_where_the_player_lands_when_drops_and_lobbies_are_shuffled(tracker, monkeypatch):
     tracker.set_option("drop_shuffle", True)
     tracker.set_option("lobby_shuffle", True)
@@ -538,6 +542,7 @@ def test_the_hole_fallen_down_goes_by_where_the_player_is_read_as_they_fall(trac
 
 
 def test_leaving_a_dungeon_before_a_position_is_read_adds_no_entrance(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     tile, doors = supertile_with_doors_facing("So")
     at_door = (tile, doors["So"]["x"], doors["So"]["y"])
     inside, outside = reading(*at_door), reading(*at_door, indoors=False)
@@ -554,6 +559,7 @@ def test_leaving_a_dungeon_before_a_position_is_read_adds_no_entrance(tracker, m
 
 
 def test_loading_another_seed_mid_dungeon_adds_nothing_from_the_old_game(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     # The connection survives a change of ROM, so the tracker still remembers the old game's room
     tracker.ui.answers = [NEW_MAP]
     first, north_door = door_facing("No")
@@ -623,9 +629,11 @@ def test_leaving_a_dungeon_makes_the_door_left_by_an_entrance(tracker, monkeypat
 
     assert doors["So"]["name"] not in seen["outside"]["entrances"]
     assert doors["So"]["name"] in seen["end"]["entrances"]
+    assert tracker.shown == OVERWORLD_TAB
 
 
 def test_a_door_walked_in_by_is_named_as_the_entrance_the_rom_has_there(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     desert = next(number for number, tab in sni_tracker.dungeon_ids.items() if tab == "Desert_Palace")
     east_door, west_door = "Desert East Lobby S", "Desert West S"
     (entry,) = [entry for entry in door_coordinates[DOORS[east_door].tile] if entry["name"] == east_door]
@@ -647,7 +655,51 @@ def test_a_door_walked_in_by_is_named_as_the_entrance_the_rom_has_there(tracker,
     assert seen["end"]["entrances"] == []
 
 
+def test_mirroring_out_of_the_sanctuarys_room_links_the_mirror_route_to_the_entrance_the_rom_names(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)
+    desert = next(number for number, tab in sni_tracker.dungeon_ids.items() if tab == "Desert_Palace")
+    model = tracker.maps["Desert_Palace"].model
+    west_door = "Desert West S"
+    (entry,) = [entry for entry in door_coordinates[DOORS[west_door].tile] if entry["name"] == west_door]
+    in_sanctuary = reading(DOORS[MIRROR_ROUTE].tile, 256, 300, dungeon=desert)
+    at_west_door = reading(DOORS[west_door].tile, entry["x"], entry["y"], layer=doors_data[west_door][2], dungeon=desert)
+
+    def warp_to(arrived_at):
+        """What the game reads through a warp by the mirror from the sanctuary's room, as it was read from one."""
+        return [
+            (None, in_sanctuary | {"submodule": "19", "mirror": "97"}),
+            (None, in_sanctuary | {"gamemode": "05", "mirror": "f7"}),
+            (None, arrived_at | {"gamemode": "05", "mirror": "07"}),
+            (None, arrived_at | {"submodule": "0f", "transitioning": "01", "mirror": "07"}),
+        ]
+
+    # The player starts in the sanctuary's room, which the seed has in Desert Palace, and is next at the west entrance
+    walked = [(None, in_sanctuary), (None, in_sanctuary), (None, at_west_door), (None, at_west_door)]
+    mirrored = [*walked[:2], *warp_to(at_west_door), *walked[2:]]
+
+    def mirror_links():
+        return [link.linked_door for link in model.door_links if link.door == MIRROR_ROUTE]
+
+    # Without the mirror, they got there some other way
+    play(tracker, monkeypatch, walked, rom=a_rom([], sanctuary_start="Desert West"), outside_first=False)
+    assert mirror_links() == []
+    tracker._clear_map()
+    play(tracker, monkeypatch, mirrored, rom=a_rom([], sanctuary_start="Desert West"), outside_first=False)
+    assert mirror_links() == [west_door]
+    assert (west_door, "Desert West") in [(lobby.door, lobby.lobby) for lobby in model.lobby_doors]
+
+    # A seed with that entrance on the south door of the sanctuary's room: the mirror moves the player within the room
+    tracker._clear_map()
+    south_door = "Sanctuary S"
+    (entry,) = [entry for entry in door_coordinates[DOORS[south_door].tile] if entry["name"] == south_door]
+    at_south_door = reading(DOORS[south_door].tile, entry["x"], entry["y"], layer=doors_data[south_door][2], dungeon=desert)
+    steps = [(None, in_sanctuary), (None, in_sanctuary), *warp_to(at_south_door), (None, at_south_door), (None, at_south_door)]
+    play(tracker, monkeypatch, steps, rom=a_rom([], moved={"Desert West": south_door}, sanctuary_start="Desert West"), outside_first=False)
+    assert mirror_links() == [south_door]
+
+
 def test_winning_a_boss_fight_adds_no_entrance(tracker, monkeypatch):
+    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     # When the fight in a boss's room is won the game puts the player outside. They passed no door, so the door they
     # stood nearest is not an entrance
     tile, doors = supertile_with_doors_facing("So")
@@ -677,6 +729,22 @@ def test_the_cheat_reads_the_seeds_map_out_of_the_rom(tracker, monkeypatch):
     # The ROM has the doors as in the original game: a tab the player has not been in has its dungeon's rooms
     assert set(tracker.maps["Eastern_Palace"].model.tiles) == {tile for tile, record in SUPERTILES.items() if record.dungeon == "Eastern_Palace"}
     assert ("Eastern Cannonball S", "Eastern Lobby Bridge N") in [(link.door, link.linked_door) for link in tracker.maps["Eastern_Palace"].model.door_links]
+
+
+def test_the_cheat_reads_what_every_entrance_outside_leads_to_and_the_medallions(tracker, monkeypatch):
+    tracker.set_option("entrance_shuffle", True)
+    tile, door = door_facing("No")
+    here = (tile, door["x"], door["y"])
+    tracker.cheat_wanted = True
+    # A seed that swapped two houses and two holes
+    swapped = {"Kakariko Shop": "Blinds Hideout", "Blinds Hideout": "Kakariko Shop", "Kakariko Well Drop": "Bat Cave Drop", "Bat Cave Drop": "Kakariko Well Drop"}
+    rom = a_rom(VANILLA, default_one_way_connections, outside=swapped, medallions=("Quake", "Bombos"))
+    play(tracker, monkeypatch, [("in a room", reading(*here)), ("still there", reading(*here))], rom=rom)
+
+    assert (tracker.settings["mire_medallion"], tracker.settings["turtle_rock_medallion"]) == ("Quake", "Bombos")
+    found = tracker.overworld.model.found
+    assert set(found) == set(ENTRANCES)
+    assert all(found[entrance] == INTERIOR_NAMES[ENTRANCES[swapped.get(entrance, entrance)].own_interior] for entrance in ENTRANCES)
 
 
 def test_a_race_seed_gets_its_own_map_and_nothing_more_is_read_of_it(tracker, monkeypatch):

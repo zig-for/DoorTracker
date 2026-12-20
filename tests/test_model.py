@@ -8,7 +8,7 @@ from gui.Doors import drawing, seed_map
 from gui.Doors.bosses import BOSS_ROOMS
 from gui.Doors.graph_model import THUMB
 from gui.Doors.randomizer import doors_and_portals
-from gui.Doors.rooms import DOORS, DROP_ENDS, DROPS_IN, INTERIOR_DOORS, MANUAL_DROPS, SPLIT, SUPERTILES, EdgeKind, Node, supertile
+from gui.Doors.rooms import DOORS, DROP_ENDS, DROPS_IN, INTERIOR_DOORS, MANUAL_DROPS, MIRROR_ROUTE, SPLIT, SUPERTILES, EdgeKind, Node, supertile
 from support import VANILLA, a_rom, grow, joined_doors, new_model, next_link, open_doors, point_in, positions
 
 # The settings of a seed that shuffles the drops into dungeons from outside
@@ -184,7 +184,7 @@ def test_an_icon_put_on_an_entrance_takes_its_place():
 
 
 def test_a_door_walked_in_by_is_made_the_entrance_the_seed_has_there():
-    model = new_model("Desert_Palace")
+    model = new_model("Desert_Palace", lobby_shuffle=True)
     east, west = "Desert East Lobby S", "Desert West S"
     lobbies = dungeon_lobbies[model.tab_world]
     # What the player put on the map before walking in: the east entrance on the wrong door, and a mark on the right one
@@ -269,7 +269,7 @@ def test_relayout_leaves_pinned_rooms_where_they_are():
 
 
 def test_adding_a_room_does_not_move_the_rooms_already_there():
-    model = grow(new_model(), 8)
+    model = grow(new_model(lobby_shuffle=True), 8)
     model.relayout()
     before = positions(model)
 
@@ -343,7 +343,7 @@ def test_a_drop_from_outside_is_put_on_any_landing_when_drops_and_lobbies_are_sh
 
 def test_an_entrance_is_a_node_that_is_moved_and_saved_as_a_room_is():
     walked_in = "Skull 3 Lobby SW"
-    model = new_model("Skull_Woods")
+    model = new_model("Skull_Woods", lobby_shuffle=True)
     model.annotate(walked_in, next(lobby for lobby in dungeon_lobbies[model.tab_world] if lobby not in DROPS_IN), dungeon_lobbies[model.tab_world])
     entrances = model.entrance_nodes()
     # The four drops from outside, which are on the map from the start, and the entrance that is walked in by. Each is
@@ -365,19 +365,19 @@ def test_an_entrance_is_a_node_that_is_moved_and_saved_as_a_room_is():
     model.drag(min(entrances), 300.0, 40.0)
     model.drop()
     saved = model.save()
-    loaded = new_model("Skull_Woods")
+    loaded = new_model("Skull_Woods", lobby_shuffle=True)
     loaded.load(copy.deepcopy(saved))
     assert set(loaded.pos) == set(model.pos) and not moved(loaded, model.pos)
     # A file from before these nodes has no place for them: the rooms stay where the file has them
-    older = new_model("Skull_Woods")
+    older = new_model("Skull_Woods", lobby_shuffle=True)
     older.load({key: value for key, value in copy.deepcopy(saved).items() if key != "entrance_layout"})
     assert set(entrances) <= set(older.pos) and not moved(older, set(model.pos) - set(entrances))
 
 
 def test_shuffling_the_drops_from_outside_takes_off_the_ones_nothing_was_tracked_at_and_not_puts_them_back():
-    used, linked, untouched = "Skull Drop Entrance Left", "Skull Drop Entrance Right", "Skull Drop Entrance Back"
+    marked, linked, untouched = "Skull Drop Entrance Left", "Skull Drop Entrance Right", "Skull Drop Entrance Back"
     model = new_model("Skull_Woods", lobby_shuffle=True)
-    model.set_entrance_used(used, True)
+    model.annotate(marked, REACHABLE, [])
     # Between the rooms of the first two
     model.add_link("Skull Pinball WS", "Skull Compass Room ES")
     start = set(model.tiles)
@@ -385,19 +385,96 @@ def test_shuffling_the_drops_from_outside_takes_off_the_ones_nothing_was_tracked
     model.settings["drop_shuffle"] = True
     model.drops_in_shuffle_changed()
     model.update()
-    assert DOORS[untouched].tile not in model.tiles and {DOORS[used].tile, DOORS[linked].tile} <= set(model.tiles)
-    # The drop the player came in by stays an entrance. The one in the room that only has a link does not
-    assert [lobby.door for lobby in model.lobby_doors if lobby.door in DROPS_IN] == [used]
-    # Moved to another landing by the player
-    model.remove_annotation(used)
-    model.annotate("Skull Boss Drop Entrance", used, dungeon_lobbies[model.tab_world])
+    assert DOORS[untouched].tile not in model.tiles and {DOORS[marked].tile, DOORS[linked].tile} <= set(model.tiles)
+    # No drop is an entrance until it is put on a landing. The place the player marked as one they can get to stays
+    assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors if lobby.door in DROPS_IN] == [(marked, REACHABLE)]
+    # The mark taken off, and a drop put on another landing by the player
+    model.remove_annotation(marked)
+    model.annotate("Skull Boss Drop Entrance", marked, dungeon_lobbies[model.tab_world])
 
     model.settings["lobby_shuffle"] = False
     model.drops_in_shuffle_changed()
     model.update()
-    assert set(model.tiles) == start
+    # The lobbies are on the map as well, now that they are not shuffled
+    assert set(model.tiles) == start | {DOORS[door].tile for door in model.original_lobbies()}
     drops = {lobby.door: lobby.lobby for lobby in model.lobby_doors if lobby.lobby in DROPS_IN}
     assert drops == {door: door for door in model.drops_in()}
+
+
+def test_each_entrance_is_on_its_own_door_unless_the_lobbies_are_shuffled():
+    own = {
+        "Desert Main Lobby S": "Desert South",
+        "Desert East Lobby S": "Desert East",
+        "Desert West S": "Desert West",
+        "Desert Back Lobby S": "Desert Back",
+    }
+    model = new_model("Desert_Palace")
+
+    def entrances():
+        return {lobby.door: lobby.lobby for lobby in model.lobby_doors}
+
+    def set_lobby_shuffle(shuffled):
+        model.settings["lobby_shuffle"] = shuffled
+        model.lobby_shuffle_changed()
+        model.update()
+
+    assert entrances() == own and {DOORS[door].tile for door in own} <= set(model.tiles)
+    # The lobbies are always there
+    assert not model.remove_tile(DOORS["Desert West S"].tile)
+    model.remove_annotation("Desert West S")
+    assert entrances() == own
+
+    # Shuffled: only the entrance of the lobby the player has been in stays
+    model.arrive("Desert West S")
+    set_lobby_shuffle(True)
+    assert entrances() == {"Desert West S": "Desert West"}
+    assert {DOORS[door].tile for door in own} & set(model.tiles) == {DOORS["Desert West S"].tile}
+    # Not shuffled again: an entrance the player put on another's door is taken off, and each is on its own door
+    model.annotate("Desert East Lobby S", "Desert South", dungeon_lobbies[model.tab_world])
+    set_lobby_shuffle(False)
+    assert entrances() == own
+
+    # The sanctuary's room goes with the castle's other lobbies: the mirror route the map has on it is not something
+    # the player tracked there
+    castle = new_model("Hyrule_Castle")
+    assert DOORS["Sanctuary S"].tile in castle.tiles
+    castle.settings["lobby_shuffle"] = True
+    castle.lobby_shuffle_changed()
+    castle.update()
+    assert DOORS["Sanctuary S"].tile not in castle.tiles
+
+    # In a seed that shuffles the drops as well, no room of the castle is fixed, and its map is left empty. An empty
+    # map can still be settled, as the window does on a timer
+    castle = new_model("Hyrule_Castle", drop_shuffle=True)
+    castle.settings["lobby_shuffle"] = True
+    castle.drops_in_shuffle_changed()
+    castle.lobby_shuffle_changed()
+    castle.update()
+    assert not castle.tiles
+    castle.settle(3)
+    # Also after the last room, which had an entrance, is removed
+    castle.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
+    castle.annotate("Sanctuary S", "Sanctuary", dungeon_lobbies[castle.tab_world])
+    assert castle.remove_tile(DOORS["Sanctuary S"].tile)
+    castle.settle(3)
+
+
+def test_a_room_that_nothing_links_to_the_map_is_put_near_the_middle_of_the_view():
+    model = new_model("Hyrule_Castle", lobby_shuffle=True)
+    before = positions(model)
+    # The view is on a place well off the one room on the map
+    model.view_centre = (2000.0, -900.0)
+    model.settings["lobby_shuffle"] = False
+    model.lobby_shuffle_changed()
+    model.update()
+
+    lobbies = {model.rooms.node(door) for door in model.original_lobbies()}
+    assert len(lobbies) == 4 and not lobbies & set(before)
+    for lobby in lobbies:
+        x, y = model.pos[lobby]
+        assert abs(x - model.view_centre[0]) < 3 * THUMB and abs(y - model.view_centre[1]) < 3 * THUMB
+    # The room that was there has not moved
+    assert {node: positions(model)[node] for node in before} == before
 
 
 def test_a_drop_the_player_put_on_a_landing_is_still_there_when_the_seeds_map_is_shown():
@@ -411,6 +488,18 @@ def test_a_drop_the_player_put_on_a_landing_is_still_there_when_the_seeds_map_is
     # It can still be taken off
     model.remove_annotation(landing)
     assert landing not in model.lobby_door_names()
+
+
+def test_the_seeds_map_has_the_mirror_route_linked_to_the_entrance_its_rom_names():
+    # A seed that has the sanctuary's room in Desert Palace: the palace's back entrance comes in by its south door
+    rom = a_rom(VANILLA, default_one_way_connections, moved={"Desert Back": "Sanctuary S"}, sanctuary_start="Desert Back")
+    seed = seed_map.decode(rom)
+    model = new_model("Desert_Palace", lobby_shuffle=True)
+    entrances = {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[model.tab_world]}
+    model.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops, seed.sanctuary_start_entrance)
+    assert [link.linked_door for link in model.door_links if link.door == MIRROR_ROUTE] == ["Sanctuary S"]
+    # Nothing leads back to the sanctuary's room by the link
+    assert MIRROR_ROUTE not in model.link_map().values()
 
 
 def test_where_a_seed_lands_its_falls_is_read_back_from_its_rom_and_shown_on_its_map():
@@ -428,15 +517,10 @@ def test_where_a_seed_lands_its_falls_is_read_back_from_its_rom_and_shown_on_its
     model.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)
     assert {lobby.lobby: lobby.door for lobby in model.lobby_doors if lobby.lobby in DROPS_IN} == {name: name for name in model.drops_in()} | dict([drop])
     assert fall in [(link.door, link.linked_door) for link in model.door_links]
-    # A drop the seed has on its own landing is not one the player has used, and it is kept through a save
-    assert not model.used_entrances & set(model.drops_in())
+    # A drop the seed has on its own landing is kept through a save
     saved = new_model("Skull_Woods", **BOTH_SHUFFLED)
     saved.load(model.save())
-    assert set(saved.lobby_doors) == set(model.lobby_doors) and saved.used_entrances == model.used_entrances
-    # Falling down one of them is what makes it used
-    fallen_down = "Skull Drop Entrance Left"
-    assert model.dropped_in(DOORS[fallen_down].tile, DOORS[fallen_down].x * 512, DOORS[fallen_down].y * 512, fallen_down)
-    assert fallen_down in model.used_entrances and set(model.lobby_doors) == set(saved.lobby_doors)
+    assert set(saved.lobby_doors) == set(model.lobby_doors)
     # A seed that does not shuffle the holes has them land where the original game's do, whatever its ROM has
     as_they_were = new_model("Skull_Woods")
     as_they_were.show_seed(seed.links(decoupled=False), entrances, None, seed.falls, seed.drops)

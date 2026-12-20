@@ -9,7 +9,7 @@ Save format is compatible with the original grid tracker.
 import math
 import random
 from collections import defaultdict, deque
-from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
@@ -35,6 +35,7 @@ from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, cle
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
 from gui.Doors.rules import (
+    BUNNY_IMPASSABLE,
     Condition,
     big_key_passages,
     check_regions,
@@ -62,13 +63,18 @@ from gui.Doors.rooms import (
     HOLES,
     Node,
     INTERIOR_DOORS,
+    DEAD_END_LOBBY_DOORS,
     LANDINGS,
+    LOBBY_DOORS,
     MANUAL_DROPS,
     MANUAL_REGIONS_ADDED,
     MIRROR_ROUTE,
+    MIRROR_ROUTE_ENTRANCE,
     ONE_WAY,
+    ORIGINAL_LOBBIES,
     OUTSIDE,
     ROOM_LINKS,
+    SANCTUARY_ENTRANCE,
     SHUFFLED_DROP_DOORS,
     SHUFFLED_LANDINGS,
     VALID_AUTO_LINKS,
@@ -96,7 +102,18 @@ COMPACT_H = 26
 JOIN_GAP = 4  # gap between joined rooms
 ENTRANCE_BOX: Box = (-14.0, -14.0, 14.0, 16.0)  # the node of an entrance: its marker, a square or a triangle, with a margin
 ENTRANCE_NAME: Box = (-30.0, 16.0, 30.0, 30.0)  # where an entrance's name is drawn, under its node
+# With the Exit Preview setting on, the node of an entrance is a square that shows the surroundings of the entrance's
+# door outside, where that door is known (overworld.door_outside_preview), with the door in the middle
+PREVIEW_ENTRANCE_BOX: Box = (-28.0, -28.0, 28.0, 28.0)
+# The centre of the entrance's marker in that node: in its lower half, so that the door outside shows above it. Its
+# name is as far under the marker as in a node without a preview
+PREVIEW_ENTRANCE_MARKER_AT = (0.0, 16.0)
+PREVIEW_ENTRANCE_NAME: Box = (ENTRANCE_NAME[0], ENTRANCE_NAME[1] + 16.0, ENTRANCE_NAME[2], ENTRANCE_NAME[3] + 16.0)
 SNAP = THUMB / 8  # grid for joined rooms along the shared wall
+# The places tried for a block that nothing links to the map (GraphModel._free_spot_in_view): the distance between two
+# next to each other, and each place in steps of that from the middle of the view, the nearest first
+LOOSE_SPOT_PITCH = THUMB / 2
+LOOSE_SPOT_STEPS = sorted(((x, y) for x in range(-24, 25) for y in range(-24, 25)), key=lambda step: (math.hypot(*step), step))
 
 
 @dataclass(eq=False)
@@ -118,6 +135,12 @@ class LobbyDoor:
     def fallen_down(self) -> bool:
         """Whether the entrance is a drop from outside, not one that is walked in by."""
         return "Drop" in self.lobby or "Drop" in self.door
+
+    @property
+    def way_in(self) -> str:
+        """The entrance's name among the ways into the dungeons (overworld.DUNGEON_WAYS_IN). A drop that the player
+        marked as a place they can get to has that mark for its name, and is the drop of its door."""
+        return self.door if self.lobby == REACHABLE else self.lobby
 
 
 @dataclass
@@ -190,6 +213,17 @@ class CheckState(Enum):
     BLOCKED = "blocked"  # takes items the player does not hold, to collect or on every route to it
     UNROUTED = "unrouted"  # nothing on the map leads to it yet
     UNROUTED_BLOCKED = "unrouted, blocked"  # nor does the player hold the items it takes to collect
+
+
+@dataclass(frozen=True)
+class CheckCounts:
+    """Counts of a dungeon's checks: the squares on its map, and its pots and enemies that are checks. Each check
+    is in one of the first three. More checks can be behind the open doors."""
+
+    collected: int
+    in_logic: int  # not collected, and the player can collect it with what they hold
+    out_of_logic: int  # the rest
+    open_doors: int  # doors and holes on the map that are not linked to anything yet, and the player can go out by
 
 
 def plate_places(count: int, x: float, y: float, checks: Sequence[CheckSpot]) -> list[tuple[float, float]]:
@@ -267,6 +301,25 @@ class GraphModel:
         self.leaf_pull = 2.5  # pull boost for blocks linked to a single other block
         self.repulsion = "rooms"  # "circles": each block repels as one enclosing circle
         self._shown_rooms = rooms.Rooms(True, whole=self.is_hidden_dark)
+        # Entrance, by its name in lobby_doors -> whether the player can get to it from outside. One that the
+        # overworld's map does not say that of is not in it. See set_reached_outside and is_way_in
+        self.ways_in_reached: dict[str, bool] = {}
+        self.done_outside: frozenset[str] = frozenset()  # what the player can do outside that a rule can ask for
+        # The entrances the player's items let them walk to inside the dungeon, by the same names: see _find_reach
+        self.ways_out_reached: frozenset[str] = frozenset()
+        # The ones of ways_in_reached the player can only get to as a bunny, and the entrances they can only walk
+        # to inside as one. A bunny collects nothing, fights nothing and cannot go through BUNNY_IMPASSABLE
+        self.bunny_ways_in: frozenset[str] = frozenset()
+        self.bunny_ways_out_reached: frozenset[str] = frozenset()
+        # Entrance, by its name in lobby_doors -> the map's other entrances that the map leads to from it and that the
+        # player can go out by, whatever they hold. For the overworld's lines between a dungeon's entrances
+        self.ways_in_joined: dict[str, frozenset[str]] = {}
+        # Called whenever _find_reach has run. The tracker sets it, to work out what that changes outside the dungeon
+        self.reach_found: Callable[[], None] | None = None
+        # Way into the dungeon, by an entrance's way_in -> where its door outside is in the picture of its
+        # surroundings that the entrance's node shows, as 0..1 fractions of the picture's side. None where
+        # overworld.door_outside_preview is. The tracker sets it
+        self.door_in_preview: Callable[[str], tuple[float, float] | None] | None = None
         self.reset()
 
     @property
@@ -296,17 +349,21 @@ class GraphModel:
         self.enemies: dict[tuple[str, int], str] = {}
         self.revealed = False  # the map is the seed's own, put here by show_seed
         self.kept_expanded: set[Node] = set()  # see toggle_expanded
-        self.sanc_dungeon = False
 
         self.pos: dict[Node, list[float]] = {}  # [x, y] of the supertile centre, world units
         self.fixed: set[Node] = set()  # pinned
         self.unsettled: set[Node] = set()  # new, movable by the incremental layout
+        # The point at the middle of the UI's view, in world coordinates. None if it is not known
+        self.view_centre: tuple[float, float] | None = None
         self.compact: set[Node] = set()
         self.blocks = Blocks()
         self.doors_available: set[str] = set()
         self._routed: dict[str, int] = {}  # regions the map leads to; see _find_reach
+        # Regions the map leads to from any of its entrances, whether or not the player can come in by it
+        self._regions_on_map: frozenset[str] = frozenset()
         # and those of them the player's items let them walk to, each with the crystal barriers that can be down
         self._reachable: dict[str, int] = {}
+        self._reachable_as_link: frozenset[str] = frozenset()  # the regions of _reachable walked to without being a bunny
         self._held: frozenset[str] = frozenset()  # the items, and what the player can do with them; see _find_reach
         self._held_unrouted: frozenset[str] = frozenset()  # the same, for a check with no way to it
         self._routed_doors: set[str] = set()  # the doors and passages the map leads to
@@ -315,7 +372,6 @@ class GraphModel:
         self._kill_locked: set[str] = set()  # the ways out of a kill room that takes killing them
         self.player: Player | None = None
         self.visited: set[Node] = set()  # where the player has been; saved as reached_parts
-        self.used_entrances: set[str] = set()  # see assumed()
         # The landings a drop from outside was put on: by the player, by auto-tracking or by a seed read. A drop that
         # is on its own landing only because the original game's lands there is not in it: see _sync_model
         self.placed_drops: set[str] = set()
@@ -348,15 +404,94 @@ class GraphModel:
         return LANDINGS if self.shuffles_drops_in() else DROP_ENDS
 
     def fixed_tiles(self) -> list[Tile]:
-        """The supertiles that are always on this dungeon's map and cannot be removed: its boss room, and the rooms
-        the drops from outside land in. A seed that shuffles those drops can put their rooms in any dungeon, so with
-        one they are not fixed."""
+        """The supertiles that are always on this dungeon's map and cannot be removed: its boss room, the rooms the
+        drops from outside land in, and its lobbies. A seed that shuffles those drops can put their rooms in any
+        dungeon, so with one they are not fixed. Nor are the lobbies in a seed that shuffles them."""
         drop_tiles = {DOORS[door].tile for door in DROPS_IN} if self.shuffles_drops_in() else set()
-        return [tile for tile in mandatory_tiles[self.tab_world] if tile not in drop_tiles]
+        fixed = [tile for tile in mandatory_tiles[self.tab_world] if tile not in drop_tiles]
+        return fixed + sorted({DOORS[door].tile for door in self.original_lobbies()} - set(fixed))
+
+    def _own_lobbies(self) -> dict[str, str]:
+        """Door -> the entrance of this dungeon that comes in by it in the original game, for the entrances that
+        are walked in by."""
+        return {ORIGINAL_LOBBIES[entrance]: entrance for entrance in dungeon_lobbies[self.tab_world] if entrance in ORIGINAL_LOBBIES}
+
+    def original_lobbies(self) -> dict[str, str]:
+        """The entrances that the seed is known to have on their own doors, as _own_lobbies gives them: all of them
+        in a seed that does not shuffle the lobbies, and none in one that does."""
+        return {} if self.settings.get("lobby_shuffle") else self._own_lobbies()
+
+    def mirror_route_lobby(self) -> str | None:
+        """The door of the entrance the mirror takes the player to from the sanctuary's room, if the map has that
+        entrance. None in a seed that does not shuffle the lobbies, where the randomizer has no such way.
+
+        The randomizer leads MIRROR_ROUTE to an entrance of the dungeon the sanctuary's room is in (DoorShuffle.py,
+        where it sets sanc_portal): the sanctuary's own in the castle, and the dungeon's entrance in a dungeon
+        with one. MIRROR_ROUTE is linked to that door once the map has it: see _sync_mirror_link. In a dungeon with
+        several the randomizer picks one, and this is None: see seed_picks_mirror_entrance. But it always picks an
+        entrance that is on the sanctuary's own door."""
+        only_entrance = self._only_mirror_entrance()
+        if only_entrance is not None:
+            return next((lobby.door for lobby in self.lobby_doors if lobby.lobby == only_entrance), None)
+        sanctuary_door = ORIGINAL_LOBBIES[SANCTUARY_ENTRANCE]
+        entrance_on_it = next((lobby.lobby for lobby in self.lobby_doors if lobby.door == sanctuary_door), None)
+        is_picked = self.seed_picks_mirror_entrance() and entrance_on_it in self._own_lobbies().values()
+        return sanctuary_door if is_picked else None
+
+    def _only_mirror_entrance(self) -> str | None:
+        """The one entrance the mirror can take the player to from the sanctuary's room: see mirror_route_lobby.
+        None in a seed that does not shuffle the lobbies, and where the seed picks one of several."""
+        if not self.settings.get("lobby_shuffle"):
+            return None
+        entrances = list(self._own_lobbies().values())
+        if SANCTUARY_ENTRANCE in entrances:
+            return SANCTUARY_ENTRANCE
+        return entrances[0] if len(entrances) == 1 else None
+
+    def seed_picks_mirror_entrance(self) -> bool:
+        """Whether the seed picked the entrance the mirror takes the player to from the sanctuary's room out of
+        several: on the map of a dungeon with several entrances that is not the castle, in a seed that shuffles the
+        lobbies. Which one it is, the player or auto-tracking says, by a link from MIRROR_ROUTE to the entrance's
+        door."""
+        return bool(self.settings.get("lobby_shuffle")) and self._only_mirror_entrance() is None
+
+    def auto_link_mirror_exit(self, door: str | None) -> bool:
+        """The player used the mirror in the sanctuary's room and came out at this door, which is the entrance the
+        seed sends them to from there: link MIRROR_ROUTE to it, in place of any link it has. Returns True if the map
+        changed."""
+        if door is None or not self.can_link(MIRROR_ROUTE, door) or any((link.door, link.linked_door) == (MIRROR_ROUTE, door) for link in self.door_links):
+            return False
+        self.door_links = [link for link in self.door_links if link.door != MIRROR_ROUTE]
+        self.add_link(MIRROR_ROUTE, door)
+        return True
+
+    def lobby_shuffle_changed(self) -> None:
+        """Bring the map in line with the lobby_shuffle setting, after it has changed. Call update() after it.
+
+        Now shuffled: an entrance that is on its own door is taken off, with its supertile, if nothing else has been
+        tracked in the supertile. Such an entrance is there only because the original game's is.
+        No longer shuffled: an entrance that was tracked on any door but its own is taken off. _sync_model puts each
+        on its own door.
+        """
+        own_lobbies = self._own_lobbies()
+        if self.settings.get("lobby_shuffle"):
+            on_own_door = {lobby.door for lobby in self.lobby_doors if own_lobbies.get(lobby.door) == lobby.lobby}
+            tracked_in = self._tiles_tracked_in(on_own_door)
+            unused = {door for door in on_own_door if DOORS[door].tile not in tracked_in}
+            moved = set()
+        else:
+            unused = set()
+            moved = {lobby.door for lobby in self.lobby_doors if lobby.lobby in own_lobbies.values() and own_lobbies.get(lobby.door) != lobby.lobby}
+        self.lobby_doors = [lobby for lobby in self.lobby_doors if lobby.door not in unused | moved]
+        for door in unused | moved:
+            self.special_doors.pop(door, None)
+        for tile in {DOORS[door].tile for door in unused}:
+            self.remove_tile(tile)
+        self.edited = True
 
     def entrance_only(self, door: str) -> bool:
-        """Whether a door is only a way into the dungeon, which gets an entrance marker and no dot: the sanctuary's
-        mirror route, and where a drop from outside lands. In a seed that shuffles those drops, where one lands in
+        """Whether a door is only a way into the dungeon, which gets an entrance marker: the sanctuary's mirror
+        route, and where a drop from outside lands. It has no dot, but for the mirror route's: see door_dots. In a seed that shuffles those drops, where one lands in
         the original game is not one: it is a landing like any other, with a dot to link a hole to."""
         return door == MIRROR_ROUTE or (door in DROPS_IN and not self.shuffles_drops_in())
 
@@ -365,14 +500,13 @@ class GraphModel:
         after it.
 
         Now shuffled: the rooms that drops from outside land in are no longer fixed. Each is taken off the map if
-        nothing has been tracked in it. A drop the player has used stays on its landing. _sync_model takes off the
-        others, which are there only because the original game's land there.
+        nothing has been tracked in it. _sync_model takes off the drops that are on their landings only because the
+        original game's land there.
         No longer shuffled: those rooms are put back, and a drop that was tracked as landing anywhere but where the
         original game's does is taken off.
         """
         if self.shuffles_drops_in():
             on_own_landing = {lobby.door for lobby in self.lobby_doors if lobby.door in DROPS_IN and lobby.lobby == lobby.door}
-            self.placed_drops |= on_own_landing & self.used_entrances
             unused = on_own_landing - self.placed_drops
             tracked_in = self._tiles_tracked_in(unused)
             for tile in ({DOORS[door].tile for door in DROPS_IN} & set(mandatory_tiles[self.tab_world]) & set(self.tiles)) - tracked_in:
@@ -382,7 +516,6 @@ class GraphModel:
             self.lobby_doors = [lobby for lobby in self.lobby_doors if lobby.door not in moved]
             for door in moved:
                 self.special_doors.pop(door, None)
-                self.used_entrances.discard(door)
                 self.placed_drops.discard(door)
             for tile in self.fixed_tiles():
                 self._ensure_tile(tile)
@@ -408,13 +541,18 @@ class GraphModel:
             self.remove_tile(tile)
         self.edited = True
 
-    def _tiles_tracked_in(self, unused: Container[str] = ()) -> set[Tile]:
+    def _tiles_tracked_in(self, unused: Iterable[str] = ()) -> set[Tile]:
         """The supertiles the player has tracked something in: a link, an entrance, a mark on a door, or having been
         there.
 
-        unused: entrances that do not count, nor the marks on their doors.
+        unused: entrances that do not count, nor the marks on their doors. Nor does what _sync_model puts on the
+        map itself: the mirror route, a drop on its own landing unless the player marked it, and the mirror route's
+        link where the seed has no choice of entrance for it.
         """
-        tracked = {door for link in self.door_links for door in (link.door, link.linked_door)}
+        put_by_the_map = {lobby.door for lobby in self.lobby_doors if self.entrance_only(lobby.door) and lobby.lobby != REACHABLE}
+        unused = put_by_the_map | set(unused)
+        tracked_links = [link for link in self.door_links if link.door != MIRROR_ROUTE or self.seed_picks_mirror_entrance()]
+        tracked = {door for link in tracked_links for door in (link.door, link.linked_door)}
         tracked |= {lobby.door for lobby in self.lobby_doors if lobby.door not in unused}
         # Skip trap door marks on the original trap doors, which a supertile has from the start
         tracked |= {door for door, icon in self.special_doors.items() if door not in unused and (icon != "Trap Door" or door not in original_blocking_trap_doors)}
@@ -462,6 +600,11 @@ class GraphModel:
                 self._linked_doors.add(edge.b)
 
     def add_link(self, door: str, linked_door: str) -> None:
+        only_mirror_entrance = self._only_mirror_entrance()
+        if door == MIRROR_ROUTE and only_mirror_entrance is not None:
+            # The mirror leads to that entrance, so the door is its door. _sync_mirror_link makes the link
+            self.auto_add_lobby(linked_door, only_mirror_entrance)
+            return
         self.door_links.append(Link(door, linked_door))
         self.edited = True
         self.update()
@@ -531,12 +674,16 @@ class GraphModel:
 
     def entrance_nodes(self) -> dict[Node, LobbyDoor]:
         """The node of each entrance on the map -> the entrance. An entrance is a node of its own, which a line
-        joins to the door it comes in by."""
-        return {ENTRANCE_NODES[lobby.door]: lobby for lobby in self.lobby_doors if lobby.door in DOORS and DOORS[lobby.door].tile in self.tiles}
+        joins to the door it comes in by. The mirror route has none: its marker is drawn in the sanctuary's room."""
+        return {
+            ENTRANCE_NODES[lobby.door]: lobby
+            for lobby in self.lobby_doors
+            if lobby.door in DOORS and DOORS[lobby.door].tile in self.tiles and lobby.door != MIRROR_ROUTE
+        }
 
     def marker_node(self, door: str) -> Node:
-        """The node that the icon on a door is drawn on: the entrance's node for a door that is an entrance, and
-        the door's own for any other."""
+        """The node that the icon on a door is drawn on: the entrance's node for a door that is an entrance with one,
+        and the door's own for any other."""
         node = ENTRANCE_NODES.get(door)
         return node if node in self.entrance_nodes() else self.rooms.node(door)
 
@@ -564,53 +711,52 @@ class GraphModel:
         self.provisional.pop(node.tile, None)
         if self.player is not None and self.player.node.tile == node.tile:
             self.player = replace(self.player, node=node)
-        if self.assumed(door):
-            self._use_entrance(door)
+
+    def is_way_in(self, entrance: LobbyDoor) -> bool:
+        """Whether the player can come into the dungeon by an entrance.
+
+        A place marked as one the player can get to (REACHABLE) is one. Any other is one if the overworld's map says
+        the player can get to it from outside. Where the overworld's map does not say, any entrance is one but a drop
+        or the mirror route: see assumed."""
+        if entrance.lobby == REACHABLE:
+            return True
+        reached_outside = self.ways_in_reached.get(entrance.lobby)
+        return not self.entrance_only(entrance.door) if reached_outside is None else reached_outside
 
     def assumed(self, door: str) -> bool:
-        """Whether a door is an entrance the map has without the player having used it.
+        """Whether a door is an entrance the map has without the player being able to come in by it.
 
         The drops into a dungeon and the mirror route into the sanctuary are put on the map as entrances because
-        they are always there. That does not say the player can get to them, so one counts as a way in only once
-        the player has come in by it, or has clicked it to say they can. Being seen in its room is not enough:
-        the room may have a part that the entrance's part cannot be reached from.
+        they are always there. That does not say the player can get to them, so one counts as a way in only if the
+        overworld's map says the player can get to it, or once the player has marked it as a place they can get to.
         """
-        return self.entrance_only(door) and door not in self.used_entrances
+        return self.entrance_only(door) and not any(self.is_way_in(entrance) for entrance in self.lobby_doors if entrance.door == door)
 
-    def set_entrance_used(self, door: str, used: bool) -> None:
-        """Say that the player can use one of those entrances, or take that back."""
-        if used:
-            self.used_entrances.add(door)
-        else:
-            self.used_entrances.discard(door)
-        self.edited = True
-        self.update()
+    def set_reached_outside(self, ways_in: dict[str, bool], done: frozenset[str], bunny_ways_in: frozenset[str] = frozenset()) -> None:
+        """Set what the overworld's map says of the player outside the dungeon, and work out again what they can walk
+        to inside it.
+
+        ways_in: entrance, by its name in lobby_doors -> whether they can get to it. See ways_in_reached.
+        done: what they can do outside that a rule can ask for, like opening the floodgate.
+        bunny_ways_in: the entrances they can only get to as a bunny."""
+        if (ways_in, done, bunny_ways_in) != (self.ways_in_reached, self.done_outside, self.bunny_ways_in):
+            self.ways_in_reached, self.done_outside, self.bunny_ways_in = ways_in, done, bunny_ways_in
+            self._find_reach()
 
     def dropped_in(self, tile: Tile, x: float, y: float, drop: str | None = None) -> bool:
         """The player fell into the dungeon from outside and landed at (x, y) of a supertile, in game pixels.
 
         drop: the drop they fell down, by its name in DROPS_IN, if the game says which.
-        With drops from outside landing where the original game's do, the nearest drop into the supertile is marked
-        as used. With them shuffled, the drop is made an entrance at the landing nearest to where the player is,
-        unless it is on the map already, and is marked as used. Returns True if the map changed.
+        With drops from outside landing where the original game's do, the map has each on its landing already. With
+        them shuffled, the drop is made an entrance at the landing nearest to where the player is, unless the player
+        or a seed read has put it on the map already. Returns True if the map changed.
         """
         if not self.shuffles_drops_in():
-            drops = [d.door for d in self.lobby_doors if d.door in DROPS_IN and self.assumed(d.door) and DOORS[d.door].tile == tile]
-            if not drops:
-                return False
-            self._use_entrance(min(drops, key=lambda door: math.dist((DOORS[door].x * 512, DOORS[door].y * 512), (x, y))))
-            return True
+            return False
         landing = rooms.find_landing(tile, x, y, self.landings())
-        if drop not in self.drops_in() or landing is None:
+        if drop not in self.drops_in() or landing is None or any(lobby.lobby == drop for lobby in self.lobby_doors):
             return False
-        # Where the drop is on the map already: put there by the player or by a seed read
-        landed_at = next((lobby.door for lobby in self.lobby_doors if lobby.lobby == drop), None)
-        if landed_at is None:
-            self._put_entrance(landing, drop)
-            landed_at = landing
-        elif landed_at in self.used_entrances:
-            return False
-        self.used_entrances.add(landed_at)
+        self._put_entrance(landing, drop)
         self.edited = True
         self.update()
         return True
@@ -652,11 +798,6 @@ class GraphModel:
         self.door_links = [link for link in self.door_links if not {link.door, link.linked_door} & {hole, landing}]
         self.add_link(hole, landing)
         return landing
-
-    def _use_entrance(self, door: str) -> None:
-        self.used_entrances.add(door)
-        self.edited = True
-        self._find_reach()
 
     def locate(self, tile: Tile, x: float, y: float) -> Node | None:
         """Node the player is in, or None if not yet known.
@@ -731,6 +872,7 @@ class GraphModel:
         marks: Mapping[str, str] | None = None,
         falls: Mapping[str, str] | None = None,
         drops: Mapping[str, str] | None = None,
+        sanctuary_start_entrance: str | None = None,
     ) -> None:
         """This tab's dungeon as the seed made it, in place of the map that was there.
 
@@ -743,26 +885,32 @@ class GraphModel:
         drops: drop from outside -> the door it lands at, in every dungeon, where the seed says. This dungeon's are
         its entrances in a seed that shuffles those drops. With none of them, the drops the player put on landings
         stay.
+        sanctuary_start_entrance: the dungeon entrance a start in the sanctuary comes in by, where the seed says. If
+        it is one of this dungeon's, MIRROR_ROUTE is linked to its door. With none, the link the player made stays.
         What can be walked to from the entrances is this dungeon: the links there are kept, and every room is lit.
         A boss room still on the map keeps its boss, and a kill room its enemies.
         """
-        used, bosses, bosses_revealed, enemies = self.used_entrances, self.bosses, self.bosses_revealed, self.enemies
+        bosses, bosses_revealed, enemies = self.bosses, self.bosses_revealed, self.enemies
         notes = {door: icon for door, icon in self.special_doors.items() if door not in self.lobby_door_names()}
         landed_drops: list[tuple[str, str]] = []  # (the door landed at, the drop)
         if self.shuffles_drops_in():
             landed_drops = [(drops[drop], drop) for drop in self.drops_in() if drops and drop in drops]
             landed_drops = landed_drops or [(lobby.door, lobby.lobby) for lobby in self.lobby_doors if lobby.lobby in DROPS_IN]
         seeded_falls = dict(falls or {}) if self.settings.get("drop_shuffle") else {}
+        if sanctuary_start_entrance is not None and sanctuary_start_entrance in entrances:
+            mirror_links = [(MIRROR_ROUTE, entrances[sanctuary_start_entrance])]
+        else:
+            mirror_links = [(link.door, link.linked_door) for link in self.door_links if link.door == MIRROR_ROUTE]
         # Trap door marks the player removed
         not_trap_doors = {door for door in kept_trap_doors(self.settings) if DOORS[door].tile in self.tiles and door not in self.special_doors}
         self.reset()
-        self.used_entrances, self.revealed = used, True
+        self.revealed = True
         self.placed_drops = set()
         for name, door in entrances.items():
             self.add_lobby_door(door, name)
         for door, drop in landed_drops:
             self._put_entrance(door, drop)
-        self.door_links = [Link(door, leads_to) for door, leads_to in [*links, *seeded_falls.items()]]
+        self.door_links = [Link(door, leads_to) for door, leads_to in [*links, *seeded_falls.items(), *mirror_links]]
         reached, _, gone_out_by = self._walk(self.lobby_door_names(), None, falls=not seeded_falls)
         # Keep a link if its door is an exit of a reached region, directly or through a dependent passage
         self.door_links = [link for link in self.door_links if link.door in gone_out_by]
@@ -833,7 +981,6 @@ class GraphModel:
         if tile in self.fixed_tiles() or tile not in self.tiles:
             return False
         doors = set(supertile(tile).doors)
-        doors.discard(MIRROR_ROUTE)
         self.door_links = [x for x in self.door_links if x.door not in doors and x.linked_door not in doors]
         self.lobby_doors = [x for x in self.lobby_doors if x.door not in doors]
         for door in doors:
@@ -863,9 +1010,6 @@ class GraphModel:
         self.lobby_doors = [x for x in self.lobby_doors if x.door != door]
         if icon in lobbies or icon in ("Drop", REACHABLE) or icon in DROPS_IN:
             self._put_entrance(door, icon)
-            if icon in DROPS_IN:
-                # The player says where the drop lands, which they know from having fallen down it
-                self.used_entrances.add(door)
         else:
             self.placed_drops.discard(door)
             self.special_doors[door] = icon
@@ -873,11 +1017,10 @@ class GraphModel:
         self.update()
 
     def remove_annotation(self, door: str) -> None:
-        if door == MIRROR_ROUTE:
-            return
+        """Take off what a door has: its icon, or the entrance it is. The mirror route, and a drop on its own
+        landing in a seed that lands it there, are always entrances: _sync_model puts each back."""
         self.lobby_doors = [x for x in self.lobby_doors if x.door != door]
         self.special_doors.pop(door, None)
-        self.used_entrances.discard(door)
         self.placed_drops.discard(door)
         self.edited = True
         self.update()
@@ -896,8 +1039,18 @@ class GraphModel:
 
     def can_link(self, door: str, linked_door: str) -> bool:
         """Whether two doors can be linked by the player. A hole is linked only to where a hole lands, and nothing
-        else is linked to there."""
+        else is linked to there. MIRROR_ROUTE is linked only in a seed that shuffles the lobbies. Where
+        seed_picks_mirror_entrance, to the door of an entrance of the dungeon that is walked in by. Elsewhere to a
+        door that an entrance can be on and none is yet: add_link makes it the one entrance the mirror leads to."""
         ends = {door, linked_door}
+        if MIRROR_ROUTE in ends:
+            if door != MIRROR_ROUTE or not self.settings.get("lobby_shuffle"):
+                return False
+            if self.seed_picks_mirror_entrance():
+                # The randomizer does not pick an entrance on a door it has as a dead end
+                walked_in_by = {lobby.door for lobby in self.lobby_doors if lobby.lobby in self._own_lobbies().values()}
+                return linked_door in walked_in_by - DEAD_END_LOBBY_DOORS
+            return linked_door in LOBBY_DOORS and linked_door not in self.lobby_door_names() and DOORS[linked_door].tile in self.tiles
         if any(self.unlinkable(end) for end in ends):
             return False
         return bool(ends & set(MANUAL_DROPS)) == bool(ends & self.landings())
@@ -952,9 +1105,8 @@ class GraphModel:
             self.bosses[(int(column), int(row))] = boss
         self.bosses_revealed = {(int(column), int(row)) for column, row in (key.split("__") for key in data.get("bosses_revealed") or [])}
         self.enemies = {(room, int(number)): kind for room, picked in (data.get("enemies") or {}).items() for number, kind in picked.items()}
-        self.used_entrances = set(data.get("used_entrances") or [])
-        # A file from before placed_drops was saved has the drops that were placed among its used entrances
-        self.placed_drops = set(data.get("placed_drops", self.used_entrances))
+        # A file from before placed_drops was saved has the drops that were placed in its used_entrances
+        self.placed_drops = set(data.get("placed_drops", data.get("used_entrances") or []))
         self.tiles = {}
         self.pos = {}
         self.fixed = set()
@@ -1043,7 +1195,6 @@ class GraphModel:
             "bosses_revealed": sorted(f"{x}__{y}" for x, y in self.bosses_revealed),
             "enemies": enemies,
             "revealed": self.revealed,
-            "used_entrances": sorted(self.used_entrances),
             "placed_drops": sorted(self.placed_drops),
             "expanded": sorted(f"{n.x}__{n.y}__{n.part}" for n in self.kept_expanded),
             "graph_layout": {
@@ -1085,11 +1236,11 @@ class GraphModel:
         return bool(state and state.is_dark and not state.has_been_lit)
 
     def link_map(self) -> dict[str, str]:
-        """door -> linked door, both directions unless doors are decoupled."""
+        """door -> linked door, both directions unless doors are decoupled. Nothing leads back by the mirror route."""
         links = {}
         for link in self.door_links:
             links[link.door] = link.linked_door
-            if not self.decoupled():
+            if not self.decoupled() and link.door != MIRROR_ROUTE:
                 links.setdefault(link.linked_door, link.door)
         return links
 
@@ -1111,6 +1262,13 @@ class GraphModel:
 
     def _sync_model(self) -> None:
         """Add any supertile referenced by a link or lobby; refresh derived state."""
+        # In a seed that does not shuffle the lobbies, each entrance is on its own door. One that the player has
+        # tracked on another door stays there, and so does anything else they have put on its own door
+        placed = {lobby.lobby for lobby in self.lobby_doors}
+        for door, entrance in self.original_lobbies().items():
+            if door in DOORS and entrance not in placed and door not in self.lobby_door_names():
+                self.add_lobby_door(door, entrance)
+
         used = [door for link in self.door_links for door in (link.door, link.linked_door)]
         used += [lobby.door for lobby in self.lobby_doors]
         for door in used:
@@ -1125,16 +1283,19 @@ class GraphModel:
             for door in unfound:
                 self.special_doors.pop(door, None)
 
-        # The sanctuary mirror route is always an entrance. So is a drop from outside, where its landing is its own
+        # The sanctuary mirror route is always an entrance. So is a drop from outside, where its landing is its own:
+        # a drop the player has marked as a place they can get to is that instead
         lobby_doors = self.lobby_door_names()
         for tile in list(self.tiles):
             for door in supertile(tile).doors:
-                if door.startswith("Sanctuary") and not self.sanc_dungeon:
-                    self.sanc_dungeon = True
-                    if MIRROR_ROUTE in DOORS:
-                        self.add_lobby_door(MIRROR_ROUTE, "Sanctuary_Mirror")
+                if door.startswith("Sanctuary"):
+                    if MIRROR_ROUTE in DOORS and LobbyDoor(MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE) not in self.lobby_doors:
+                        # Also in place of a mark on it from a file of a version that let the player mark it
+                        self._put_entrance(MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE)
+                        lobby_doors.append(MIRROR_ROUTE)
                 if door in self.drops_in() and self.entrance_only(door) and door not in lobby_doors:
                     self.add_lobby_door(door, door)
+        self._sync_mirror_link()
 
         # Add the supertiles that fixed connections lead to. That can show more parts, which lead further.
         while True:
@@ -1151,6 +1312,25 @@ class GraphModel:
         self.compact = self._compact_nodes()
         self._piece_cache = {}
         self._build_blocks()
+
+    def _sync_mirror_link(self) -> None:
+        """Bring MIRROR_ROUTE's link in line with the map.
+
+        Where the seed has no choice of entrance for the mirror, the link is made here, once the map has both that
+        entrance and the sanctuary's room: see mirror_route_lobby. Where the seed picks one, the link is made by the
+        player or by auto-tracking, and stays only while it could be made: see can_link.
+        """
+        current = [link for link in self.door_links if MIRROR_ROUTE in (link.door, link.linked_door)]
+        only_entrance_door = self.mirror_route_lobby()
+        if only_entrance_door is not None and DOORS[MIRROR_ROUTE].tile in self.tiles:
+            wanted = [(MIRROR_ROUTE, only_entrance_door)]
+        elif self.seed_picks_mirror_entrance():
+            wanted = [(link.door, link.linked_door) for link in current if self.can_link(link.door, link.linked_door)]
+        else:
+            wanted = []
+        if [(link.door, link.linked_door) for link in current] != wanted:
+            other_links = [link for link in self.door_links if link not in current]
+            self.door_links = other_links + [Link(door, linked_door) for door, linked_door in wanted]
 
     def _reachable_doors(self, both_ways: bool = True) -> set[str]:
         """Doors reachable from the lobbies via regions, fixed connections and links.
@@ -1237,7 +1417,8 @@ class GraphModel:
             if not self.decoupled():
                 ways.append((link.linked_door, link.door))
             for a, b in ways:
-                # A fall is tracked as a link too, and nothing comes up out of a hole
+                # A fall is tracked as a link too, and nothing comes up out of a hole. Nor does anything lead back to
+                # the sanctuary's room by the mirror route
                 if b not in ONE_WAY:
                     leads[a].append(SHUFFLED_LANDINGS[b].region if b in SHUFFLED_LANDINGS and not falls else b)
         if not falls:
@@ -1247,7 +1428,9 @@ class GraphModel:
                     leads[hole] = list(leads[door])
         return leads
 
-    def _walk(self, starts: list[str], items: frozenset[str] | None, falls: bool | None = None) -> tuple[dict[str, int], frozenset[str], set[str]]:
+    def _walk(
+        self, starts: list[str], items: frozenset[str] | None, falls: bool | None = None, as_bunny: bool = False
+    ) -> tuple[dict[str, int], frozenset[str], set[str]]:
         """Walk from some doors as the randomizer does, going through each door and passage only the way it goes.
 
         Returns the regions reached, each with the crystal barriers that can be down on getting there (BLUE,
@@ -1264,6 +1447,8 @@ class GraphModel:
 
         items: what the player holds. None for no rules and no barriers.
         falls: whether a hole lands where it does in the original game. None for what the option says.
+        as_bunny: the player walks as a bunny. They do not go through a door of BUNNY_IMPASSABLE or one marked as a
+        door to bomb or dash through, beat no boss, kill no enemies, and get nothing done on the way.
         """
         leads = self._leads(not self.settings.get("drop_shuffle") if falls is None else falls)
         reached: dict[str, int] = {}
@@ -1279,6 +1464,7 @@ class GraphModel:
         seeded, marked = self._seeded_rules(), self._mark_rules()
         # Doors a Trap Door mark blocks: all but the ones in open_trap_doors, which the randomizer keeps passable
         trapped = {door for door, icon in self.special_doors.items() if icon == "Trap Door" and door not in open_trap_doors}
+        bunny_blocked = BUNNY_IMPASSABLE | {door for door, icon in self.special_doors.items() if icon in DOOR_KINDS}
 
         def arrive(name: str, down: int) -> None:
             for region in regions_at(name):
@@ -1312,6 +1498,7 @@ class GraphModel:
                         beaten.get(way_out, True),
                         killed.get(way_out, True),
                         big_key if way_out in big_key_passages else True,
+                        not as_bunny or not (bunny_blocked & {way_out, door} or way_out in beaten or way_out in killed),
                     )
                     if items is None or ((not barrier or down & barrier) and all(holds(rule, held, reached) for rule in rules)):
                         # The door whose dot stands for this way out is recorded too: door_state() reads this set to
@@ -1324,6 +1511,8 @@ class GraphModel:
                 break
             now = (len(reached), sum(reached.values()))
             if now == tried:
+                if as_bunny:
+                    break
                 done = {event for event, (region, rule) in events.items() if region in reached and holds(rule, held, reached)}
                 if done <= held:
                     break
@@ -1335,14 +1524,48 @@ class GraphModel:
     def _find_reach(self) -> None:
         """Work out which regions the map leads to, and which of them the player's items let them walk to."""
         # Only an entrance is a place to start from: a room nothing leads to has no way to it yet
-        starts = [door for door in self.lobby_door_names() if not self.assumed(door)]
+        ways_in = [entrance for entrance in self.lobby_doors if self.is_way_in(entrance)]
+        starts = [entrance.door for entrance in ways_in]
         self._routed, _, self._routed_doors = self._walk(starts, None)
-        # The rules ask for what holds in the seed as they ask for items
-        self._reachable, self._held, self._passable_doors = self._walk(starts, self.progress.items | seed_settings.facts(self.settings))
+        self._regions_on_map = frozenset(self._walk([entrance.door for entrance in self.lobby_doors], None)[0])
+        # The rules ask for what holds in the seed, and for what is done outside the dungeon, as they ask for items
+        held = self.progress.items | seed_settings.facts(self.settings) | self.done_outside
+        # A door the player comes in by as Link and as a bunny is one they come in by as Link
+        link_starts = [entrance.door for entrance in ways_in if entrance.lobby not in self.bunny_ways_in]
+        bunny_starts = [door for door in starts if door not in link_starts]
+        self._reachable, self._held, self._passable_doors = self._walk(link_starts, held)
+        self._reachable_as_link = frozenset(self._reachable)
+        if bunny_starts:
+            # What gets done on the way as Link, like draining the swamp, is done for the bunny too
+            reached_as_bunny, _, doors_passed_as_bunny = self._walk(bunny_starts, self._held, as_bunny=True)
+            self._reachable = {
+                region: self._reachable.get(region, 0) | reached_as_bunny.get(region, 0) for region in (*self._reachable, *reached_as_bunny)
+            }
+            self._passable_doors |= doors_passed_as_bunny
+        def walked_to(reachable: Iterable[str]) -> frozenset[str]:
+            return frozenset(entrance.lobby for entrance in self.lobby_doors if any(region in reachable for region in regions_at(entrance.door)))
+
+        self.ways_out_reached = walked_to(self._reachable_as_link)
+        self.bunny_ways_out_reached = walked_to(self._reachable) - self.ways_out_reached
+        self.ways_in_joined = {}
+        for entrance in self.lobby_doors:
+            walked_from_it = self._walk([entrance.door], None)[0]
+            self.ways_in_joined[entrance.lobby] = frozenset(
+                other.lobby
+                for other in self.lobby_doors
+                # A drop is not gone back up
+                if other.lobby != entrance.lobby and other.lobby not in DROPS_IN and any(region in walked_from_it for region in regions_at(other.door))
+            )
         # For a check the map does not lead to, what gets done on the way to it is not known: only items are asked
         self._held_unrouted = self._held | EVENTS
         self._unkilled = {room: self._unkillable(room) for room in KILL_ROOMS}
         self._kill_locked = {way for way, room in self._kill_ways().items() if self._unkilled[room]}
+        if self.reach_found is not None:
+            self.reach_found()
+
+    def done_inside(self) -> frozenset[str]:
+        """What the player can do in the dungeon that a rule can ask for, like draining the swamp."""
+        return self._held & EVENTS
 
     def held_changed(self) -> None:
         """Recompute reach after progress.items changed."""
@@ -1363,11 +1586,44 @@ class GraphModel:
         else:
             # Nor is it known what would be reached by then: what the rule asks of a region is taken as met
             opens = holds(rule, self._held_unrouted)
-        if opens and region in self._reachable:
+        if opens and region in self._reachable_as_link:
             return CheckState.OPEN
         if routed:
             return CheckState.BLOCKED
         return CheckState.UNROUTED if opens else CheckState.UNROUTED_BLOCKED
+
+    def check_counts(self, drop_checks: Callable[[Tile], Sequence[Drop]]) -> CheckCounts:
+        """How many of the dungeon's checks are collected, how many of the rest the player can collect with what
+        they hold, and how many they cannot: of the checks in the regions the map leads to from any of its entrances, as _find_reach walked them, and of
+        the pots and enemies there that are checks. Whether the player can come in by an entrance does not matter,
+        nor how a room is drawn. A region of a split supertile that the map does not lead to is not counted: it
+        can be in another dungeon. With them, how many of the map's doors and holes are not linked yet
+        and the player can go out by.
+
+        drop_checks: gives the pots and enemies of a supertile that are checks. One can be collected now if the
+        player can walk to its region. What killing an enemy takes is not looked at."""
+        led_to: set[str] = set()
+        open_now: set[str] = set()
+        for tile in self.tiles:
+            for name in CHECKS_BY_TILE.get(tile, ()):
+                if check_regions[name] in self._regions_on_map:
+                    led_to.add(name)
+                    if self.check_state(name) is CheckState.OPEN:
+                        open_now.add(name)
+            for drop in drop_checks(tile):
+                if drop.region in self._regions_on_map:
+                    led_to.add(drop.name)
+                    if drop.region in self._reachable_as_link:
+                        open_now.add(drop.name)
+        collected = led_to & self.progress.collected
+        in_logic = open_now - collected
+        open_doors = {
+            door
+            for node in self.nodes()
+            for door in self.rooms.doors(node)
+            if self.door_state(door) is DoorState.OPEN and not self.hidden(door) and not self.entrance_only(door)
+        }
+        return CheckCounts(len(collected), len(in_logic), len(led_to - collected - in_logic), len(open_doors))
 
     def _compact_nodes(self) -> set[Node]:
         """Nodes to collapse: fully linked, single-route supertiles."""
@@ -1404,7 +1660,7 @@ class GraphModel:
     def _work_out_pieces(self, node: Node) -> list[Box]:
         """Drawn rectangles of a node as (left, top, right, bottom), relative to the supertile centre."""
         if node in ENTRANCES_BY_NODE:
-            return [ENTRANCE_BOX]
+            return [PREVIEW_ENTRANCE_BOX if self.settings.get("exit_preview") else ENTRANCE_BOX]
         if node in self.compact:
             return [(-COMPACT_W / 2, -COMPACT_H / 2, COMPACT_W / 2, COMPACT_H / 2)]
         half = THUMB / 2
@@ -1431,7 +1687,12 @@ class GraphModel:
 
     def layout_boxes(self, node: Node) -> list[Box]:
         """What the layout keeps other nodes off: a node's pieces, and under an entrance's node, its name."""
-        return self.pieces(node) + ([ENTRANCE_NAME] if node in ENTRANCES_BY_NODE else [])
+        name = PREVIEW_ENTRANCE_NAME if self.settings.get("exit_preview") else ENTRANCE_NAME
+        return self.pieces(node) + ([name] if node in ENTRANCES_BY_NODE else [])
+
+    def entrance_marker_at(self) -> tuple[float, float]:
+        """The centre of an entrance's marker, relative to the centre of the entrance's node."""
+        return PREVIEW_ENTRANCE_MARKER_AT if self.settings.get("exit_preview") else (0.0, 0.0)
 
     def box(self, node: Node) -> Box:
         """Bounding box of a node's pieces."""
@@ -1450,6 +1711,14 @@ class GraphModel:
     def port_offset(self, door: str) -> tuple[float, float]:
         """Door position relative to its node's centre, world units."""
         node = self.rooms.node(door)
+        entrance = self.entrance_nodes().get(node)
+        if entrance is not None and self.door_in_preview is not None and self.settings.get("exit_preview"):
+            # The way in from outside is on the door in the picture of its surroundings, which is not always in
+            # the picture's middle
+            in_preview = self.door_in_preview(entrance.way_in)
+            if in_preview is not None:
+                left, top, right, bottom = self.box(node)
+                return left + in_preview[0] * (right - left), top + in_preview[1] * (bottom - top)
         fx, fy = door_fraction(door)
         if door in SHUFFLED_LANDINGS and self.settings.get("drop_shuffle"):
             fx, fy = SHUFFLED_LANDINGS[door].x, SHUFFLED_LANDINGS[door].y
@@ -1727,6 +1996,8 @@ class GraphModel:
             elif self.player and self.player.node in self.pos and self.player.node not in self.blocks.of(root):
                 px, py = self.pos[self.player.node]
                 self._place_block(root, px + THUMB + LINK_GAP * 2, py + 20.0)
+            elif not full and (free_spot := self._free_spot_in_view(root)) is not None:
+                self._place_block(root, *free_spot)
             else:
                 max_x = max(p[0] for p in placed)
                 min_y = min(p[1] for p in placed)
@@ -1776,6 +2047,38 @@ class GraphModel:
             linked.update(self.blocks.of(self.rooms.node(edge.a)))
             linked.update(self.blocks.of(self.rooms.node(edge.b)))
         self.unsettled -= linked
+
+    def _free_spot_in_view(self, root: Node) -> tuple[float, float] | None:
+        """Where to put the root of a block that nothing links to the map, so that the block is as near as it can be
+        to the middle of the UI's view and out of the solver's reach from every block that has a position: the solver
+        then moves none of those for it. Without view_centre it is put near the middle of the map, which is where a
+        UI that fits the map to its view has it. None if no place tried is clear.
+
+        Each block is taken as the circle around it, which keeps it clear whichever shape the solver repels by.
+        """
+        left, top, right, bottom = self.bounds()
+        centre_x, centre_y = self.view_centre or ((left + right) / 2, (top + bottom) / 2)
+        from_root_x, from_root_y, radius = self._block_circle(root)
+        taken = []
+        for placed in self.blocks.members:
+            if placed in self.pos:
+                x, y, placed_radius = self._block_circle(placed)
+                taken.append((self.pos[placed][0] + x, self.pos[placed][1] + y, placed_radius + radius + self.spacing))
+        for step_x, step_y in LOOSE_SPOT_STEPS:
+            x, y = centre_x + step_x * LOOSE_SPOT_PITCH, centre_y + step_y * LOOSE_SPOT_PITCH
+            if all(math.hypot(x - taken_x, y - taken_y) > clear_from for taken_x, taken_y, clear_from in taken):
+                return x - from_root_x, y - from_root_y
+        return None
+
+    def _block_circle(self, root: Node) -> layout.Circle:
+        """The smallest circle around a block's rooms, with its centre given from the position of the block's root."""
+        root_x, root_y = self.blocks.offset[root]
+        corners = []
+        for member in self.blocks.members[root]:
+            x, y = self.blocks.offset[member][0] - root_x, self.blocks.offset[member][1] - root_y
+            for left, top, right, bottom in self.layout_boxes(member):
+                corners.extend((x + corner_x, y + corner_y) for corner_x in (left, right) for corner_y in (top, bottom))
+        return enclosing_circle(corners)
 
     def repulsion_shapes(self) -> list[RepulsionShape]:
         """A RepulsionShape per block, for the debug overlay."""
@@ -1943,7 +2246,10 @@ class GraphModel:
         """The door dots drawn on a node."""
         dots = []
         for door in self.rooms.doors(node):
-            if self.entrance_only(door) or self.hidden(door):
+            # A door that is only a way in has no dot, but for the mirror route in a seed that shuffles the lobbies,
+            # where the player links it
+            mirror_dot = door == MIRROR_ROUTE and bool(self.settings.get("lobby_shuffle"))
+            if self.hidden(door) or (self.entrance_only(door) and not mirror_dot):
                 continue
             if not self._door_visible(door):
                 continue

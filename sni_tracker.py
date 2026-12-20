@@ -14,7 +14,9 @@ import sni.sni_pb2_grpc as sni
 from data.doors_data import dark_tiles, door_coordinates, doors_data
 from gui.Doors import link_sprite, seed_map
 from gui.Doors.logic import DUNGEON_NUMBERS, ITEMS_AT, ITEMS_LENGTH
-from gui.Doors.rooms import tile_of
+from gui.Doors.overworld import CHECK_TABLES, FIRST_DARK_WORLD_AREA
+from gui.Doors.overworld import TAB as OVERWORLD_TAB
+from gui.Doors.rooms import DOORS, MIRROR_ROUTE, tile_of
 
 # After gui.Doors.logic, which makes the randomizer importable
 from ALttPDoorRandomizer.MultiClient import ITEM_SRAM_SIZE, POT_ITEMS_SRAM_START, SAVEDATA_START, SPRITE_ITEMS_SRAM_START  # noqa: E402
@@ -31,7 +33,9 @@ mem_addresses = {
     "link_y": (0xF50020, 0x2),
     "link_x": (0xF50022, 0x2),
     "falling": (0xF5005B, 0x1),
+    "overworld_area": (0xF5008A, 0x1),  # the number of the overworld area the player is in, or was last in
     "mirror": (0xF50095, 0x1),
+    "room": (0xF500A0, 0x2),  # the number of the room the player is in, or was last in. Caves and houses have rooms too
     "transitioning": (0xF500B0, 0x1),
     "layer": (0xF500EE, 0x1),
     "dead": (0xF5010A, 0x1),
@@ -50,6 +54,7 @@ check_addresses = {
     "pot": (POT_ITEMS_SRAM_START, ITEM_SRAM_SIZE),  # the randomizer's table of pots emptied
     "enemy": (SPRITE_ITEMS_SRAM_START, ITEM_SRAM_SIZE),  # and of enemy drops taken
     "prize": (SAVEDATA_START + 0x472, 0x2),
+    **{table: (SAVEDATA_START + offset, length) for table, (offset, length) in CHECK_TABLES.items()},  # the overworld's checks
     "items": (SAVEDATA_START + ITEMS_AT, ITEMS_LENGTH),
     "dungeon": mem_addresses["dungeon"],  # which dungeon's keys the game is counting apart
 }
@@ -66,10 +71,19 @@ DROP_ENTRANCES = {f"{number:02x}": drop for drop, (number, _landing) in seed_map
 FILE_MODES = set(range(0x06, 0x1C)) - {0x0C, 0x0D, 0x14}
 # The player walking about: in a dungeon or on the overworld, or either being loaded
 WALKING_MODES = range(0x06, 0x0B)
+OVERWORLD_MODE = 0x09  # the player is on the overworld. Its special areas, which are on neither world's map, are 0x0B
+# The modes for dying and for save and quit. After either, the player can be indoors without having used an entrance
+RESPAWN_MODES = {0x12, 0x17}
 # The modes the game goes into when the fight in a boss's room is won. Each ends with the player outside, having
 # passed no door: the two for a boss's prize (0x13 from the Eastern, Desert and Hera boss rooms, 0x16 from the
 # others), the warp after Agahnim's first fight (0x15) and Ganon leaving after his second (0x18)
 BOSS_EXIT_MODES = {0x13, 0x15, 0x16, 0x18}
+# A warp by the mirror inside a dungeon, as read from the game. It starts in the dungeon mode (0x07), in its submodule
+# for the mirror, with the player still where they used it. The game then loads the dungeon again, in the mode it
+# loads a file in (0x05), with the "mirror" reading at this value until the player has been put at the entrance
+MIRROR_SUBMODULE = (0x07, "19")
+MIRROR_RELOAD = (0x05, "f7")
+SANCTUARY_TILE = DOORS[MIRROR_ROUTE].tile  # the supertile of the sanctuary's room
 # The dungeon mode's submodules for the stairs inside a room, up and down, as read. The game counts through them
 # as it does through a door, but no door is passed
 IN_ROOM_STAIRS = {"08", "10"}
@@ -119,6 +133,17 @@ def position_of(data: Mapping[str, str]) -> tuple[tuple[int, int], int, int]:
     return (column // 2, row // 2), x, y
 
 
+def number_of(read: str) -> int:
+    """The number that two bytes of a reading hold."""
+    return int.from_bytes(bytes.fromhex(read), "little")
+
+
+def outside_position_of(data: Mapping[str, str]) -> tuple[bool, int, int]:
+    """Where the player is on the overworld, from a reading taken there: (in the dark world, x, y), with x and y in
+    game pixels within the world."""
+    return int(data["overworld_area"], 16) >= FIRST_DARK_WORLD_AREA, number_of(data["link_x"]), number_of(data["link_y"])
+
+
 def find_closest_door(x, y, tile, layer, closest_distance=128):
     #  X and Y are none when dropping in a hole
     everything = door_coordinates.get(tile)
@@ -160,11 +185,27 @@ class TrackerMap(Protocol):
 
     def auto_add_lobby(self, door: str | None, entrance: str | None) -> None: ...
 
+    def auto_link_mirror_exit(self, door: str | None) -> None: ...
+
     def auto_dropped_in(self, tile: tuple[int, int], x: float, y: float, drop: str | None = None) -> None: ...
 
     def auto_fell(self, from_tile: tuple[int, int], from_x: float, from_y: float, tile: tuple[int, int], x: float, y: float) -> None: ...
 
     def auto_add_door_link(self, door: str | None, linked_door: str | None) -> None: ...
+
+
+class TrackerOverworld(Protocol):
+    """The part of gui/Doors/tracker.py's OverworldMap that auto-tracking uses."""
+
+    def auto_move_player(self, in_dark_world: bool, x: int, y: int) -> None: ...
+
+    def clear_player(self) -> None: ...
+
+    def auto_entered(self, in_dark_world: bool, x: int, y: int, interior: int) -> None: ...
+
+    def auto_came_out_of_dungeon(self, in_dark_world: bool, x: int, y: int, way_in: str) -> None: ...
+
+    def auto_came_out_of_room(self, in_dark_world: bool, x: int, y: int, room: int) -> None: ...
 
 
 class TrackerUI(Protocol):
@@ -180,6 +221,9 @@ class TrackerUI(Protocol):
 
     @property
     def maps(self) -> Mapping[str, TrackerMap]: ...  # dungeon name -> that dungeon's map
+
+    @property
+    def overworld(self) -> TrackerOverworld: ...
 
     def set_status(self, text: str) -> None: ...
 
@@ -244,6 +288,18 @@ class Game:
     drop_checks: dict[str, bytes] | None = None  # which pots and enemies the seed made checks of, read from the ROM once
     # Door -> the dungeon entrance the seed has come in by it, as the randomizer names it. Read from the ROM once
     entrance_at: dict[str, str] | None = None
+    # The dungeon entrance the mirror takes the player to from the sanctuary's room, read from the ROM with entrance_at.
+    # None if the ROM names none. It goes on a map only once the player has used the mirror there
+    sanctuary_start_entrance: str | None = None
+    # What outside_position_of returned for the last reading taken on the overworld. None once the player is
+    # indoors, and after a death or a save and quit
+    outside: tuple[bool, int, int] | None = None
+    # The dungeon entrance the player has just walked out by, as the randomizer names it, until where they are
+    # outside is read. None at any other time
+    came_out_by: str | None = None
+    # The room of the last reading taken in a cave or a house, until where the player is outside is read. None at any
+    # other time
+    cave_room: int | None = None
     # These outlast leaving a dungeon
     was_transitioning: bool = False
     was_falling: bool = False
@@ -326,6 +382,16 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 print(data_diff)
 
             mode = int(data["gamemode"], 16)
+            if mode not in FILE_MODES or mode in RESPAWN_MODES:
+                game.outside = None
+                game.came_out_by = None
+                game.cave_room = None
+            if (mode, data["submodule"]) == MIRROR_SUBMODULE or (mode, data["mirror"]) == MIRROR_RELOAD:
+                # Nothing else is taken from a reading in the middle of the warp: where the player is in it is not
+                # where they will be
+                stay.was_mirroring = True
+                await asyncio.sleep(0.1)
+                continue
             if mode not in FILE_MODES:
                 await asyncio.sleep(0.1)
                 continue
@@ -349,8 +415,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 if game.drop_checks is None:
                     drop_checks = game.drop_checks = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.DROP_CHECK_READS)
                 if game.entrance_at is None:
-                    entrances = seed_map.entrance_doors(await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.ENTRANCE_READS))
-                    game.entrance_at = {door: name for name, door in entrances.items()}
+                    entrances_read = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.ENTRANCE_READS)
+                    game.entrance_at = {door: name for name, door in seed_map.entrance_doors(entrances_read).items()}
+                    game.sanctuary_start_entrance = seed_map.sanctuary_start_entrance(entrances_read)
                 if readings_to_check_read == 0:
                     readings_to_check_read = READINGS_PER_CHECK_READ
                     reply = await mem_stub.MultiRead(sni_pb2.MultiReadMemoryRequest(uri=dev_uri, requests=list(check_request.values())))
@@ -395,11 +462,6 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             if mode not in WALKING_MODES:
                 if mode in BOSS_EXIT_MODES:
                     stay.boss_just_killed = True
-                    await asyncio.sleep(0.1)
-                    continue
-                if data["mirror"] == "f7":
-                    stay.was_mirroring = True
-
                 await asyncio.sleep(0.1)
                 continue
 
@@ -408,7 +470,34 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             # else:
             is_dark = data["lampcone"] == "00" and data["torches"] == "00"
 
+            if data["indoors"] == "00":
+                # Only in this mode: while the overworld is loading (0x08), the position may still be the indoor one
+                if mode == OVERWORLD_MODE:
+                    game.outside = outside_position_of(data)
+                    ui.overworld.auto_move_player(*game.outside)
+                    if game.came_out_by is not None:
+                        # The first reading of where the player is since they walked out of a dungeon
+                        ui.overworld.auto_came_out_of_dungeon(*game.outside, game.came_out_by)
+                        game.came_out_by = None
+                    if game.cave_room is not None:
+                        # And since they walked out of a cave or a house
+                        ui.overworld.auto_came_out_of_room(*game.outside, game.cave_room)
+                        game.cave_room = None
+            else:
+                # Declared for the type checker, which does not keep the attribute's type through this loop
+                came_in_at: tuple[bool, int, int] | None = game.outside
+                if came_in_at is not None:
+                    # The first reading indoors. "entrance" is the number of the interior the player came in to
+                    ui.overworld.auto_entered(*came_in_at, int(data["entrance"], 16))
+                    game.outside = None
+                ui.overworld.clear_player()
+                game.came_out_by = None
+                game.cave_room = None if data["dungeon"] in dungeon_ids else number_of(data["room"])
+
             if data["dungeon"] not in dungeon_ids.keys() or data["indoors"] != "01":
+                if stay.previous_dungeon in dungeon_ids and data["indoors"] == "00":
+                    # Out of the dungeon by any way: a door, the mirror or a defeated boss
+                    ui.select_dungeon(OVERWORLD_TAB)
                 if (
                     stay.previous_dungeon in dungeon_ids
                     and data["indoors"] == "00"
@@ -421,6 +510,8 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     if stay.eg_tile is not None and stay.current_x is not None:
                         new_door = find_closest_door(stay.current_x, stay.current_y, stay.eg_tile, stay.previous_layer)
                         ui.maps[dungeon_ids[stay.previous_dungeon]].auto_add_lobby(new_door, entrance_at.get(new_door))
+                        # Where they came out is read at the next reading taken on the overworld
+                        game.came_out_by = entrance_at.get(new_door)
                 game.stay = Stay()
                 await asyncio.sleep(0.1)
                 continue
@@ -494,6 +585,8 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             if (stay.previous_tile != eg_tile and stay.previous_tile == None) or (
                 stay.was_mirroring and data["mirror"] != "0f"
             ):
+                # The room the player used the mirror in, if that is how they got here
+                mirrored_from = stay.current_tile if stay.was_mirroring else None
                 stay.previous_tile = eg_tile
                 stay.current_tile = eg_tile
                 if stay.fell_in:
@@ -510,18 +603,23 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     game.was_dead = False
                     stay.resumed = False
                     continue
-                # We just entered a new dungeon, add an entrance
-                if eg_tile == (2, 1):
+                # We just entered a new dungeon, or the mirror put us back at its entrance: add an entrance
+                arrived_by_mirror, stay.was_mirroring = stay.was_mirroring, False
+                if eg_tile == SANCTUARY_TILE and not arrived_by_mirror:
+                    # A start in the sanctuary's room, which no door was come in by
                     continue
                 new_door = find_closest_door(
                     current_x,
                     current_y,
                     eg_tile,
                     data["layer"],
-                    closest_distance=32 if stay.was_mirroring else 128,
+                    closest_distance=32 if arrived_by_mirror else 128,
                 )
                 dp_content.auto_add_lobby(new_door, entrance_at.get(new_door))
-                stay.was_mirroring = False
+                start_entrance = game.sanctuary_start_entrance
+                if mirrored_from == SANCTUARY_TILE and start_entrance is not None and entrance_at.get(new_door) == start_entrance:
+                    # The mirror took the player from the sanctuary's room to the entrance a start there comes in by
+                    dp_content.auto_link_mirror_exit(new_door)
 
             elif (stay.previous_tile != eg_tile and stay.previous_tile != None) or game.was_transitioning:
                 game.was_transitioning = False

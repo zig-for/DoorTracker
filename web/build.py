@@ -32,9 +32,10 @@ import gui.Doors.mouse  # noqa: E402, F401
 import gui.Doors.tracker  # noqa: E402, F401
 import gui.Doors.view  # noqa: E402, F401
 from data.doors_sprite_data import CHICKEN, POT, all_icons  # noqa: E402
-from gui.Doors import bosses, items, kill_rooms, pictures  # noqa: E402
+from gui.Doors import bosses, items, kill_rooms, overworld, pictures  # noqa: E402
 from gui.Doors.rooms import SUPERTILES, has_dead_rooms  # noqa: E402
-from pictures import boss_path, icon_path, item_path, number_path, room_path  # noqa: E402
+from gui.Doors.choices import INTERIOR_PICTURE_SIDE  # noqa: E402
+from pictures import boss_path, icon_path, interior_path, item_path, number_path, room_path, world_paths  # noqa: E402
 
 
 def build_python() -> None:
@@ -70,16 +71,21 @@ def build_pictures() -> None:
             pictures.room(whole, tile).save(DIST / room_path(tile), lossless=True)
             if has_dead_rooms(tile):
                 pictures.room(whole, tile, trimmed=True).save(DIST / room_path(tile, trimmed=True), lossless=True)
+        (DIST / "interiors").mkdir()
+        for name in pictures.INTERIOR_ROOMS:
+            # Twice the size it is shown at, for a screen with two device pixels to a CSS pixel
+            pictures.interior(whole, name, INTERIOR_PICTURE_SIDE * 2).save(DIST / interior_path(name), lossless=True)
     (DIST / "icons").mkdir()
     for name in {*all_icons, *items.ITEMS, CHICKEN, POT}:
         icon = pictures.icon(name)
         if icon is not None:
             icon.save(DIST / icon_path(name))
     (DIST / "items").mkdir()
-    slots = [*items.SLOTS, *items.DONE]
+    slots = [slot for slot, _place in items.PLACES]
     names = {items.PICTURE_NAMES.get(item, item) for slot in slots for item in slot.items}
     names |= {name for slot in slots for name in (slot.start, slot.empty) if name}
-    for name in names | {items.SMALL_KEY_PICTURE, items.BIG_KEY_PICTURE, items.HEART_PICTURE}:
+    names |= {items.SMALL_KEY_PICTURE, items.BIG_KEY_PICTURE, items.HEART_PICTURE, items.UNKNOWN_MEDALLION_PICTURE}
+    for name in names | {items.CHEST_PICTURE, items.DOOR_PICTURE}:
         pictures.item(name).save(DIST / item_path(name))
     (DIST / "numbers").mkdir()
     for number in range(10):
@@ -89,6 +95,13 @@ def build_pictures() -> None:
     for name in bosses.BOSSES:
         pictures.boss(name).save(DIST / boss_path(name))
     shutil.copytree(kill_rooms.PICTURES, DIST / "enemies")
+    (DIST / "fonts").mkdir()
+    shutil.copy(overworld.DUNGEON_COUNT_FONT_FILE, DIST / "fonts")
+    shutil.copy(overworld.DUNGEON_COUNT_FONT_FILE.with_name("LICENSE"), DIST / "fonts" / "DejaVu-LICENSE.txt")
+    (DIST / "overworld").mkdir()
+    for inverted in (False, True):
+        for file, path in zip(pictures.world_picture_files(inverted), world_paths(inverted), strict=True):
+            shutil.copy(file, DIST / path)
 
 
 def build_id() -> str:

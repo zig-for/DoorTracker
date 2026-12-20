@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from gui.Doors import mouse
+from gui.Doors import mouse, overworld
 from gui.Doors.graph_model import Player
 from support import open_doors
 
@@ -22,8 +22,8 @@ class JsException(Exception):
 
 
 class JsPage:
-    """A fake of the functions page.js exposes to page.py. Records each call in calls. Each showMenu call returns the
-    next value of picks, which the test sets."""
+    """A fake of the functions page.js exposes to page.py. Records each call in calls. Each showMenu or pickInterior
+    call returns the next value of picks, which the test sets."""
 
     def __init__(self):
         self.calls = []  # (name, arguments)
@@ -38,8 +38,12 @@ class JsPage:
     def names(self):
         return [name for name, _arguments in self.calls]
 
-    async def showMenu(self, entries):
+    async def showMenu(self, entries, pictures):
         self.calls.append(("showMenu", json.loads(entries)))
+        return self.picks.pop(0)
+
+    async def pickInterior(self, entrance, groups, picture_side):
+        self.calls.append(("pickInterior", (entrance, json.loads(groups))))
         return self.picks.pop(0)
 
 
@@ -144,6 +148,61 @@ def test_the_view_is_moved_to_follow_the_player(page, browser):
     page.model.player = Player(node, 256, 256)
     page.player_moved(TAB)
     assert browser.page.calls[-1] == ("cameraMoved", (TAB, x, y, 1.0))
+
+
+def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marker_under_the_mouse(page, browser):
+    canvas = (800.0, 600.0, 0.0, 0.0, 0.0, 0.0)  # with no panel over it
+    page.tracker.set_option("entrance_shuffle", True)
+    page.tracker.show(overworld.TAB)
+    view = json.loads(page.overworld_scene(*canvas))
+    # The whole picture with a margin on each side, in the middle
+    scale = 800 / (overworld.PICTURE_WIDTH + 2 * overworld.FIT_MARGIN)
+    left, top = overworld.FIT_MARGIN * scale, (600 - overworld.PICTURE_HEIGHT * scale) / 2
+    assert view["fit"] == pytest.approx({"scale": scale, "left": left, "top": top})
+    assert view["pictureSize"] == [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT]
+    assert len(view["dots"]) == len(overworld.ENTRANCES) and all(0 <= dot["y"] <= overworld.PICTURE_HEIGHT for dot in view["dots"])
+    assert len(view["checks"]) == len(overworld.CHECKS)
+
+    def view_point_of(name):
+        spot = overworld.ENTRANCES.get(name) or overworld.CHECKS[name]
+        return overworld.fit(overworld.View(*canvas)).view_point(*overworld.spot_picture_point(spot))
+
+    # A click on a check's square collects it, and the page is told to draw again
+    asyncio.run(page.overworld_click(0, *view_point_of("Maze Race"), *canvas))
+    assert page.tracker.progress.collected == {"Maze Race"} and browser.page.calls[-1][0] == "mapChanged"
+
+    # The marker under the mouse is drawn larger, and named in the status line
+    assert page.overworld_mouse_moved(*view_point_of("Kakariko Shop"), *canvas)
+    assert not page.overworld_mouse_moved(*view_point_of("Kakariko Shop"), *canvas)
+    hovered = json.loads(page.overworld_scene(*canvas))
+    assert hovered["status"] == "Kakariko Shop"
+    assert max(dot["radius"] for dot in hovered["dots"]) > max(dot["radius"] for dot in view["dots"])
+    assert page.overworld_mouse_left() and json.loads(page.overworld_scene(*canvas))["status"] == ""
+
+    # A click on an entrance opens the picker for what it leads to, and records the pick
+    browser.page.picks = ["Blinds Hideout"]
+    asyncio.run(page.overworld_click(0, *view_point_of("Kakariko Shop"), *canvas))
+    (entrance, (dungeons, kinds, *pictured_groups)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][0]
+    pictured = [choice for group in pictured_groups for choice in group["choices"]]
+    assert entrance == "Kakariko Shop" and [group["heading"] for group in pictured_groups] == ["Indoors", "Caves", "Other"]
+    castle_east = {"value": "Hyrule Castle Entrance (East)", "title": "Hyrule Castle Entrance (East)", "row": 0, "column": 0, "text": "HC\nE", "faint": False}
+    assert castle_east in dungeons
+    assert [choice["text"] for choice in kinds] == list(overworld.KINDS)
+    # A cave or a house has the picture of its room, and its name
+    (blinds_hideout,) = [choice for choice in pictured if choice["value"] == "Blinds Hideout"]
+    assert blinds_hideout["picture"] == "interiors/Blinds Hideout.webp" and blinds_hideout["text"] == "Blinds Hideout"
+    assert not any("picture" in choice for choice in (*dungeons, *kinds))
+    assert page.tracker.overworld.model.found == {"Kakariko Shop": "Blinds Hideout"}
+    # The picker for another entrance has what was picked as faint, and nothing else
+    browser.page.picks = [""]
+    asyncio.run(page.overworld_click(0, *view_point_of("Lumberjack House"), *canvas))
+    (_, (dungeons, kinds, *pictured_groups)) = [arguments for name, arguments in browser.page.calls if name == "pickInterior"][-1]
+    offered = [*dungeons, *kinds, *(choice for group in pictured_groups for choice in group["choices"])]
+    assert [choice["value"] for choice in offered if choice["faint"]] == ["Blinds Hideout"]
+    assert "overworldChanged" in browser.page.names()
+    # A right click on an entrance that has been found clears it
+    asyncio.run(page.overworld_click(2, *view_point_of("Kakariko Shop"), *canvas))
+    assert page.tracker.overworld.model.found == {}
 
 
 def test_a_browser_that_blocks_storage_gets_a_warning_and_a_page_that_works(browser):

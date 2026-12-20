@@ -5,13 +5,24 @@ Drawn by gui/qt/items_panel.py and web/items.js.
 from dataclasses import dataclass
 from pathlib import Path
 
-from gui.Doors.logic import BOTTLES, MAGIC_BARS, OPEN_FLOODGATE, SHINING_LIGHT, ZELDA_DELIVERED
+from gui.Doors.logic import BOTTLES, MAGIC_BARS, MIRROR_SCROLL, OPEN_FLOODGATE, PRIZES, SHINING_LIGHT, ZELDA_DELIVERED
 from gui.Doors.randomizer import FOLDER
 
 PICTURES = FOLDER / "data" / "itemgfx"  # the randomizer's item pictures, 32 pixels high
-# Pictures the randomizer does not have: name -> file. From CodeTracker (data/attic/LICENSE)
-OWN_PICTURES = {name: Path(__file__).parent.parent.parent / "data" / "attic" / f"{name}.png" for name in ("attic", "attic-opened")}
-NUMBERS = Path(__file__).parent.parent.parent / "data" / "numbers"  # the pictures made by tools/make_numbers.py
+UNKNOWN_MEDALLION_PICTURE = "unknown-medallion"  # for a dungeon's medallion that is not known
+# Pictures the randomizer does not have: name -> file. The attic's are from CodeTracker (data/attic/LICENSE)
+_DATA = Path(__file__).parent.parent.parent / "data"
+OWN_PICTURES = {name: _DATA / "attic" / f"{name}.png" for name in ("attic", "attic-opened")}
+OWN_PICTURES[UNKNOWN_MEDALLION_PICTURE] = _DATA / "medallion" / "unknown.png"
+# item -> picture name, for the two mirrors. Their pictures are the game's own, made by tools/make_mirrors.py: the
+# scroll is the same mirror in yellow
+MIRROR_PICTURES = {"Magic Mirror": "magic-mirror", MIRROR_SCROLL: "mirror-scroll"}
+OWN_PICTURES |= {picture_name: _DATA / "mirror" / f"{picture_name}.png" for picture_name in MIRROR_PICTURES.values()}
+# The pictures beside a dungeon's counts on the overworld, made by tools/make_count_pictures.py
+CHEST_PICTURE, DOOR_PICTURE = "chest", "door"
+OWN_PICTURES |= {picture_name: _DATA / "counts" / f"{picture_name}.png" for picture_name in (CHEST_PICTURE, DOOR_PICTURE)}
+NUMBERS = _DATA / "numbers"  # the pictures made by tools/make_numbers.py
+RED_CRYSTALS = ("Crystal 5", "Crystal 6")  # the two that the bomb shop asks for
 # item -> picture name, for the items whose picture is not named after the item
 PICTURE_NAMES = {
     "Blue Boomerang": "Boomerang",
@@ -21,6 +32,7 @@ PICTURE_NAMES = {
     "Cane of Byrna": "Byrna",
     "Cape": "Magic Cape",
     "Titans Mitts": "Titans Mitt",
+    **MIRROR_PICTURES,
     "Red Shield": "Fire Shield",
     "Magic Upgrade (1/2)": "Half Magic",
     "Magic Upgrade (1/4)": "Quarter Magic",
@@ -28,6 +40,7 @@ PICTURE_NAMES = {
     OPEN_FLOODGATE: "Whirlpool",
     ZELDA_DELIVERED: "Zelda (Head)",
     SHINING_LIGHT: "attic-opened",
+    **{prize: "Red Crystal" if prize in RED_CRYSTALS else "Crystal" for prize in PRIZES if prize.startswith("Crystal")},
 }
 SMALL_KEY_PICTURE, BIG_KEY_PICTURE, HEART_PICTURE = "Small Key", "Big Key", "Heart Container"
 
@@ -68,7 +81,7 @@ MENU = [
     [one("Bow"), Slot(("Blue Boomerang", "Red Boomerang"), together=True), one("Hookshot"), one("Bombs"), Slot(("Mushroom", "Magic Powder"), together=True)],
     [one("Fire Rod"), one("Ice Rod"), one("Bombos"), one("Ether"), one("Quake")],
     [one("Lamp"), one("Hammer"), Slot(("Shovel", "Ocarina"), together=True), one("Bug Catching Net"), one("Book of Mudora")],
-    [Slot(tuple(BOTTLES), counted=True), one("Cane of Somaria"), one("Cane of Byrna"), one("Cape"), one("Magic Mirror")],
+    [Slot(tuple(BOTTLES), counted=True), one("Cane of Somaria"), one("Cane of Byrna"), one("Cape"), Slot((MIRROR_SCROLL, "Magic Mirror"))],
 ]
 ABILITIES = [one("Pegasus Boots"), Slot(("Power Glove", "Titans Mitts")), one("Flippers"), one("Moon Pearl")]
 UPGRADES = [Slot(tuple(MAGIC_BARS))]
@@ -78,15 +91,24 @@ EQUIPMENT = [
     Slot(("Blue Mail", "Red Mail"), start="Green Mail"),
 ]
 # sword -> its picture made by tools/make_numbers.py, which is used in place of the randomizer's picture of the sword
-SWORD_PICTURES = {sword: Path(__file__).parent.parent.parent / "data" / "swords" / f"{sword}.png" for sword in EQUIPMENT[0].items}
+SWORD_PICTURES = {sword: _DATA / "swords" / f"{sword}.png" for sword in EQUIPMENT[0].items}
 SLOTS = [slot for row in (*MENU, ABILITIES, EQUIPMENT, UPGRADES) for slot in row]
 # Slots for events the player has triggered, which are tracked like items. Not in SLOTS. Drawn below UPGRADES, in the
 # same column
 DONE = [one(OPEN_FLOODGATE), Slot((SHINING_LIGHT,), empty="attic"), one(ZELDA_DELIVERED)]
-# (slot, (row, column)) for every slot in SLOTS and DONE. MENU's rows are on the left. To their right are three columns:
-# ABILITIES, then EQUIPMENT, then UPGRADES followed by DONE
+# Slots for the dungeons' prizes, which are tracked like items. Not in SLOTS. Drawn in a row below MENU. Which crystal
+# is held only matters for the two red ones, so each kind is one slot with the number held
+PRIZE_SLOTS = [
+    one("Green Pendant"),
+    one("Blue Pendant"),
+    one("Red Pendant"),
+    Slot(tuple(prize for prize in PRIZES if prize.startswith("Crystal") and prize not in RED_CRYSTALS), counted=True),
+    Slot(RED_CRYSTALS, counted=True),
+]
+# (slot, (row, column)) for every slot in SLOTS, DONE and PRIZE_SLOTS. MENU's rows are on the left, with PRIZE_SLOTS in a
+# row below them. To their right are three columns: ABILITIES, then EQUIPMENT, then UPGRADES followed by DONE
 PLACES = [
-    *((slot, (row, column)) for row, slots in enumerate(MENU) for column, slot in enumerate(slots)),
+    *((slot, (row, column)) for row, slots in enumerate([*MENU, PRIZE_SLOTS]) for column, slot in enumerate(slots)),
     *((slot, (row, len(MENU[0]) + place)) for place, slots in enumerate((ABILITIES, EQUIPMENT, [*UPGRADES, *DONE])) for row, slot in enumerate(slots)),
 ]
 HEARTS_PLACE = (len(EQUIPMENT), len(MENU[0]) + 1)  # (row, column) of the heart count's cell, below the EQUIPMENT column

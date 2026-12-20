@@ -1,12 +1,15 @@
-"""The picker dialogs for icons, bosses, enemies and supertiles. After exec(), choice holds what was picked."""
+"""The picker dialogs for icons, bosses, enemies, supertiles and what an overworld entrance leads to. After exec(),
+choice holds what was picked."""
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QDialog, QGridLayout, QTabWidget, QToolButton, QVBoxLayout, QWidget
+from collections.abc import Container
 
-from gui.Doors import rooms
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QTabWidget, QToolButton, QVBoxLayout, QWidget
+
+from gui.Doors import overworld, rooms
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, WAY_IN_TEXTS, tile_pages
+from gui.Doors.choices import ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, interior_choices, tile_pages
 from gui.Doors.kill_rooms import NA, PICKS
 
 
@@ -24,23 +27,33 @@ class Picker(QDialog):
         self.choice = self.sender().objectName()
         self.accept()
 
-    def _button(self, name: str, picture: QPixmap | None, side: int, taken: bool = False, text: str | None = None) -> QToolButton:
+    def _button(
+        self, name: str, picture: QPixmap | None, side: int, taken: bool = False, text: str | None = None, faint: bool = False
+    ) -> QToolButton:
         """A button for name. It shows picture scaled to side pixels without smoothing. If picture is None it shows
-        text, or the name if no text is given. taken: the button is disabled and darkened."""
+        text, or the name if no text is given. taken: the button is disabled and darkened. faint: the button is
+        darkened like a disabled one, and can still be clicked."""
         button = QToolButton()
         if picture is None:
             button.setText(text or name)
             if text:
                 button.setToolTip(name.replace("_", " "))
+            if faint:
+                # The colour is read from the dialog: the button has no parent yet, so its own palette is not the
+                # one it will be drawn with
+                palette = button.palette()
+                palette.setColor(QPalette.ColorRole.ButtonText, self.palette().color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText))
+                button.setPalette(palette)
         else:
             picture = picture.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
-            icon = QIcon(picture)
+            darkened = QPixmap(picture)
+            painter = QPainter(darkened)
+            painter.fillRect(darkened.rect(), QColor(0, 0, 0, 190))
+            painter.end()
+            icon = QIcon(darkened if faint else picture)
             if taken:
-                # Qt's default disabled icon is too pale, so use a darkened picture for the disabled state
-                painter = QPainter(picture)
-                painter.fillRect(picture.rect(), QColor(0, 0, 0, 190))
-                painter.end()
-                icon.addPixmap(picture, QIcon.Mode.Disabled)
+                # Qt's default disabled icon is too pale, so use the darkened picture for the disabled state
+                icon.addPixmap(darkened, QIcon.Mode.Disabled)
             button.setIcon(icon)
             button.setIconSize(QSize(side, side))
             button.setToolTip(name.replace("_", " "))
@@ -74,6 +87,68 @@ class IconPicker(Picker):
             # A button with text is as big as one with a picture, so that the columns stay the same width
             button.setFixedSize(picture_button_size)
             self.grid.addWidget(button, len(ICON_ROWS) + 1, column)
+
+
+class InteriorPicker(Picker):
+    """Picks what an entrance of the overworld leads to."""
+
+    DUNGEON_BUTTON_SIDE = 40
+    GAP_BETWEEN_GRIDS = 8
+    TEXT_ON_PICTURE_PIXELS = 9  # the height of the font of a picture's text
+
+    def __init__(self, parent, assets, entrance: str, already_found: Container[str] = ()):
+        """already_found: the interiors that an entrance has been found to lead to (Overworld.interiors_found). Their
+        buttons are darkened like a disabled button, and can still be clicked."""
+        super().__init__(parent, f"{entrance} leads to")
+        offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
+        dungeons, kinds = QGridLayout(), QGridLayout()
+        for choice in offered.dungeons:
+            button = self._button(choice.leads_to, None, 0, text=choice.text, faint=choice.leads_to in already_found)
+            button.setFixedSize(self.DUNGEON_BUTTON_SIDE, self.DUNGEON_BUTTON_SIDE)
+            dungeons.addWidget(button, choice.row, choice.column)
+        for choice in offered.kinds:
+            kinds.addWidget(self._button(choice.leads_to, None, 0), choice.row, choice.column)
+        # Each grid with the heading above it, or None for no heading
+        grids: list[tuple[str | None, QGridLayout]] = [(None, dungeons), (None, kinds)]
+        for pictured_grid in offered.pictured:
+            grid = QGridLayout()
+            for choice in pictured_grid.choices:
+                picture = self._with_text(assets.interior(choice.leads_to, INTERIOR_PICTURE_SIDE), choice.text)
+                button = self._button(choice.leads_to, picture, INTERIOR_PICTURE_SIDE, faint=choice.leads_to in already_found)
+                grid.addWidget(button, choice.row, choice.column)
+            grids.append((pictured_grid.heading, grid))
+        next_row = 0
+        for heading, grid in grids:
+            if not grid.count():
+                continue  # a grid with no buttons is left out
+            if next_row:
+                self.grid.setRowMinimumHeight(next_row, self.GAP_BETWEEN_GRIDS)
+                next_row += 1
+            if heading:
+                self.grid.addWidget(QLabel(heading), next_row, 0)
+                next_row += 1
+            grid.setSpacing(2)
+            self.grid.addLayout(grid, next_row, 0, Qt.AlignmentFlag.AlignLeft)
+            next_row += 1
+
+    def _with_text(self, picture: QPixmap, text: str) -> QPixmap:
+        """A square of INTERIOR_PICTURE_SIDE with picture at the top of it, so that the text covers less of it, and
+        text across the bottom, on a dark band."""
+        square = QRect(0, 0, INTERIOR_PICTURE_SIDE, INTERIOR_PICTURE_SIDE)
+        with_text = QPixmap(square.size())
+        with_text.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(with_text)
+        painter.drawPixmap((square.width() - picture.width()) // 2, 0, picture)
+        font = painter.font()
+        font.setPixelSize(self.TEXT_ON_PICTURE_PIXELS)
+        painter.setFont(font)
+        placing = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap
+        text_top = painter.boundingRect(square, placing, text).top()
+        painter.fillRect(QRect(0, text_top, square.width(), square.height() - text_top), QColor(0, 0, 0, 170))
+        painter.setPen(QColor("white"))
+        painter.drawText(square, placing, text)
+        painter.end()
+        return with_text
 
 
 class BossPicker(Picker):

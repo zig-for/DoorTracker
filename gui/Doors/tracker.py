@@ -5,8 +5,10 @@ DoorsTracker.py (desktop) and web/page.py (web) each implement UI and Storage fo
 
 import argparse
 import asyncio
+import functools
 import traceback
-from collections.abc import Coroutine, Iterable, Mapping
+from collections.abc import Coroutine, Generator, Iterable, Mapping
+from contextlib import contextmanager
 from typing import Any, Protocol
 
 import yaml
@@ -15,7 +17,7 @@ import sni_tracker
 from data.doors_data import dungeon_lobbies, eg_tile_multiuse
 from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
-from gui.Doors import drawing, seed_settings, spoiler, view
+from gui.Doors import drawing, overworld, seed_settings, spoiler, view
 from gui.Doors.checks import DROPS, Drop, checks
 from gui.Doors.choices import ways_in
 from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
@@ -48,8 +50,9 @@ from gui.Doors.options import (
     parse_settings,
     right_kind,
 )
-from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, WHOLE, Node, Tile, door_vector
+from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, WHOLE, Node, Tile, door_vector
 from gui.Doors.seed_map import SeedMap
+from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
 from gui.Doors.view import Camera
 
 # Delay in seconds between a change to the map and the autosave that writes it
@@ -68,7 +71,7 @@ OLD_ITEMS = {SWORDLESS, "swamp in place"}
 # Dungeon names used by older versions
 OLD_DUNGEONS = {"Agahnims_Tower": "Castle_Tower"}
 # Settings that change which blocks exist or their shapes. Changing one runs a relayout of every map
-BLOCK_OPTIONS = {"auto_join", "trim_rooms", "split_rooms"}
+BLOCK_OPTIONS = {"auto_join", "trim_rooms", "split_rooms", "exit_preview"}
 # Settings of the layout's forces. Changing one runs model.settle on the shown map at once, and on each other map when
 # it is next shown
 FORCE_OPTIONS = {"spacing", "dead_end_pull", "repulsion"}
@@ -86,7 +89,7 @@ class UI(Protocol):
 
     def warn(self, title: str, text: str) -> None: ...
 
-    # The four pick_* methods open a picker dialog and return the user's choice, or None if the dialog was closed
+    # The pick_* methods open a picker dialog and return the user's choice, or None if the dialog was closed
 
     # The icon to put on a door of this map. dungeon.ways_in(door) is the picker's last row
     async def pick_icon(self, dungeon: "DungeonMap", door: str) -> str | None: ...
@@ -97,8 +100,12 @@ class UI(Protocol):
 
     async def pick_tile(self, dungeon: "DungeonMap") -> Tile | None: ...  # the supertile to add to this map
 
-    # Shows a context menu at the mouse position and returns the entry picked, or None if the menu was closed
-    async def menu(self, *entries: str) -> str | None: ...
+    # What this entrance of the overworld leads to: an InteriorChoice.leads_to of choices.interior_choices
+    async def pick_interior(self, entrance: str) -> str | None: ...
+
+    # Shows a context menu at the mouse position and returns the entry picked, or None if the menu was closed.
+    # pictures: entry -> the name of the item picture (gui/Doors/items.py) shown beside it
+    async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None: ...
 
     # The methods from option_changed to repaint_maps each tell the UI that some state changed. The UI reads that state
     # again and shows it
@@ -121,6 +128,8 @@ class UI(Protocol):
 
     def player_moved(self, dungeon: str) -> None: ...  # the dungeon's model.player changed
 
+    def overworld_changed(self) -> None: ...  # anything on the overworld's map may have changed: draw all of it again
+
     def held_changed(self) -> None: ...  # progress.items or progress.small_keys changed
 
     # Something drawn on every map changed: the collected checks, which drops are checks, or the player's sprite
@@ -128,7 +137,9 @@ class UI(Protocol):
 
     def highlight_dungeon(self, dungeon: str | None) -> None: ...  # mark the tab of the dungeon the player is in. None: mark no tab
 
-    def select_dungeon(self, dungeon: str) -> None: ...  # switch to the dungeon's tab, then call Tracker.show(dungeon)
+    # Switch to the dungeon's tab. Whenever a tab is switched to, the dungeon's or the overworld's, call Tracker.show
+    # with its name
+    def select_dungeon(self, dungeon: str) -> None: ...
 
     # Call Tracker.autosave_due after this many seconds, replacing any pending call
     def save_after(self, seconds: float) -> None: ...
@@ -172,7 +183,7 @@ class DungeonMap:
         self.model = GraphModel(dungeon_worlds[name], tracker.settings, tracker.progress)
         for option, attribute in MODEL_OPTIONS.items():
             setattr(self.model, attribute, tracker.settings[option])
-        self.camera: Camera | None = None  # the view's camera, saved with the map. None: the UI fits the map to its view
+        self.camera = None
         self._followed: Node | None = None  # the player's node at the last follow_player call
         self.selected_door: str | None = None  # the first door of a link in progress
         self._forces_stale = False  # True: a setting in FORCE_OPTIONS changed, and the layout has not been settled since
@@ -203,6 +214,8 @@ class DungeonMap:
                 self.model.drops_in_shuffle_changed()
                 if name == "drop_shuffle":
                     self.model.drop_shuffle_changed()
+                else:
+                    self.model.lobby_shuffle_changed()
                 selected = DOORS.get(self.selected_door) if self.selected_door else None
                 if selected is not None and selected.tile not in self.model.tiles:
                     self._select_door(None)
@@ -216,6 +229,17 @@ class DungeonMap:
                 self.model.settle(150)
             # Notify the UI even if no room moved: the force settings also change the shapes that Show Repulsion draws
             self._rooms_moved()
+
+    @property
+    def camera(self) -> Camera | None:
+        """The view's camera, saved with the map. None: the UI fits the map to its view."""
+        return self._camera
+
+    @camera.setter
+    def camera(self, camera: Camera | None) -> None:
+        self._camera = camera
+        # The model puts a room that nothing links to the map near the middle of the view
+        self.model.view_centre = None if camera is None else (camera[0], camera[1])
 
     # ----------------------------------------------------------------- saved state
 
@@ -244,9 +268,10 @@ class DungeonMap:
         marks: Mapping[str, str] | None = None,
         falls: Mapping[str, str] | None = None,
         drops: Mapping[str, str] | None = None,
+        sanctuary_start_entrance: str | None = None,
     ) -> None:
         """Load the dungeon's real layout from the seed; see GraphModel.show_seed."""
-        self.model.show_seed(links, entrances, marks, falls, drops)
+        self.model.show_seed(links, entrances, marks, falls, drops, sanctuary_start_entrance)
         self.camera = None
         self._replaced()
 
@@ -309,9 +334,10 @@ class DungeonMap:
             self.changed()
 
     def click_door(self, door: str) -> None:
-        """Start a link at this door, or finish the link in progress at it."""
+        """Start a link at this door, or finish the link in progress at it. A door that is an entrance is not linked,
+        but for the mirror route, which is linked to one: see GraphModel.can_link."""
         model, first = self.model, self.selected_door
-        if door in INTERIOR_DOORS or door in model.lobby_door_names():
+        if door in INTERIOR_DOORS or (door in model.lobby_door_names() and MIRROR_ROUTE not in (first, door)):
             return
         if first is None:
             if model.has_target(door) or model.unlinkable(door):
@@ -360,10 +386,6 @@ class DungeonMap:
         self.model.remove_annotation(door)
         self.changed()
 
-    def set_entrance_used(self, door: str, used: bool) -> None:
-        self.model.set_entrance_used(door, used)
-        self.changed()
-
     def set_boss(self, tile: Tile, boss: str | None) -> None:
         self.model.set_boss(tile, boss)
         self.changed()
@@ -381,9 +403,9 @@ class DungeonMap:
         return {tile for tile, count in used.items() if count >= eg_tile_multiuse.get(tile, 1)} | set(self.tiles)
 
     def place_beyond(self, door: str) -> tuple[float, float] | None:
-        """The world position for a new supertile on the far side of a door. None if the door is already linked or is
-        an interior door."""
-        if self.model.has_target(door) or door in INTERIOR_DOORS:
+        """The world position for a new supertile on the far side of a door. None if the door is already linked, is
+        an interior door, or is only a way in, which leads to no room."""
+        if self.model.has_target(door) or door in INTERIOR_DOORS or self.model.entrance_only(door):
             return None
         x, y = self.model.port(door)
         dx, dy = door_vector(door) or (1, 0)
@@ -463,14 +485,18 @@ class DungeonMap:
         added = self.model.auto_add_lobby(door, entrance)
         self.arrived(door, added)
 
+    def auto_link_mirror_exit(self, door: str | None) -> None:
+        """The player used the mirror in the sanctuary's room and came out at this door, the entrance the seed sends
+        them to from there."""
+        if self.model.auto_link_mirror_exit(door):
+            self.changed()
+
     def arrived(self, door: str | None, map_changed: bool = False) -> None:
         """Called when the player enters a room through this door. map_changed: True if the caller has changed the
         map and not yet notified the UI."""
-        used = len(self.model.used_entrances)
         if door is not None:
             self.model.arrive(door)
-        # The first use of a drop or mirror entrance marks it used, which changes its icon and the reachable checks
-        if map_changed or len(self.model.used_entrances) != used:
+        if map_changed:
             self.changed()
         self._player_moved(self.model.located)
 
@@ -488,11 +514,110 @@ class DungeonMap:
             self.arrived(landing, map_changed=True)
 
 
+class OverworldMap:
+    """The overworld's map, and the operations on it that the user and sni_tracker.py perform."""
+
+    def __init__(self, tracker: "Tracker"):
+        self.tracker = tracker
+        self.model = overworld.Overworld(tracker.settings, tracker.progress)
+
+    def _changed(self) -> None:
+        self.tracker.find_reach()
+        self.tracker.ui.overworld_changed()
+        self.tracker.save_later()
+
+    def option_changed(self, name: str) -> None:
+        # The seed's settings: what the player can get to. COUNTED's: which pots and enemies the dungeons' counts have
+        if name in ("show_checks", "hide_cleared", "cave_lines", *seed_settings.DEFAULTS, *COUNTED.values()):
+            self.tracker.ui.overworld_changed()
+
+    def save(self) -> dict[str, Any]:
+        return self.model.save()
+
+    def load(self, data: Any) -> None:
+        self.model.load(data)
+        self._changed()
+
+    def clear(self) -> None:
+        self.model.reset()
+        self._changed()
+
+    # ---------------------------------------------------------- called by the UIs
+
+    async def click(self, spot: overworld.Spot | None) -> None:
+        """Handle a left click on a check's square, on a medallion's icon, on an entrance's marker, or on none of
+        them (None). A check is marked as collected, as on a dungeon's map. A medallion's icon gets a menu of the
+        medallions. An entrance gets a picker for what it leads to, in a seed with entrance shuffle."""
+        if isinstance(spot, overworld.Check):
+            self.tracker.set_collected(spot.name, True)
+        elif isinstance(spot, overworld.MedallionSpot):
+            medallions = {label: medallion for medallion, label in MEDALLION_CHOICES}
+            pictures = {label: overworld.medallion_picture(medallion) for label, medallion in medallions.items()}
+            picked = await self.tracker.ui.menu(*medallions, pictures=pictures)
+            if picked is not None:
+                self.tracker.set_option(spot.setting, medallions[picked])
+        elif spot is not None and self.tracker.settings["entrance_shuffle"]:
+            leads_to = await self.tracker.ui.pick_interior(spot.name)
+            if leads_to is not None and self.model.record(spot.name, leads_to):
+                self._changed()
+
+    async def right_click(self, spot: overworld.Spot | None) -> None:
+        """Handle a right click on a check's square, on a medallion's icon, on an entrance's marker, or on none
+        of them (None). A check is marked as not collected, and what is recorded for an entrance is cleared, as on a
+        dungeon's map. A medallion is set back to unknown."""
+        if isinstance(spot, overworld.Check):
+            self.tracker.set_collected(spot.name, False)
+        elif isinstance(spot, overworld.MedallionSpot):
+            self.tracker.set_option(spot.setting, UNKNOWN_MEDALLION)
+        elif spot is not None and self.model.forget(spot.name):
+            self._changed()
+
+    # ------------------------------------------------- called by sni_tracker.py
+
+    def auto_move_player(self, in_dark_world: bool, x: int, y: int) -> None:
+        """The player is on the overworld at (x, y) of a world, in game pixels."""
+        player = overworld.PlayerOutside(in_dark_world, x, y)
+        if player != self.model.player:
+            self.model.player = player
+            self.tracker.ui.overworld_changed()
+
+    def clear_player(self) -> None:
+        if self.model.player is not None:
+            self.model.player = None
+            self.tracker.ui.overworld_changed()
+
+    def show_seed(self, outside_interiors: Mapping[str, int]) -> None:
+        """Record what every entrance leads to, from the seed: entrance -> the number of its interior. Nothing is
+        recorded for a seed without entrance shuffle."""
+        changed = False
+        for entrance in overworld.ENTRANCES:
+            interior = overworld.INTERIOR_NAMES.get(outside_interiors.get(entrance, -1))
+            if interior is not None and self.model.record(entrance, interior):
+                changed = True
+        if changed:
+            self._changed()
+
+    def auto_entered(self, in_dark_world: bool, x: int, y: int, interior: int) -> None:
+        """The player went inside at (x, y) of a world, and the game gives this number for the interior."""
+        if self.model.entered(overworld.PlayerOutside(in_dark_world, x, y), interior):
+            self._changed()
+
+    def auto_came_out_of_dungeon(self, in_dark_world: bool, x: int, y: int, way_in: str) -> None:
+        """The player walked out of a dungeon to (x, y) of a world, by the entrance the randomizer gives this name."""
+        if self.model.came_out_of_dungeon(overworld.PlayerOutside(in_dark_world, x, y), way_in):
+            self._changed()
+
+    def auto_came_out_of_room(self, in_dark_world: bool, x: int, y: int, room: int) -> None:
+        """The player walked out of a cave or a house to (x, y) of a world, from the room with this number."""
+        if self.model.came_out_of_room(overworld.PlayerOutside(in_dark_world, x, y), room):
+            self._changed()
+
+
 class Tracker:
     """All of the tracker's state. sni_tracker.py calls it through its TrackerUI protocol.
 
-    In this class's comments, "the map" means all the dungeon maps together with progress. That is what one tracker
-    file or autosave holds, and what seed_hash applies to."""
+    In this class's comments, "the map" means all the dungeon maps and the overworld's together with progress. That
+    is what one tracker file or autosave holds, and what seed_hash applies to."""
 
     def __init__(self, ui: UI, storage: Storage, sni_args: argparse.Namespace, track_by_default: bool = True):
         """sni_args: the port and debug arguments, which are passed on to sni_tracker.sni_probe.
@@ -536,10 +661,79 @@ class Tracker:
         self.game_drops: dict[str, bytes] | None = None
         self._player_heads: list[bytes] = []  # empty, or the player's head sprite for green, blue and red mail
         self._player_dungeon: str | None = None
-        self.cheat_wanted = False  # Reveal All Tiles was confirmed and has not been applied yet
+        self.cheat_wanted = False  # Reveal All was confirmed and has not been applied yet
 
-        self.shown: str | None = None  # the dungeon on screen; see show
+        self.shown: str | None = None  # the tab on screen, a dungeon's name or overworld.TAB; see show
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
+        self.overworld = OverworldMap(self)
+        self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts(self.drop_checks) for name, dungeon in self.maps.items()}
+        self.overworld.model.dungeon_way_in_tiles = lambda: {
+            entrance.lobby: DOORS[entrance.door].tile for dungeon in self.maps.values() for entrance in dungeon.model.lobby_doors if entrance.door in DOORS
+        }
+        self.overworld.model.dungeon_ways_in_joined = lambda: [dungeon.model.ways_in_joined for dungeon in self.maps.values()]
+        self._finding_reach = False  # True while find_reach runs, and while several_maps_changing holds it off
+        self._find_reach()
+        for dungeon in self.maps.values():
+            dungeon.model.reach_found = self.find_reach
+            dungeon.model.door_in_preview = functools.partial(overworld.door_in_preview, self.overworld.model)
+
+    # ---------------------------------------------------------------------- reach
+
+    def _find_reach(self) -> bool:
+        """Work out what the player can get to from outside the dungeons and through them. Returns True if that
+        changed anything on a map.
+
+        The overworld's map says which dungeon entrances the player can get to. Each dungeon's map, walked from
+        those, says which of its entrances the player can walk to inside it, and those are more places to go
+        out from. That is repeated, from nothing reached through a dungeon, until it reaches no more."""
+        models = [dungeon.model for dungeon in self.maps.values()]
+        outside = self.overworld.model
+
+        def found() -> tuple:
+            inside = [(model.ways_in_reached, model.bunny_ways_in, model.done_outside) for model in models]
+            return outside.ways_out_of_dungeons, outside.bunny_ways_out_of_dungeons, outside.done_in_dungeons, inside
+
+        before = found()
+        self._finding_reach = True
+        try:
+            outside.set_reached_in_dungeons(frozenset(), frozenset())
+            # Each round reaches at least what the last did, but for an entrance that changes from one the player
+            # walks to as a bunny to one they walk to as Link, which happens once for each
+            while True:
+                ways_in, done_outside = outside.dungeon_ways_in_reached(), outside.done_outside()
+                as_bunny = outside.dungeon_ways_in_as_bunny()
+                for model in models:
+                    # Only the dungeon's own, so that it is walked again only when they change
+                    own = {entrance.lobby: ways_in[entrance.lobby] for entrance in model.lobby_doors if entrance.lobby in ways_in}
+                    model.set_reached_outside(own, done_outside, as_bunny & own.keys())
+                ways_out = frozenset(way_out for model in models for way_out in model.ways_out_reached)
+                # An entrance one dungeon's map leads to as a bunny and another's as Link is walked to as Link
+                bunny_ways_out = frozenset(way_out for model in models for way_out in model.bunny_ways_out_reached) - ways_out
+                done = frozenset(event for model in models for event in model.done_inside())
+                if not outside.set_reached_in_dungeons(ways_out, done, bunny_ways_out):
+                    break
+        finally:
+            self._finding_reach = False
+        return found() != before
+
+    def find_reach(self) -> None:
+        """Call after anything changed that the player's reach goes by: a map, the items held, a setting of the
+        seed. Does nothing while it is already running, or held off by several_maps_changing."""
+        if not self._finding_reach and self._find_reach():
+            self.ui.repaint_maps()
+
+    @contextmanager
+    def several_maps_changing(self) -> Generator[None]:
+        """While several maps are changed in a row: find_reach is run once, at the end, and not after each change."""
+        if self._finding_reach:
+            yield
+            return
+        self._finding_reach = True
+        try:
+            yield
+        finally:
+            self._finding_reach = False
+        self.find_reach()
 
     # -------------------------------------------------------------------- settings
 
@@ -573,23 +767,27 @@ class Tracker:
     def set_option(self, name: str, value: bool | float | str) -> None:
         self.set_setting(name, value)
         self.ui.option_changed(name)
-        for dungeon in self.maps.values():
-            dungeon.option_changed(name)
+        with self.several_maps_changing():
+            for dungeon in self.maps.values():
+                dungeon.option_changed(name)
+        self.overworld.option_changed(name)
 
-    def show(self, dungeon: str) -> None:
-        """Called by the UI when it switches to this dungeon's tab."""
-        if dungeon == self.shown:
+    def show(self, tab: str) -> None:
+        """Called by the UI when it switches to a tab: a dungeon's, or the overworld's."""
+        if tab == self.shown:
             return
         if self.shown is not None:
-            self.set_setting("tab", dungeon)
-        self.shown = dungeon
-        self.maps[dungeon].settle_if_stale()
+            self.set_setting("tab", tab)
+        self.shown = tab
+        if tab in self.maps:
+            self.maps[tab].settle_if_stale()
 
     # ---------------------------------------------------------------- tracker data
 
     def tracker_data(self) -> dict[str, Any]:
         """The contents of a tracker file."""
         data: dict[str, Any] = {name: dungeon.save() for name, dungeon in self.maps.items()}
+        data[overworld.TAB] = self.overworld.save()
         if self.seed_hash is not None:
             data["seed_hash"] = self.seed_hash
         data["collected"] = sorted(self.progress.collected)
@@ -638,20 +836,25 @@ class Tracker:
             if self.settings[name] != value:
                 self.set_setting(name, value)
                 self.ui.option_changed(name)
-        for name, dungeon in self.maps.items():
-            if name in data:
-                dungeon.load(data[name])
-            else:
-                # The file has no entry for this dungeon: keep its map, and recompute it for the new items and settings
-                dungeon.model.update()
-                dungeon.changed()
+        with self.several_maps_changing():
+            for name, dungeon in self.maps.items():
+                if name in data:
+                    dungeon.load(data[name])
+                else:
+                    # The file has no entry for this dungeon: keep its map, and recompute it for the new items and settings
+                    dungeon.model.update()
+                    dungeon.changed()
+            # A file saved before the overworld map existed has no entry for it. That loads as no entrances found
+            self.overworld.load(data.get(overworld.TAB, {}))
         self.ui.held_changed()
 
     def _clear_map(self) -> None:
         self.progress.collected = set()
         self._forget_game()
-        for dungeon in self.maps.values():
-            dungeon.clear()
+        with self.several_maps_changing():
+            for dungeon in self.maps.values():
+                dungeon.clear()
+            self.overworld.clear()
 
     def _forget_game(self) -> None:
         """Reset what came from the previous game: cheat_wanted, and the items and small keys."""
@@ -880,7 +1083,7 @@ class Tracker:
                     return
                 # The user has confirmed replacing the seed's saved map, so seed_seen must not ask about it again
                 adopt = True
-            elif any(dungeon.model.edited for dungeon in self.maps.values()) or self.progress != Progress():
+            elif any(dungeon.model.edited for dungeon in self.maps.values()) or self.overworld.model.found or self.progress != Progress():
                 # Ask only if the map would be lost: it has no seed, or autosave is off
                 if self.seed_hash is None or not self._autosaving:
                     answer = await self.ui.ask(
@@ -969,8 +1172,9 @@ class Tracker:
     def set_held(self, items: frozenset[str], small_keys: dict[str, int]) -> None:
         """Set the items and small keys held. Called with the game's reading, and for clicks in the items panel."""
         self.progress.items, self.progress.small_keys = items, dict(small_keys)
-        for dungeon in self.maps.values():
-            dungeon.model.held_changed()
+        with self.several_maps_changing():
+            for dungeon in self.maps.values():
+                dungeon.model.held_changed()
         self.ui.held_changed()
         self.save_later()
 
@@ -996,6 +1200,10 @@ class Tracker:
 
         While a game is connected, game_drops says which are checks. Otherwise the Pottery and Enemy Drops settings do.
         """
+        return [drop for drop in self.drop_checks(tile) if drop.name not in self.progress.collected]
+
+    def drop_checks(self, tile: Tile) -> list[Drop]:
+        """The pots and enemies of a supertile that are checks, collected or not. See drops_left."""
         tables = self.game_drops
 
         def is_check(drop: Drop) -> bool:
@@ -1003,7 +1211,7 @@ class Tracker:
                 return self.settings[COUNTED[drop.kind]] in drop.modes
             return bool(int.from_bytes(tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & drop.mask)
 
-        return [drop for drop in DROPS.get(tile, ()) if is_check(drop) and drop.name not in self.progress.collected]
+        return [drop for drop in DROPS.get(tile, ()) if is_check(drop)]
 
     def can_set(self, option: str) -> bool:
         """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while game_drops is set."""
@@ -1094,8 +1302,8 @@ class Tracker:
     async def reveal_all(self) -> None:
         """Ask for confirmation, then set cheat_wanted. The reveal happens in seed_map_read."""
         if not self.connected:
-            self.ui.warn("Reveal All Tiles", "SNI connection required to cheat.")
-        elif await self.ui.ask("Reveal All Tiles", "This will spoil the dungeon layouts. Are you sure?", YES, NO, warning=True) == YES:
+            self.ui.warn("Reveal All", "SNI connection required to cheat.")
+        elif await self.ui.ask("Reveal All", "This will spoil the dungeon layouts, the entrances and the medallions. Are you sure?", YES, NO, warning=True) == YES:
             self.cheat_wanted = True
 
     # ------------------------------------------------- called by sni_tracker.py
@@ -1179,6 +1387,7 @@ class Tracker:
 
         collected = {name for name, check in checks.items() if any(word(table, room) & mask for table, room, mask in check["flags"])}
         collected |= {drop.name for drops in DROPS.values() for drop in drops if word(drop.kind, drop.room) & drop.mask}
+        collected |= {check.name for check in overworld.CHECKS.values() if word(check.table, check.word) & check.mask}
         if collected != self.progress.collected:
             # The game's state replaces checks that were clicked by hand
             self._set_collected(collected)
@@ -1218,8 +1427,13 @@ class Tracker:
         return bool(self._rooms_for() or self._bosses_for())
 
     def seed_map_read(self, seed: SeedMap) -> None:
-        """Reveal the rooms and bosses that are waiting, from the seed's layout. See seed_map_wanted."""
+        """Reveal the rooms and bosses that are waiting, from the seed's layout, and for the cheat what every entrance
+        outside leads to and which medallions open dungeons. See seed_map_wanted."""
         self._show_rooms(self._rooms_for(), seed)
+        if self.cheat_wanted:
+            self.overworld.show_seed(seed.outside_interiors)
+            for setting, medallion in seed.medallions.items():
+                self.set_option(setting, medallion)
         # After the rooms, because revealing rooms can add a boss room
         for dungeon in self._bosses_for():
             dungeon.reveal_bosses(seed.bosses)
@@ -1230,4 +1444,4 @@ class Tracker:
         links = seed.links(self.settings["decoupled_doors"])
         for dungeon in maps:
             entrances = {name: door for name, door in seed.entrances.items() if name in dungeon_lobbies[dungeon.model.tab_world]}
-            dungeon.show_seed(links, entrances, marks, seed.falls, seed.drops)
+            dungeon.show_seed(links, entrances, marks, seed.falls, seed.drops, seed.sanctuary_start_entrance)
