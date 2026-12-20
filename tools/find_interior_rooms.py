@@ -1,7 +1,8 @@
 """Generate data/interior_rooms.py from a ROM of the original game and data/maps/egmap.png.
 
 For each interior the overworld's entrance picker offers by a picture: its supertile, and the box of the room drawn
-there that the player comes into. The game's table of entrances says where in the supertile the player is put.
+there that the player comes into. The game's table of entrances says where in the supertile the player is put, which
+is written for every interior as well.
 
     uv run tools/find_interior_rooms.py <the ROM's path>
 """
@@ -33,6 +34,12 @@ Box = tuple[int, int, int, int]
 interior_rooms: dict[int, tuple[int, Box]] = {
 '''
 
+DOORS_HEADER = '''
+# Every interior, by the game's entrance number -> (its supertile's room number, where in the supertile's picture the
+# player is put on coming in: x and y in pixels). That is just inside the interior's door, or where a hole lands
+interior_doors: dict[int, tuple[int, int, int]] = {
+'''
+
 
 def pictured_interiors() -> dict[int, str]:
     """The interiors the picker offers by a picture, to a door and to a hole: entrance number -> name."""
@@ -62,8 +69,14 @@ def main(rom_path: str) -> None:
         # inside another's, and then the inner one is meant
         box = min(rooms_drawn[room], key=lambda box: (distance_to(box, x, y), area(box)))
         lines.append(f"    {interior:#04x}: ({room:#05x}, {box}),  # {name}\n")
-    (ROOT / "data" / "interior_rooms.py").write_text(HEADER + "".join(lines) + "}\n", encoding="utf-8")
-    print(f"{len(lines)} interiors written")
+    door_lines = []
+    for interior, name in sorted(overworld.INTERIOR_NAMES.items()):
+        room = entrance_word(ENTRANCE_ROOMS, interior)
+        x, y = entrance_word(ENTRANCE_XS, interior) % SUPERTILE, entrance_word(ENTRANCE_YS, interior) % SUPERTILE
+        door_lines.append(f"    {interior:#04x}: ({room:#05x}, {x}, {y}),  # {name}\n")
+    generated = HEADER + "".join(lines) + "}\n" + DOORS_HEADER + "".join(door_lines) + "}\n"
+    (ROOT / "data" / "interior_rooms.py").write_text(generated, encoding="utf-8")
+    print(f"{len(lines)} interiors and {len(door_lines)} doors written")
 
 
 if __name__ == "__main__":

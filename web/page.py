@@ -136,7 +136,7 @@ class Page:
         self._save: asyncio.TimerHandle | None = None
         self._press: mouse.Press | None = None
         self._spot_under_mouse: overworld.Spot | None = None  # on the overworld's map
-        self._cave_drop_under_mouse: caves.Drop | None = None  # in the Caves tab
+        self._cave_spot_under_mouse: caves.Spot | None = None  # in the Caves tab
         storage = BrowserStorage()
         if storage.blocked:
             self.warn("Storage blocked", "This browser does not let the page keep anything, so maps and settings are lost when it is closed.")
@@ -654,34 +654,39 @@ class Page:
     def caves_scene(self, *view: float) -> str:
         """As JSON: everything page.js needs to draw the Caves tab, in view pixels."""
         model = self.tracker.overworld.model
-        scene = caves.scene(model, overworld.View(*view), self._cave_drop_under_mouse)
+        scene = caves.scene(model, overworld.View(*view), self._cave_spot_under_mouse)
+        preview = scene.outside_preview
         return json.dumps(
             {
                 "background": caves.BACKGROUND,
                 "rooms": [{**dataclasses.asdict(room), "picture": room_path(room.tile)} for room in scene.rooms],
                 "names": [dataclasses.asdict(name) for name in scene.names],
                 "checks": [{**dataclasses.asdict(check), "picture": picture_path(check.picture)} for check in scene.checks],
-                "status": caves.status_text(model, self._cave_drop_under_mouse),
+                "doors": [dataclasses.asdict(door) for door in scene.doors],
+                # surroundings: the square to draw, as overworld.preview_in_world_file gives it
+                "outsidePreview": preview and {**dataclasses.asdict(preview), "surroundings": overworld.preview_in_world_file(preview.surroundings)},
+                "worldPictures": world_paths(model.is_inverted),
+                "status": caves.status_text(model, self._cave_spot_under_mouse),
             }
         )
 
     def caves_mouse_moved(self, x: float, y: float, *view: float) -> bool:
-        """Returns True if the mouse is over another pot or enemy than before, or over none now: page.js then draws
-        the tab again."""
-        return self._set_cave_drop_under_mouse(caves.drop_at(self.tracker.overworld.model, x, y, overworld.View(*view)))
+        """Returns True if the mouse is over another pot, enemy or door than before, or over none now: page.js then
+        draws the tab again."""
+        return self._set_cave_spot_under_mouse(caves.spot_at(self.tracker.overworld.model, x, y, overworld.View(*view)))
 
     def caves_mouse_left(self) -> bool:
         """The mouse left the canvas. Returns as caves_mouse_moved does."""
-        return self._set_cave_drop_under_mouse(None)
+        return self._set_cave_spot_under_mouse(None)
 
-    def _set_cave_drop_under_mouse(self, drop: caves.Drop | None) -> bool:
-        changed = drop != self._cave_drop_under_mouse
-        self._cave_drop_under_mouse = drop
+    def _set_cave_spot_under_mouse(self, spot: caves.Spot | None) -> bool:
+        changed = spot != self._cave_spot_under_mouse
+        self._cave_spot_under_mouse = spot
         return changed
 
     async def caves_click(self, button: int, x: float, y: float, *view: float) -> None:
         """button: the MouseEvent.button of the click. A click marks the pot or enemy collected, and a right click
         takes that back."""
-        drop = caves.drop_at(self.tracker.overworld.model, x, y, overworld.View(*view))
-        if drop is not None and button in (LEFT_BUTTON, RIGHT_BUTTON):
-            self.tracker.set_collected(drop.name, button == LEFT_BUTTON)
+        spot = caves.spot_at(self.tracker.overworld.model, x, y, overworld.View(*view))
+        if isinstance(spot, caves.Drop) and button in (LEFT_BUTTON, RIGHT_BUTTON):
+            self.tracker.set_collected(spot.name, button == LEFT_BUTTON)

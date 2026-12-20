@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from data.interior_rooms import interior_rooms
+from data.interior_rooms import interior_doors, interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
 from gui.Doors import drawing, entrance_shuffle, hover, overworld_reach, seed_settings, style
 from gui.Doors.checks import CAVE_DROPS, Drop
@@ -193,6 +193,9 @@ INTERIOR_NAMES = _interior_names()
 # Interior, by its name -> (its supertile's room number, the box of its room in that supertile's picture), for each one
 # that the entrance picker shows by a picture
 INTERIOR_ROOMS = {INTERIOR_NAMES[interior]: place for interior, place in interior_rooms.items()}
+# Interior, by its name -> (its supertile's room number, where in that supertile's picture the player is put on
+# coming in: x and y). An interior that many entrances lead to, as a fairy's, is listed once, by its shared name
+INTERIOR_DOORS = {INTERIOR_NAMES[interior]: place for interior, place in interior_doors.items()}
 # The names of the interiors that only one entrance leads to, in any seed
 SINGLE_INTERIORS = set(INTERIOR_NAMES.values()) - set(SHARED_INTERIOR_NAMES.values())
 # What the user can record an entrance as leading to without saying which interior it is
@@ -955,8 +958,11 @@ def door_outside_preview(overworld: Overworld, way_in: str) -> tuple[float, floa
     The door is in the middle of the square, unless that would take the square over the edge of the screen the door
     is on: the square shows nothing of the screens next to it."""
     entrance = overworld.door_outside(way_in)
-    if entrance is None:
-        return None
+    return None if entrance is None else surroundings_preview(entrance)
+
+
+def surroundings_preview(entrance: Entrance) -> tuple[float, float, float]:
+    """The square of the overworld's picture with the surroundings of an entrance: see door_outside_preview."""
     x, y = picture_point(entrance.in_dark_world, entrance.x, entrance.y)
     screen_left, screen_top, screen_side = screen_on_picture(entrance)
     left = min(max(x - DOOR_PREVIEW_SIDE / 2, screen_left), screen_left + screen_side - DOOR_PREVIEW_SIDE)

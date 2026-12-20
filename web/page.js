@@ -806,6 +806,22 @@ function drawCaves() {
     context.drawImage(image, check.x - wide / 2, check.y - tall / 2, wide, tall);
     context.globalAlpha = 1;
   }
+  for (const door of view.doors) drawDot(door.x, door.y, door.look, door.look.radius, door.look.outline);
+  // Where the door under the mouse is on the overworld, on top of everything else. surroundings is a world and a
+  // square of that world's own picture
+  const preview = view.outsidePreview;
+  if (preview) {
+    context.fillStyle = preview.fill;
+    context.strokeStyle = preview.edge;
+    context.lineWidth = preview.outline;
+    context.fillRect(preview.left, preview.top, preview.width, preview.height);
+    context.strokeRect(preview.left, preview.top, preview.width, preview.height);
+    const [worldNumber, sourceLeft, sourceTop, sourceSide] = preview.surroundings;
+    const world = picture(view.worldPictures[worldNumber]);
+    context.imageSmoothingEnabled = true;
+    if (world) context.drawImage(world, sourceLeft, sourceTop, sourceSide, sourceSide, preview.picture_left, preview.picture_top, preview.picture_side, preview.picture_side);
+    drawMapText(preview.name);
+  }
   $("hover").textContent = view.status;
 }
 

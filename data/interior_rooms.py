@@ -107,3 +107,136 @@ interior_rooms: dict[int, tuple[int, Box]] = {
     0x83: (0x127, (16, 288, 240, 496)),  # Hammer Peg Cave
     0x84: (0x120, (16, 288, 240, 496)),  # Ice Rod Cave
 }
+
+# Every interior, by the game's entrance number -> (its supertile's room number, where in the supertile's picture the
+# player is put on coming in: x and y in pixels). That is just inside the interior's door, or where a hole lands
+interior_doors: dict[int, tuple[int, int, int]] = {
+    0x01: (0x104, 376, 472),  # Links House
+    0x02: (0x012, 248, 448),  # Sanctuary
+    0x03: (0x060, 376, 472),  # Hyrule Castle Entrance (West)
+    0x04: (0x061, 248, 448),  # Hyrule Castle Entrance (South)
+    0x05: (0x062, 120, 472),  # Hyrule Castle Entrance (East)
+    0x06: (0x0f0, 120, 472),  # Old Man Cave (West)
+    0x07: (0x0f1, 376, 448),  # Old Man Cave (East)
+    0x08: (0x0c9, 248, 472),  # Eastern Palace
+    0x09: (0x084, 248, 472),  # Desert Palace Entrance (South)
+    0x0a: (0x085, 376, 472),  # Desert Palace Entrance (East)
+    0x0b: (0x083, 120, 472),  # Desert Palace Entrance (West)
+    0x0c: (0x063, 120, 472),  # Desert Palace Entrance (North)
+    0x0d: (0x0f2, 376, 472),  # Elder House (West)
+    0x0e: (0x0f3, 120, 472),  # Elder House (East)
+    0x0f: (0x0f4, 376, 472),  # Two Brothers House (West)
+    0x10: (0x0f5, 120, 472),  # Two Brothers House (East)
+    0x11: (0x0e3, 120, 472),  # Bat Cave Cave
+    0x12: (0x0e2, 376, 472),  # Lumberjack Tree Cave
+    0x13: (0x0f8, 248, 472),  # Superbunny Cave (Bottom)
+    0x14: (0x0e8, 376, 472),  # Superbunny Cave (Top)
+    0x15: (0x023, 376, 472),  # Dark Death Mountain Ledge (West)
+    0x16: (0x0fb, 248, 472),  # Bumper Cave (Bottom)
+    0x17: (0x0eb, 376, 472),  # Bumper Cave (Top)
+    0x18: (0x0d5, 120, 472),  # Turtle Rock Isolated Ledge Entrance
+    0x19: (0x024, 376, 472),  # Dark Death Mountain Ledge (East)
+    0x1a: (0x0fd, 248, 448),  # Fairy Ascension Cave (Bottom)
+    0x1b: (0x0ed, 376, 472),  # Fairy Ascension Cave (Top)
+    0x1c: (0x0fe, 376, 448),  # Spiral Cave (Bottom)
+    0x1d: (0x0ee, 376, 472),  # Spiral Cave
+    0x1e: (0x0ff, 376, 472),  # Paradox Cave (Bottom)
+    0x1f: (0x0ef, 248, 472),  # Paradox Cave (Middle)
+    0x20: (0x0df, 248, 472),  # Paradox Cave (Top)
+    0x21: (0x0f9, 120, 472),  # Spectacle Rock Cave (Bottom)
+    0x22: (0x0fa, 120, 448),  # Spectacle Rock Cave
+    0x23: (0x0ea, 120, 472),  # Spectacle Rock Cave Peak
+    0x24: (0x0e0, 120, 472),  # Agahnims Tower
+    0x25: (0x028, 248, 472),  # Swamp Palace
+    0x26: (0x04a, 248, 472),  # Palace of Darkness
+    0x27: (0x098, 120, 472),  # Misery Mire
+    0x28: (0x056, 120, 472),  # Skull Woods Second Section Door (West)
+    0x29: (0x057, 120, 472),  # Skull Woods Second Section Door (East)
+    0x2a: (0x058, 120, 472),  # Skull Woods First Section Door
+    0x2b: (0x059, 120, 472),  # Skull Woods Final Section
+    0x2c: (0x0e1, 120, 472),  # Lost Woods Hideout Stump
+    0x2d: (0x00e, 376, 472),  # Ice Palace
+    0x2e: (0x0e6, 120, 448),  # Death Mountain Return Cave (West)
+    0x2f: (0x0e7, 376, 448),  # Death Mountain Return Cave (East)
+    0x30: (0x0e4, 120, 448),  # Old Man House (Bottom)
+    0x31: (0x0e5, 248, 472),  # Old Man House (Top)
+    0x32: (0x055, 120, 472),  # Hyrule Castle Secret Entrance Stairs
+    0x33: (0x077, 248, 448),  # Tower of Hera
+    0x34: (0x0db, 248, 472),  # Thieves Town
+    0x35: (0x0d6, 376, 472),  # Turtle Rock
+    0x36: (0x010, 120, 472),  # Pyramid Entrance
+    0x37: (0x00c, 248, 472),  # Ganons Tower
+    0x38: (0x008, 376, 472),  # North Fairy Cave
+    0x39: (0x02f, 376, 472),  # Kakariko Well Cave
+    0x3a: (0x03c, 376, 472),  # Hookshot Cave
+    0x3b: (0x02c, 120, 472),  # Hookshot Cave Back Entrance
+    0x3c: (0x100, 120, 472),  # Lost Woods Gamble
+    0x3d: (0x11e, 376, 472),  # Hype Cave
+    0x3e: (0x101, 120, 472),  # Snitch Lady (East)
+    0x3f: (0x101, 376, 472),  # Snitch Lady (West)
+    0x40: (0x102, 120, 472),  # Sick Kids House
+    0x41: (0x117, 376, 472),  # Spike Cave
+    0x42: (0x103, 120, 472),  # Tavern (Front)
+    0x43: (0x103, 120, 32),  # Tavern North
+    0x44: (0x103, 376, 472),  # Bush Covered House
+    0x45: (0x105, 120, 472),  # Sahasrahlas Hut
+    0x46: (0x11f, 376, 472),  # Kakariko Shop
+    0x47: (0x106, 120, 472),  # Chest Game
+    0x48: (0x106, 376, 472),  # Brewery
+    0x49: (0x107, 120, 472),  # Library
+    0x4a: (0x107, 376, 472),  # Light World Bomb Hut
+    0x4b: (0x108, 120, 472),  # Chicken House
+    0x4c: (0x109, 120, 472),  # Potion Shop
+    0x4d: (0x10a, 120, 448),  # Aginahs Cave
+    0x4e: (0x10b, 248, 472),  # Dam
+    0x4f: (0x10c, 120, 472),  # Mimic Cave
+    0x50: (0x10c, 376, 472),  # Hookshot Fairy
+    0x51: (0x11b, 120, 448),  # Cave 45
+    0x52: (0x11b, 376, 472),  # Graveyard Cave
+    0x53: (0x11c, 120, 472),  # Big Bomb Shop
+    0x54: (0x11c, 376, 472),  # C-Shaped House
+    0x55: (0x11e, 120, 472),  # Long Fairy Cave
+    0x56: (0x120, 376, 472),  # Good Bee Cave
+    0x57: (0x110, 120, 472),  # Red Shield Shop
+    0x58: (0x112, 376, 472),  # Cave Shop
+    0x59: (0x111, 120, 472),  # Archery Game
+    0x5a: (0x112, 120, 472),  # Dark Sanctuary Hint
+    0x5b: (0x113, 120, 472),  # Kings Grave
+    0x5c: (0x114, 120, 472),  # Waterfall of Wishing
+    0x5d: (0x115, 120, 472),  # Capacity Upgrade
+    0x5e: (0x115, 376, 472),  # Fairy Fountain
+    0x5f: (0x10d, 120, 472),  # Mire Shed
+    0x60: (0x10f, 120, 472),  # Dark World Shop
+    0x61: (0x119, 248, 472),  # Blinds Hideout
+    0x62: (0x114, 376, 472),  # Mire Hint
+    0x63: (0x116, 376, 472),  # Pyramid Fairy
+    0x64: (0x121, 120, 472),  # Blacksmiths Hut
+    0x65: (0x122, 120, 472),  # Fortune Teller
+    0x66: (0x122, 376, 472),  # Fortune Teller (Dark)
+    0x67: (0x118, 376, 472),  # Kakariko Gamble Game
+    0x68: (0x11a, 376, 472),  # Palace of Darkness Hint
+    0x69: (0x10e, 120, 448),  # East Dark World Hint
+    0x6a: (0x10e, 376, 448),  # Dark Lake Hylia Ledge Hint
+    0x6b: (0x11f, 120, 472),  # Lumberjack House
+    0x6c: (0x123, 120, 472),  # Mini Moldorm Cave
+    0x6d: (0x124, 120, 472),  # 50 Rupee Cave
+    0x6e: (0x124, 376, 472),  # Bonk Rock Cave
+    0x6f: (0x125, 120, 472),  # 20 Rupee Cave
+    0x70: (0x125, 376, 472),  # Dark Lake Hylia Ledge Spike Cave
+    0x71: (0x126, 120, 472),  # Bonk Fairy
+    0x72: (0x126, 376, 472),  # Checkerboard Cave
+    0x76: (0x058, 400, 105),  # Skull Woods First Section Hole (North)
+    0x77: (0x067, 128, 104),  # Skull Woods First Section Hole (West)
+    0x78: (0x068, 256, 150),  # Skull Woods First Section Hole (East)
+    0x79: (0x056, 320, 104),  # Skull Woods Second Section Hole
+    0x7a: (0x0e1, 368, 169),  # Lost Woods Hideout Drop
+    0x7b: (0x000, 383, 137),  # Pyramid Hole
+    0x7c: (0x018, 115, 315),  # North Fairy Cave Drop
+    0x7d: (0x055, 415, 150),  # Hyrule Castle Secret Entrance Drop
+    0x7e: (0x0e3, 376, 381),  # Bat Cave Drop
+    0x7f: (0x0e2, 127, 393),  # Lumberjack Tree Tree
+    0x80: (0x02f, 97, 393),  # Kakariko Well Drop
+    0x81: (0x011, 403, 282),  # Sanctuary Grave
+    0x83: (0x127, 120, 472),  # Hammer Peg Cave
+    0x84: (0x120, 120, 472),  # Ice Rod Cave
+}
