@@ -101,7 +101,9 @@ class InteriorPicker(Picker):
         buttons are darkened like a disabled button, and can still be clicked."""
         super().__init__(parent, f"{entrance} leads to")
         offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
-        dungeons, kinds = QGridLayout(), QGridLayout()
+        dungeons, kinds, icons = QGridLayout(), QGridLayout(), QGridLayout()
+        for choice in offered.icons:
+            icons.addWidget(self._button(choice.leads_to, assets.icon(choice.leads_to), IconPicker.SIDE), choice.row, choice.column)
         for choice in offered.dungeons:
             button = self._button(choice.leads_to, None, 0, text=choice.text, faint=choice.leads_to in already_found)
             button.setFixedSize(self.DUNGEON_BUTTON_SIDE, self.DUNGEON_BUTTON_SIDE)
@@ -109,7 +111,7 @@ class InteriorPicker(Picker):
         for choice in offered.kinds:
             kinds.addWidget(self._button(choice.leads_to, None, 0), choice.row, choice.column)
         # Each grid with the heading above it, or None for no heading
-        grids: list[tuple[str | None, QGridLayout]] = [(None, dungeons), (None, kinds)]
+        grids: list[tuple[str | None, QGridLayout]] = [(None, dungeons), (None, kinds), (None, icons)]
         for pictured_grid in offered.pictured:
             grid = QGridLayout()
             for choice in pictured_grid.choices:

@@ -178,8 +178,10 @@ def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_in
     for offered in (for_door, for_hole):
         for grid in (offered.dungeons, offered.kinds, *(pictured_grid.choices for pictured_grid in offered.pictured)):
             assert len({(choice.row, choice.column) for choice in grid}) == len(grid)  # no two buttons in one place
-    offered_to_door = [choice.leads_to for choice in for_door.all()]
-    offered_to_hole = [choice.leads_to for choice in for_hole.all()]
+    # Both are offered every icon
+    assert {choice.leads_to for choice in for_door.icons} == {choice.leads_to for choice in for_hole.icons} == overworld.ENTRANCE_ICONS
+    offered_to_door = [choice.leads_to for choice in for_door.all() if choice not in for_door.icons]
+    offered_to_hole = [choice.leads_to for choice in for_hole.all() if choice not in for_hole.icons]
     assert sorted(offered_to_door + offered_to_hole) == sorted([*INTERIOR_NAMES.values(), *overworld.KINDS])
     assert [choice.leads_to for choice in for_door.kinds] == list(overworld.KINDS) and not for_hole.kinds
     assert {INTERIOR_NAMES[interior] for interior in overworld.HOLE_INTERIORS} == set(offered_to_hole)
@@ -731,22 +733,48 @@ def test_hide_cleared_icons_leaves_out_collected_checks_and_found_entrances_with
     assert WELL_CAVE not in drawn()[0]
 
 
-def test_an_entrance_found_to_lead_into_a_dungeon_has_the_dungeons_abbreviation_in_place_of_its_marker():
+def test_an_entrance_found_to_lead_into_a_dungeon_has_the_dungeons_abbreviation_in_a_larger_marker():
     model = new_overworld()
     assert overworld.way_in_labels(model, None) == []
     model.record(SHOP, "Eastern Palace")
     model.record("Library", "Desert Palace Entrance (West)")
     model.record("Sanctuary", WELL_CAVE)
-    labels = {(label.x, label.text): label for label in overworld.way_in_labels(model, ENTRANCES[SHOP])}
+    labels = overworld.way_in_labels(model, None)
     shop_x, shop_y = overworld.spot_picture_point(ENTRANCES[SHOP])
-    library_x, _library_y = overworld.spot_picture_point(ENTRANCES["Library"])
-    assert labels.keys() == {(shop_x, "EP"), (library_x, "DP W")}
-    # The text is centred on the entrance, and the one under the mouse is larger
-    shop_label = labels[shop_x, "EP"]
-    assert shop_label.y - shop_label.height * overworld.DIGIT_HEIGHT / 2 == pytest.approx(shop_y)
-    assert shop_label.height > labels[library_x, "DP W"].height
-    marked = {marker.entrance for marker in overworld.markers(model, None)}
-    assert "Sanctuary" in marked and not {SHOP, "Library"} & marked
+    library_x, library_y = overworld.spot_picture_point(ENTRANCES["Library"])
+    assert sorted((label.x, label.text) for label in labels) == sorted([(shop_x, "EP"), (library_x, "DP"), (library_x, "W")])
+    looks = {marker.entrance: marker.look for marker in overworld.markers(model, None)}
+    assert looks[SHOP].radius == looks["Library"].radius > looks["Sanctuary"].radius
+    # The lines are centred on the entrance, and every corner of every line is inside the circle
+    by_entrance = {(shop_x, shop_y): [], (library_x, library_y): []}
+    for label in labels:
+        by_entrance[next(point for point in by_entrance if point[0] == label.x)].append(label)
+    for (x, y), lines in by_entrance.items():
+        tops = [line.y - line.height * overworld.DIGIT_HEIGHT for line in lines]
+        assert (min(tops) + max(line.y for line in lines)) / 2 == pytest.approx(y)
+        for line, top in zip(lines, tops):
+            half_width = line.height * overworld.CHARACTER_WIDTH * len(line.text) / 2
+            for corner_y in (top, line.y):
+                assert math.hypot(half_width, corner_y - y) <= looks[SHOP].radius
+    # Under the mouse the circle and its text are larger
+    hot_label = next(label for label in overworld.way_in_labels(model, ENTRANCES[SHOP]) if label.text == "EP")
+    hot_look = next(marker.look for marker in overworld.markers(model, ENTRANCES[SHOP]) if marker.entrance == SHOP)
+    assert hot_label.height > labels[[label.text for label in labels].index("EP")].height and hot_look.radius > looks[SHOP].radius
+
+
+def test_an_entrance_marked_with_an_icon_has_the_icon_in_place_of_its_marker():
+    model = new_overworld()
+    assert model.record(SHOP, "Hookshot")
+    icons = [icon for icon in overworld.map_icons(model, None) if icon.is_door_icon]
+    assert [(icon.x, icon.y, icon.picture) for icon in icons] == [(*overworld.spot_picture_point(ENTRANCES[SHOP]), "Hookshot")]
+    assert SHOP not in {marker.entrance for marker in overworld.markers(model, None)}
+    assert overworld.interior_preview(model, ENTRANCES[SHOP]) is None
+    assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: marked Hookshot"
+    # An icon is not an interior that only one entrance leads to
+    assert model.interiors_found() == frozenset()
+    restored = new_overworld()
+    restored.load(model.save())
+    assert restored.found == {SHOP: "Hookshot"}
 
 
 def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():

@@ -5,26 +5,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 
-from data.doors_sprite_data import CHICKEN, REACHABLE, dungeon_lobbies
+from data.doors_sprite_data import REACHABLE, dungeon_lobbies
 from data.vanilla_data import vanilla_layout_optimized
 from data.worlds_data import World
 from gui.Doors import overworld
+from gui.Doors.door_icons import ICON_ROWS
 from gui.Doors.rooms import SUPERTILES, WAY_IN_TEXTS, Tile
 
 from ALttPDoorRandomizer.source.dungeon.RoomHeader import vanilla_headers  # noqa: E402
 
 Place = tuple[int, int]  # (row, column)
 
-# The icon names in each row of the door icon picker. "Slash Door" is not offered: Fighter Sword marks a slash door.
-# Nor is "Drop", which made a door an entrance fallen into: a drop from outside is one of ways_in's, by its name
-ICON_ROWS = (
-    ("Bomb Door", "Dash Door", "Trap Door", "Skull", "Checkmark", "Crossmark", "Peg Switch", "Blue Peg", "Orange Peg", CHICKEN),
-    ("Bow", "Blue Boomerang", "Red Boomerang", "Hookshot", "Bombs", "Mushroom", "Magic Powder", "Fire Rod", "Ice Rod", "Lamp"),
-    ("Bombos", "Ether", "Quake", "Hammer", "Shovel", "Ocarina", "Bug Catching Net", "Book of Mudora", "Bottle", "Magic Mirror"),
-    ("Cane of Somaria", "Cane of Byrna", "Cape", "Pegasus Boots", "Power Glove", "Titans Mitts", "Flippers", "Moon Pearl", "Key Door", "Big Key Door"),
-    ("Fighter Sword", "Master Sword", "Tempered Sword", "Golden Sword", "Blue Shield", "Red Shield", "Mirror Shield", "Green Mail", "Blue Mail", "Red Mail"),
-    ("Magic Upgrade (1/2)", "Magic Upgrade (1/4)", "Mirror Scroll"),
-)
 # The most entrances that are walked in by any dungeon has, and the most drops from outside. ways_in puts REACHABLE in
 # this column, after them
 MOST_ENTRANCES = 4
@@ -44,7 +35,7 @@ def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> di
 class InteriorChoice:
     """A button of the picker for what an overworld entrance leads to."""
 
-    leads_to: str  # what overworld.Overworld.record is given: an interior's name, or one of overworld.KINDS
+    leads_to: str  # what overworld.Overworld.record is given: an interior's name, one of overworld.KINDS, or an icon
     text: str  # the button's text. A button of InteriorChoices.pictured has it over its picture
     row: int  # the button's place in its grid
     column: int
@@ -66,12 +57,14 @@ class InteriorChoices:
     dungeons: list[InteriorChoice]
     # overworld.KINDS, each by its name. A hole has none
     kinds: list[InteriorChoice]
+    # ICON_ROWS, each icon by its picture, in its place in those rows: an icon to mark the entrance with
+    icons: list[InteriorChoice]
     # The caves and houses, each by the picture of its room (pictures.interior): a grid for each of
     # PICTURED_GRID_HEADINGS. A grid that would be empty is left out
     pictured: list[PicturedGrid]
 
     def all(self) -> list[InteriorChoice]:
-        return [*self.dungeons, *self.kinds, *(choice for grid in self.pictured for choice in grid.choices)]
+        return [*self.dungeons, *self.kinds, *self.icons, *(choice for grid in self.pictured for choice in grid.choices)]
 
 
 DUNGEON_CHOICES_ACROSS, KIND_CHOICES_ACROSS, PICTURED_CHOICES_ACROSS = 10, 4, 13
@@ -128,6 +121,7 @@ def interior_choices(is_hole: bool) -> InteriorChoices:
     return InteriorChoices(
         _in_rows(_way_in_texts(is_hole), DUNGEON_CHOICES_ACROSS),
         _in_rows(kinds, KIND_CHOICES_ACROSS),
+        [InteriorChoice(icon, icon, row, column) for row, icons in enumerate(ICON_ROWS) for column, icon in enumerate(icons)],
         [
             PicturedGrid(heading, _in_rows(names, PICTURED_CHOICES_ACROSS))
             for heading, names in zip(PICTURED_GRID_HEADINGS, names_by_grid, strict=True)

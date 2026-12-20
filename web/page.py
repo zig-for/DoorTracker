@@ -182,6 +182,7 @@ class Page:
         groups = [
             interior_group(offered.dungeons, already_found),
             interior_group(offered.kinds, already_found),
+            [icon_choice(choice.leads_to, choice.row, choice.column) for choice in offered.icons],
             *(
                 {"heading": grid.heading, "choices": interior_group(grid.choices, already_found, pictured=True)}
                 for grid in offered.pictured
@@ -600,7 +601,7 @@ class Page:
                 "checks": checks,
                 "dots": dots,
                 "icons": [
-                    {**dataclasses.asdict(icon), "picture": item_path(icon.picture)}
+                    {**dataclasses.asdict(icon), "picture": icon_path(icon.picture) if icon.is_door_icon else item_path(icon.picture)}
                     for icon in overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
                 ],
                 "mapTexts": [
