@@ -95,16 +95,20 @@ class Drop(NamedTuple):
     region: str  # the randomizer's region it is in
 
 
-def drops() -> dict[tuple[int, int], list[Drop]]:
-    """The pots and the enemies that a value of Pottery or of Enemy Drops makes checks of: by supertile. Not the
-    ones with a key, which are checks of their own. Each has its name and its bit as the randomizer's client works
-    them out, in init_lookups."""
+def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
+    """The pots and the enemies that a value of Pottery or of Enemy Drops makes checks of: those of the dungeons by
+    supertile, and those of the caves and houses by the randomizer's region. Not the ones with a key, which are
+    checks of their own. Each has its name and its bit as the randomizer's client works them out, in init_lookups."""
     found: dict[tuple[int, int], list[Drop]] = {}
+    found_in_caves: dict[str, list[Drop]] = {}
 
     def add(name: str, kind: str, room: int, place: int, x: int, y: int, what: str, modes: frozenset[str], region: str) -> None:
         tile = tile_of(room)
+        drop = Drop(name, kind, room, 0x8000 >> place, x, y, what, modes, region)
         if tile in SUPERTILES:
-            found.setdefault(tile, []).append(Drop(name, kind, room, 0x8000 >> place, x, y, what, modes, region))
+            found.setdefault(tile, []).append(drop)
+        else:
+            found_in_caves.setdefault(region, []).append(drop)
 
     in_dungeons = {region.name for region in dungeon_regions()}
 
@@ -132,7 +136,7 @@ def drops() -> dict[tuple[int, int], list[Drop]]:
                     name = f"{sprite.region} Enemy #{index + 1}"
                     add(name, "enemy", room, place, *sprite_place(sprite), enemy_names[sprite.kind], frozenset({"underworld"}), sprite.region)
                 place += 1
-    return found
+    return found, found_in_caves
 
 
 def read() -> dict[str, Check]:
@@ -160,4 +164,4 @@ def read() -> dict[str, Check]:
 
 
 checks = read()
-DROPS = drops()
+DROPS, CAVE_DROPS = drops()

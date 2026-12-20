@@ -18,7 +18,7 @@ from data.doors_data import dungeon_lobbies, eg_tile_multiuse
 from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
 from gui.Doors import drawing, overworld, seed_settings, spoiler, view
-from gui.Doors.checks import DROPS, Drop, checks
+from gui.Doors.checks import CAVE_DROPS, DROPS, Drop, checks
 from gui.Doors.choices import CLEAR, ways_in
 from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
 from gui.Doors.items import Slot, clicked
@@ -41,6 +41,7 @@ from gui.Doors.logic import (
 from gui.Doors.options import (
     COUNTED,
     DEFAULT_SETTINGS,
+    is_drop_check,
     LIGHT_LOST,
     LIGHT_OFF,
     LIGHT_READING,
@@ -555,7 +556,10 @@ class OverworldMap:
         them (None). A check is marked as collected, as on a dungeon's map. A medallion's icon gets a menu of the
         medallions. An entrance that the seed shuffles gets a picker for what it leads to. The picker's Clear
         button clears what is recorded."""
-        if isinstance(spot, overworld.Check):
+        if isinstance(spot, overworld.DropCount):
+            # The first of the cave's pots or enemies that is left
+            self._collect_one_drop(spot, collected=True)
+        elif isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, True)
         elif isinstance(spot, overworld.MedallionSpot):
             medallions = {label: medallion for medallion, label in MEDALLION_CHOICES}
@@ -575,7 +579,9 @@ class OverworldMap:
         of them (None). A check is marked as not collected. A medallion is set back to unknown. An entrance that the
         seed shuffles gets a picker for an icon to mark it with, as a door of a dungeon's map does. The picker's
         Clear button takes the icon off."""
-        if isinstance(spot, overworld.Check):
+        if isinstance(spot, overworld.DropCount):
+            self._collect_one_drop(spot, collected=False)
+        elif isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, False)
         elif isinstance(spot, overworld.MedallionSpot):
             self.tracker.set_option(spot.setting, UNKNOWN_MEDALLION)
@@ -585,6 +591,14 @@ class OverworldMap:
                 return
             if self.model.unmark(spot.name) if icon == CLEAR else self.model.mark(spot.name, icon):
                 self._changed()
+
+    def _collect_one_drop(self, count: overworld.DropCount, collected: bool) -> None:
+        """Mark one more of a count's pots or enemies as collected, or one fewer. Which one is not known when the
+        count is clicked: the first that is left is taken, and the last that was taken is put back."""
+        drops = self.model.drop_checks(count.entrance, count.kind)
+        to_change = [drop for drop in drops if (drop.name in self.tracker.progress.collected) != collected]
+        if to_change:
+            self.tracker.set_collected((to_change[0] if collected else to_change[-1]).name, collected)
 
     # ------------------------------------------------- called by sni_tracker.py
 
@@ -684,6 +698,7 @@ class Tracker:
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
         self.overworld = OverworldMap(self)
         self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts(self.drop_checks) for name, dungeon in self.maps.items()}
+        self.overworld.model.is_drop_check = self.is_drop_check
         self.overworld.model.dungeon_way_in_tiles = lambda: {
             entrance.lobby: DOORS[entrance.door].tile for dungeon in self.maps.values() for entrance in dungeon.model.lobby_doors if entrance.door in DOORS
         }
@@ -1245,14 +1260,15 @@ class Tracker:
 
     def drop_checks(self, tile: Tile) -> list[Drop]:
         """The pots and enemies of a supertile that are checks, collected or not. See drops_left."""
+        return [drop for drop in DROPS.get(tile, ()) if self.is_drop_check(drop)]
+
+    def is_drop_check(self, drop: Drop) -> bool:
+        """Whether a pot or an enemy is a check in the seed: by game_drops once a game has been read for the map,
+        otherwise by the Pottery and Enemy Drops settings."""
         tables = self.game_drops
-
-        def is_check(drop: Drop) -> bool:
-            if tables is None:
-                return self.settings[COUNTED[drop.kind]] in drop.modes
-            return bool(int.from_bytes(tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & drop.mask)
-
-        return [drop for drop in DROPS.get(tile, ()) if is_check(drop)]
+        if tables is None:
+            return is_drop_check(self.settings, drop)
+        return bool(int.from_bytes(tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & drop.mask)
 
     def can_set(self, option: str) -> bool:
         """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while a game is read: its
@@ -1433,7 +1449,7 @@ class Tracker:
             return int.from_bytes(memory[table][room * 2 : room * 2 + 2], "little")
 
         collected = {name for name, check in checks.items() if any(word(table, room) & mask for table, room, mask in check["flags"])}
-        collected |= {drop.name for drops in DROPS.values() for drop in drops if word(drop.kind, drop.room) & drop.mask}
+        collected |= {drop.name for drops in (*DROPS.values(), *CAVE_DROPS.values()) for drop in drops if word(drop.kind, drop.room) & drop.mask}
         collected |= {check.name for check in overworld.CHECKS.values() if word(check.table, check.word) & check.mask}
         if collected != self.progress.collected:
             # The game's state replaces checks that were clicked by hand

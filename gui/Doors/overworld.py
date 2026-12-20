@@ -14,6 +14,7 @@ it is drawn PICTURE_WIDTH by PICTURE_HEIGHT whatever its size (gui/Doors/picture
 """
 
 import dataclasses
+import functools
 import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -24,13 +25,14 @@ from typing import Any
 from data.interior_rooms import interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
 from gui.Doors import drawing, entrance_shuffle, hover, overworld_reach, seed_settings, style
+from gui.Doors.checks import CAVE_DROPS, Drop
 from gui.Doors.door_icons import ICON_ROWS
 from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, STARTING_HOUSE, UNSHUFFLED_TARGETS
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
 from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
-from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
+from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER, is_drop_check
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
 from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE, WAY_IN_TEXTS
 from gui.Doors.seed_map import DROP_LANDINGS
@@ -347,24 +349,34 @@ def _cave_regions_walked_to(first_region: str) -> dict[str, int]:
     return regions_crossed
 
 
-def _locations_by_entrance() -> dict[str, list[str]]:
-    """Entrance -> the locations in the cave or house it leads to in the original game, by the randomizer's names.
+def _entrances_of_cave_regions() -> dict[str, str]:
+    """Region of a cave or house -> the entrance that what is in the region is shown at.
 
-    A location that more than one entrance leads to is listed for the entrance that needs the fewest regions crossed
-    to get to it, and for the first of those in ENTRANCES if several need the same number. The dungeons' entrances
-    are not listed."""
-    closest: dict[str, tuple[int, str]] = {}  # location -> (regions crossed, entrance)
+    A region that more than one entrance leads to has the entrance that needs the fewest regions crossed to get to
+    it, and the first of those in ENTRANCES if several need the same number. The regions are in the order the
+    entrances lead to them."""
+    closest: dict[str, tuple[int, str]] = {}  # region -> (regions crossed, entrance)
     for entrance in ENTRANCES:
         first_region = _cave_region_entered(entrance)
         if first_region is None:
             continue
         for region, crossed in _cave_regions_walked_to(first_region).items():
-            for location in CAVE_REGIONS[region].locations:
-                if location.name not in closest or crossed < closest[location.name][0]:
-                    closest[location.name] = (crossed, entrance)
+            if region not in closest or crossed < closest[region][0]:
+                closest[region] = (crossed, entrance)
+    return {region: entrance for region, (_crossed, entrance) in closest.items()}
+
+
+ENTRANCES_OF_CAVE_REGIONS = _entrances_of_cave_regions()
+
+
+def _locations_by_entrance() -> dict[str, list[str]]:
+    """Entrance -> the locations in the cave or house it leads to in the original game, by the randomizer's names:
+    those of the regions that ENTRANCES_OF_CAVE_REGIONS has at the entrance. The dungeons' entrances are not
+    listed."""
     by_entrance: dict[str, list[str]] = {}
-    for location, (_crossed, entrance) in closest.items():
-        by_entrance.setdefault(entrance, []).append(location)
+    for region, entrance in ENTRANCES_OF_CAVE_REGIONS.items():
+        for location in CAVE_REGIONS[region].locations:
+            by_entrance.setdefault(entrance, []).append(location.name)
     return by_entrance
 
 
@@ -490,7 +502,44 @@ MEDALLION_SPOTS = tuple(
 )
 
 # What the mouse can be over on the map
-Spot = Entrance | Check | MedallionSpot
+def _drops_by_entrance() -> dict[str, tuple[Drop, ...]]:
+    """Entrance -> the pots and the enemies that a seed can make checks of, in the cave or house it leads to in the
+    original game: those of the regions that ENTRANCES_OF_CAVE_REGIONS has at the entrance."""
+    by_entrance: dict[str, list[Drop]] = {}
+    for region, entrance in ENTRANCES_OF_CAVE_REGIONS.items():
+        by_entrance.setdefault(entrance, []).extend(CAVE_DROPS.get(region, ()))
+    return {entrance: tuple(drops) for entrance, drops in by_entrance.items() if drops}
+
+
+DROPS_BY_ENTRANCE = _drops_by_entrance()
+assert sum(map(len, DROPS_BY_ENTRANCE.values())) == sum(map(len, CAVE_DROPS.values()))
+# Interior that only one entrance leads to, by display name -> those of its cave or house. With the entrances
+# shuffled, where the others are is not known: several entrances lead to an interior of their kind
+DROPS_BY_INTERIOR = {
+    interior: drops
+    for entrance, drops in DROPS_BY_ENTRANCE.items()
+    if (interior := INTERIOR_NAMES[ENTRANCES[entrance].own_interior]) in SINGLE_INTERIORS
+}
+# Entrance -> the number of rows its group of checks has
+CHECK_ROWS_BY_ENTRANCE = {check.entrance: check.rows_in_group for check in CHECKS.values() if check.entrance is not None}
+
+
+@dataclass(frozen=True)
+class DropCount:
+    """The number of a cave's pots, or of its enemies, that are checks not collected yet, with a pot or a skull
+    before it: as a room of a dungeon has it. It is drawn above the cave's group of checks, at its entrance in the
+    original game."""
+
+    entrance: str  # that entrance
+    kind: str  # "pot" or "enemy"
+    in_dark_world: bool
+    x: float  # the entrance's position
+    y: float
+    rows_in_group: int  # the number of rows the group of checks has
+    line: int  # the count's place among the entrance's counts, from 0 for the lowest
+
+
+Spot = Entrance | Check | MedallionSpot | DropCount
 
 
 def nearest_entrance(
@@ -541,14 +590,26 @@ class Overworld:
         # More of those entrances, which the player can only walk to as a bunny
         self.bunny_ways_out_of_dungeons: frozenset[str] = frozenset()
         self.done_in_dungeons: frozenset[str] = frozenset()
-        # Gives each dungeon's counts of checks, by the dungeon's name, for dungeon_counts. Set by the tracker, which
+        # Gives each dungeon's counts of checks, by the dungeon's name, for map_counts. Set by the tracker, which
         # has the dungeons' maps
         self.dungeon_check_counts: Callable[[], Mapping[str, CheckCounts]] = dict
+        # Says whether a pot or an enemy is a check in the seed. Set by the tracker, which goes by the game's own
+        # tables once a game has been read
+        self.is_drop_check: Callable[[Drop], bool] = functools.partial(is_drop_check, settings)
         # Gives the supertile that each way into a dungeon comes into, by its name in DUNGEON_WAYS_IN, for those a
         # dungeon's map has as an entrance: for interior_preview. Set by the tracker
         self.dungeon_way_in_tiles: Callable[[], Mapping[str, tuple[int, int]]] = dict
         # Gives GraphModel.ways_in_joined of each dungeon's map, in a set order, for cave_lines. Set by the tracker
         self.dungeon_ways_in_joined: Callable[[], Sequence[Mapping[str, frozenset[str]]]] = list
+
+    def drop_checks(self, entrance: str, kind: str) -> list[Drop]:
+        """The pots ("pot") or the enemies ("enemy") that are checks in the seed, collected or not, in the cave or
+        house that an entrance leads to in the original game."""
+        return [drop for drop in DROPS_BY_ENTRANCE.get(entrance, ()) if drop.kind == kind and self.is_drop_check(drop)]
+
+    def has_drops_left(self, interior: str | None) -> bool:
+        """Whether an interior's cave or house has a pot or an enemy that is a check not collected yet."""
+        return any(drop.name not in self.progress.collected and self.is_drop_check(drop) for drop in DROPS_BY_INTERIOR.get(interior, ()))
 
     def leads_to(self, entrance: str) -> str | None:
         """What an entrance leads to: the name of an interior, or one of KINDS. None if the seed shuffles the entrance
@@ -994,15 +1055,16 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
     or below the entrance of its dungeon. A check in a cave or a house is drawn in its group above its entrance:
     rows of squares, each touching the next. Each row is centred on the entrance, and moved sideways as far as it
     takes to keep every square of it inside the picture of the entrance's world. The group is moved down for that.
-    A group in CHECK_GROUP_OFFSETS is moved by its offset instead."""
+    A group in CHECK_GROUP_OFFSETS is moved by its offset instead. A cave's count of pots or of enemies is a line
+    above its group, or where the group would be."""
     x, y = picture_point(spot.in_dark_world, spot.x, spot.y)
     if isinstance(spot, MedallionSpot):
         return x, y + spot.below_entrance
-    if isinstance(spot, Entrance) or spot.row_length == 0:
+    if isinstance(spot, Entrance) or (isinstance(spot, Check) and spot.row_length == 0):
         return x, y
     world_left, world_top = picture_point(spot.in_dark_world, 0, 0)
     world_right = world_left + PICTURE_WORLD_SIDE
-    row_width = spot.row_length * CHECK_SIDE
+    row_width = DROP_COUNT_WIDTH if isinstance(spot, DropCount) else spot.row_length * CHECK_SIDE
     # The lowest row is CHECK_ROW_ABOVE_ENTRANCE above the entrance, and the others are above it
     row_left = x - row_width / 2
     group_top = y - CHECK_ROW_ABOVE_ENTRANCE - (spot.rows_in_group - 0.5) * CHECK_SIDE
@@ -1012,6 +1074,12 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
         row_left, group_top = row_left + moved_right, group_top + moved_down
     else:
         row_left, group_top = min(max(row_left, world_left), world_right - row_width), max(group_top, world_top)
+    if isinstance(spot, DropCount):
+        # Its lines are above the group's top row, or under the entrance where that is past the top of the picture
+        from_group = (spot.line + 0.5) * DUNGEON_COUNT_HEIGHT
+        above = group_top - DROP_COUNT_ABOVE_CHECKS - from_group
+        fits_above = above - DUNGEON_COUNT_HEIGHT / 2 >= world_top
+        return row_left + row_width / 2, above if fits_above else y + CHECK_ROW_ABOVE_ENTRANCE + from_group
     rows_above = spot.rows_in_group - 1 - spot.rows_under
     return row_left + (spot.place_in_row + 0.5) * CHECK_SIDE, group_top + (rows_above + 0.5) * CHECK_SIDE
 
@@ -1049,8 +1117,11 @@ class Marker:
 
 def has_something_inside(overworld: Overworld, interior: str | None) -> bool:
     """Whether what an entrance leads to has something for the player: a dungeon, a cave with another entrance, or
-    a check that is not collected. interior: as Overworld.leads_to gives it."""
-    return interior in INTERIORS_THAT_LEAD_ON or not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected
+    a check that is not collected, a pot or an enemy that is one included. interior: as Overworld.leads_to gives
+    it."""
+    if interior in INTERIORS_THAT_LEAD_ON or not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected:
+        return True
+    return overworld.has_drops_left(interior)
 
 
 def is_cleared(overworld: Overworld, entrance: Entrance) -> bool:
@@ -1376,7 +1447,7 @@ class MapIcon:
     x: float  # the icon's centre
     y: float
     side: float  # of the square the picture is drawn in, as large as fits with its own proportions, in the middle
-    # Of kind "item", or "entrance_icon" for the icon an entrance is marked with
+    # Of kind "item", "entrance_icon" for the icon an entrance is marked with, or "icon" before a cave's count
     picture: drawing.Picture
     disc: DoorLook | None = None  # a circle drawn behind the picture, with the same centre. None: there is none
     is_under_mouse: bool = False  # as Marker's
@@ -1409,7 +1480,8 @@ DUNGEON_COUNT_FONT_FILE = Path(__file__).parent.parent.parent / "data" / "fonts"
 @dataclass(frozen=True)
 class MapText:
     """A line of text drawn on the map. A line of a dungeon's counts: its checks as collected/in logic/out of logic,
-    or under that how many of its doors not linked yet the player can go out by. Or the name of the interior that the
+    or under that how many of its doors not linked yet the player can go out by. Or a cave's count of pots or of
+    enemies. Or the name of the interior that the
     entrance under the mouse leads to. Everything is in picture pixels."""
 
     x: float  # the text's centre
@@ -1473,25 +1545,73 @@ def _dungeon_count_lines(overworld: Overworld) -> list[tuple[MapText, MapIcon]]:
         # Counts above their entrance go up from the position, so that the second line is not on the entrance
         top = y - (len(lines) - 1) * DUNGEON_COUNT_HEIGHT if below_entrance < 0 else y
         for place, (picture, text) in enumerate(lines):
-            text_width = DUNGEON_COUNT_HEIGHT * CHARACTER_WIDTH * len(text)
-            left = x - (DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width) / 2
-            line_y = top + place * DUNGEON_COUNT_HEIGHT
-            text_x = left + DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width / 2
-            icon = MapIcon(left + DUNGEON_COUNT_PICTURE_SIDE / 2, line_y, DUNGEON_COUNT_PICTURE_SIDE, drawing.Picture("item", picture))
-            # The digits' middle is level with the picture's
-            baseline = line_y + DUNGEON_COUNT_HEIGHT * DIGIT_HEIGHT / 2
-            drawn.append((MapText(text_x, baseline, text), icon))
+            drawn.append(_count_line(x, top + place * DUNGEON_COUNT_HEIGHT, drawing.Picture("item", picture), text))
     return drawn
 
 
-def dungeon_counts(overworld: Overworld) -> list[MapText]:
-    """The text of each line of the dungeons' counts, near each dungeon's entrance in the original game."""
-    return [count for count, _icon in _dungeon_count_lines(overworld)]
+def _count_line(x: float, y: float, picture: drawing.Picture, text: str, colour: str = "white", growth: float = 0) -> tuple[MapText, MapIcon]:
+    """A line of counts with the picture before it, centred together on (x, y). growth: how much larger the picture
+    is drawn, for the line under the mouse."""
+    text_width = DUNGEON_COUNT_HEIGHT * CHARACTER_WIDTH * len(text)
+    left = x - (DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width) / 2
+    text_x = left + DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width / 2
+    icon = MapIcon(left + DUNGEON_COUNT_PICTURE_SIDE / 2, y, DUNGEON_COUNT_PICTURE_SIDE + growth, picture, is_under_mouse=growth > 0)
+    # The digits' middle is level with the picture's
+    return MapText(text_x, y + DUNGEON_COUNT_HEIGHT * DIGIT_HEIGHT / 2, text, colour=colour), icon
 
 
-def dungeon_count_pictures(overworld: Overworld) -> list[MapIcon]:
-    """The picture before each line of dungeon_counts."""
-    return [icon for _count, icon in _dungeon_count_lines(overworld)]
+# The width that a cave's count is taken to have, to keep it inside the picture of its world: its picture and two
+# digits. And the gap between the lowest count and the cave's group of checks. Both in picture pixels
+DROP_COUNT_WIDTH = DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + 2 * DUNGEON_COUNT_HEIGHT * CHARACTER_WIDTH
+DROP_COUNT_ABOVE_CHECKS = 1
+DROP_COUNT_KINDS = ("enemy", "pot")  # from the lowest line up
+
+
+def drop_counts_drawn(overworld: Overworld) -> list[DropCount]:
+    """The caves' counts that are drawn: one for each cave's enemies and one for its pots, where the seed makes
+    checks of any. None if the Checks setting is off, and with the Hide Cleared Icons setting on none that is down
+    to 0."""
+    if not overworld.settings["show_checks"]:
+        return []
+    hide_cleared = overworld.settings["hide_cleared"]
+    drawn = []
+    for name in DROPS_BY_ENTRANCE:
+        entrance = ENTRANCES[name]
+        line = 0
+        for kind in DROP_COUNT_KINDS:
+            drops = overworld.drop_checks(name, kind)
+            if drops and not (hide_cleared and all(drop.name in overworld.progress.collected for drop in drops)):
+                drawn.append(DropCount(name, kind, entrance.in_dark_world, entrance.x, entrance.y, CHECK_ROWS_BY_ENTRANCE.get(name, 0), line))
+                line += 1
+    return drawn
+
+
+def drops_left(overworld: Overworld, count: DropCount) -> list[Drop]:
+    """The pots or enemies that a cave's count counts: those that are checks not collected yet."""
+    return [drop for drop in overworld.drop_checks(count.entrance, count.kind) if drop.name not in overworld.progress.collected]
+
+
+def _drop_count_lines(overworld: Overworld, under_mouse: Spot | None) -> list[tuple[MapText, MapIcon]]:
+    """Each of the caves' counts as a line with its picture: see DropCount. One down to 0 is in the grey of a
+    collected check."""
+    drawn = []
+    for count in drop_counts_drawn(overworld):
+        number_left = len(drops_left(overworld, count))
+        colour = "white" if number_left else style.CHECK_COLLECTED.fill
+        growth = HOT_CHECK_GROWTH if count == under_mouse else 0
+        drawn.append(_count_line(*spot_picture_point(count), drawing.COUNT_PICTURES[count.kind], str(number_left), colour, growth))
+    return drawn
+
+
+def map_counts(overworld: Overworld, under_mouse: Spot | None) -> list[MapText]:
+    """The text of each line of counts on the map: the dungeons', near each dungeon's entrance in the original
+    game, and the caves' counts of pots and enemies."""
+    return [count for count, _icon in (*_dungeon_count_lines(overworld), *_drop_count_lines(overworld, under_mouse))]
+
+
+def map_count_pictures(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
+    """The picture before each line of map_counts."""
+    return [icon for _count, icon in (*_dungeon_count_lines(overworld), *_drop_count_lines(overworld, under_mouse))]
 
 
 # The interior that the entrance under the mouse leads to is shown in a box by its marker. The longer side of its
@@ -1661,6 +1781,8 @@ def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:
         return hover.check_text(overworld.progress, under_mouse.name)
     if isinstance(under_mouse, MedallionSpot):
         return f"{under_mouse.name} medallion: {dict(MEDALLION_CHOICES)[overworld.settings[under_mouse.setting]]}"
+    if isinstance(under_mouse, DropCount):
+        return f"{under_mouse.entrance}: {hover.drops_text(drops_left(overworld, under_mouse)) or 'none left'}"
     leads_to = overworld.leads_to(under_mouse.name)
     icon = overworld.icon_at(under_mouse.name)
     notes = [*([f"leads to {leads_to}"] if leads_to is not None else []), *([f"marked {icon}"] if icon is not None else [])]
@@ -1681,7 +1803,7 @@ def spot_at(overworld: Overworld, view_x: float, view_y: float, view: View) -> S
         return None
     mouse_x, mouse_y = fitted.picture_point(view_x, view_y)
     closest, closest_distance = None, float(CLICK_REACH)
-    for spot in (*entrances_drawn(overworld), *checks_drawn(overworld), *MEDALLION_SPOTS):
+    for spot in (*entrances_drawn(overworld), *checks_drawn(overworld), *MEDALLION_SPOTS, *drop_counts_drawn(overworld)):
         x, y = spot_picture_point(spot)
         distance = math.hypot(mouse_x - x, mouse_y - y)
         if distance <= closest_distance:

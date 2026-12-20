@@ -762,7 +762,7 @@ function drawOverworld() {
     }
     view.icons.filter(drawnNow).forEach(drawMapIcon);
   }
-  view.dungeonCounts.forEach(drawMapText);
+  view.counts.forEach(drawMapText);
   drawPlayer(view.player, view.playerHead);
   // What the entrance under the mouse leads to, on top of everything else
   const preview = view.interiorPreview;
