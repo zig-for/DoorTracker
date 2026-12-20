@@ -54,6 +54,8 @@ SAME_WORLD_CAVES = tuple(frozenset(_ENTRANCE_OF_TARGET[way_out] for way_out in c
 # An inverted seed has the interiors of these two entrances behind each other's, where it does not shuffle them
 # (is_atgt_swapped in the randomizer)
 INVERTED_SWAP = ("Ganons Tower", "Agahnims Tower")
+# The house the player starts in, in a seed that is not inverted and in one that is
+STARTING_HOUSE, INVERTED_STARTING_HOUSE = "Links House", "Big Bomb Shop"
 
 
 @dataclass(frozen=True)
@@ -106,8 +108,9 @@ class _Pools:
     it has done with the others. An interior is named here by the entrance it is behind where the seed does not
     shuffle it, as in the randomizer's pools: Rules.moved_interiors has those that are not behind their own."""
 
-    def __init__(self, linked_drops: bool):
+    def __init__(self, linked_drops: bool, house_kept: str | None):
         self.linked_drops = linked_drops  # a hole and the door of its cave are placed together
+        self.house_kept = house_kept  # the house the player starts in, if the seed does not shuffle it
         self.same_world_caves = list(SAME_WORLD_CAVES)
         self.entrances_left = set(UNSHUFFLED_TARGETS)
         self.interiors_left = set(UNSHUFFLED_TARGETS)
@@ -162,8 +165,11 @@ class _Pools:
 
     def shuffle(self, among: Iterable[str]) -> None:
         """do_main_shuffle: the holes among these as shuffle_holes has them, and the doors among them lead to each
-        other's interiors."""
+        other's interiors. The house the player starts in stays behind its own entrance (do_links_house), unless
+        the seed shuffles it."""
         among = list(among)
+        if self.house_kept in among and self.house_kept in self.interiors_left:
+            self.keep([self.house_kept])
         self.shuffle_holes(among)
         self.place(*self.left(among))
 
@@ -181,11 +187,11 @@ def rules(settings: Mapping[str, Any], dark_entrances: frozenset[str]) -> Rules:
         "enemy_drop": enemy_drops_are_checks and settings["enemy_shuffle"],
     }
     conditions_held = frozenset(condition for condition, holds in conditions.items() if holds)
-    return _rules(settings["entrance_shuffle"], settings["mode"], dark_entrances, conditions_held)
+    return _rules(settings["entrance_shuffle"], settings["mode"], settings["shuffle_links_house"], dark_entrances, conditions_held)
 
 
 @cache
-def _rules(shuffle: str, mode: str, dark_entrances: frozenset[str], conditions_held: frozenset[str]) -> Rules:
+def _rules(shuffle: str, mode: str, shuffles_house: bool, dark_entrances: frozenset[str], conditions_held: frozenset[str]) -> Rules:
     """conditions_held: the conditions that hold, of those a pool that stays unshuffled names. The pool is shuffled if
     one of its conditions holds: do_vanilla_connect has what each means."""
     everything = frozenset(UNSHUFFLED_TARGETS)
@@ -193,7 +199,8 @@ def _rules(shuffle: str, mode: str, dark_entrances: frozenset[str], conditions_h
         return Rules({entrance: frozenset({entrance}) for entrance in everything}, everything, {}, {}, False, True, (), {})
     type_rules: dict[str, Any] = EntranceShuffle2.modes[shuffle]
     linked_drops = type_rules.get("keep_drops_together", "on") == "on"
-    pools = _Pools(linked_drops)
+    starting_house = INVERTED_STARTING_HOUSE if mode == "inverted" else STARTING_HOUSE
+    pools = _Pools(linked_drops, None if shuffles_house else starting_house)
     moved_interiors = dict(zip(INVERTED_SWAP, reversed(INVERTED_SWAP), strict=True)) if mode == "inverted" else {}
 
     def moved(name: str) -> str:
@@ -252,7 +259,7 @@ def _rules(shuffle: str, mode: str, dark_entrances: frozenset[str], conditions_h
         elif special == "old_man_cave_east":
             # do_old_man_cave_exit: the pool names an exit, which goes behind one of the doors that are left
             interiors = [interior_with_exit(way_out) for way_out in pool["entrances"] if interior_with_exit(way_out) in pools.interiors_left]
-            pools.place(sorted(pools.entrances_left - HOLES), interiors, uses_entrances=False)
+            pools.place(sorted(pools.entrances_left - HOLES - {pools.house_kept}), interiors, uses_entrances=False)
         elif special == "limited":
             # do_limited_shuffle: these entrances lead to the interiors that the pool's options are exits of. The one
             # type with such a pool has as many of those left as it has of these entrances, so none is placed later

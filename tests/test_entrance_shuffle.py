@@ -13,8 +13,8 @@ DESERT = ("Desert Palace Entrance (South)", "Desert Palace Entrance (East)", "De
 SHUFFLED_TYPES = [shuffle for shuffle, _label in entrance_shuffle.TYPES if shuffle != entrance_shuffle.VANILLA]
 
 
-def new_overworld(shuffle, mode="open"):
-    return Overworld({**options.DEFAULT_SETTINGS, "entrance_shuffle": shuffle, "mode": mode}, Progress())
+def new_overworld(shuffle, mode="open", **settings):
+    return Overworld({**options.DEFAULT_SETTINGS, "entrance_shuffle": shuffle, "mode": mode, **settings}, Progress())
 
 
 @pytest.mark.parametrize("shuffle", SHUFFLED_TYPES)
@@ -37,9 +37,12 @@ def test_an_entrance_that_the_type_does_not_shuffle_leads_to_its_own_interior_an
     assert not model.record("Chicken House", "Kakariko Shop") and not model.mark("Chicken House", "Hammer")
     # What is behind it counts as found, with nothing recorded
     assert "Chicken House" in model.reached().connected_locations and model.found == {}
-    # A standard seed keeps the way from the player's house to the castle
-    assert "Links House" not in {entrance.name for entrance in overworld.entrances_drawn(new_overworld("crossed", "standard"))}
-    assert "Links House" in {entrance.name for entrance in overworld.entrances_drawn(new_overworld("crossed"))}
+    # The house the player starts in is shuffled only in a seed that says so
+    for mode, house in (("open", "Links House"), ("inverted", "Big Bomb Shop")):
+        for shuffles_house in (False, True):
+            crossed = new_overworld("crossed", mode, shuffle_links_house=shuffles_house)
+            assert crossed.is_shuffled(house) == shuffles_house and crossed.is_shuffled("Chicken House")
+            assert (house in crossed.interiors_offered("Chicken House")) == shuffles_house
 
 
 def test_the_picker_offers_an_entrance_only_what_its_type_can_put_behind_it():

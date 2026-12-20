@@ -74,6 +74,9 @@ DEFAULTS: dict[str, Any] = {
     # The randomizer's shuffle setting, one of entrance_shuffle.TYPES: which overworld entrances lead to other
     # interiors than their own. Where such an entrance leads is unknown until it is found (gui/Doors/overworld.py)
     "entrance_shuffle": entrance_shuffle.VANILLA,
+    # The randomizer's shufflelinks: the house the player starts in is shuffled with the entrances around it.
+    # Otherwise it is behind its own entrance, whatever the type of entrance shuffle
+    "shuffle_links_house": False,
     "trap_door_shuffle": False,  # door_type_mode is "all" or "chaos"
     "trap_door_mode": "optional",  # one of TRAP_DOOR_MODES
     "pottery_mode": "none",  # one of POTTERY

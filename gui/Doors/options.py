@@ -69,6 +69,7 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     Option("item_functionality", "Item Functionality", choices=ITEM_FUNCTIONALITY),
                     Option("boss_shuffle", "Boss Shuffle", "Off: each boss room has its own boss"),
                     Option("entrance_shuffle", "Entrance Shuffle", "Vanilla: every overworld entrance leads to its original interior", choices=TYPES),
+                    Option("shuffle_links_house", "Shuffle Link's House", "Off: Entrance Shuffle leaves the house the player starts in behind its own entrance"),
                     Option("crystals_gt", "Ganon's Tower Crystals", choices=CRYSTAL_COUNTS),
                     Option("open_pyramid", "Open Pyramid", "Off: the pyramid's hole opens once Agahnim is beaten in Ganon's Tower"),
                     Option("decoupled_doors", "Decoupled Doors"),

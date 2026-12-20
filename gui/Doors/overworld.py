@@ -25,7 +25,7 @@ from data.interior_rooms import interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
 from gui.Doors import drawing, entrance_shuffle, hover, overworld_reach, seed_settings, style
 from gui.Doors.door_icons import ICON_ROWS
-from gui.Doors.entrance_shuffle import INVERTED_SWAP, UNSHUFFLED_TARGETS
+from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, STARTING_HOUSE, UNSHUFFLED_TARGETS
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
 from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
@@ -226,7 +226,6 @@ SANCTUARY_DOOR = (ORIGINAL_LOBBIES[SANCTUARY_ENTRANCE], DUNGEON_WAY_IN_REGIONS[S
 assert overworld_reach.region_with_exit(SANCTUARY_DOOR[0]) == SANCTUARY_ROOM
 # The entrance of the house the player starts in, which is also the house's name as an interior. In an inverted seed
 # they start in the bomb shop
-STARTING_HOUSE, INVERTED_STARTING_HOUSE = "Links House", "Big Bomb Shop"
 assert {STARTING_HOUSE, INVERTED_STARTING_HOUSE} <= SINGLE_INTERIORS
 INVERTED_TARGETS = UNSHUFFLED_TARGETS | dict(zip(INVERTED_SWAP, (UNSHUFFLED_TARGETS[entrance] for entrance in reversed(INVERTED_SWAP)), strict=True))
 # The two places the player starts at inside in an inverted seed have a door out only in one: region -> that exit.

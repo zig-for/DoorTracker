@@ -604,7 +604,7 @@ def test_the_desktop_picker_has_a_button_for_each_choice(window):
     model.settings["entrance_shuffle"] = "crossed"
     model.record("Lumberjack House", "Fairy")
     model.record(SHOP, WELL_CAVE)
-    model.record("Links House", castle_east)
+    model.record("Brewery", castle_east)
     assert model.interiors_found() == {WELL_CAVE, castle_east}
 
     def buttons_of(already_found):
@@ -744,7 +744,7 @@ def test_hide_cleared_icons_leaves_out_collected_checks_and_found_entrances_with
     model.settings["hide_cleared"] = True
     entrances, checks = drawn()
     # An entrance that has not been found stays
-    assert SHOP not in entrances and {WELL_CAVE, "Library", "Links House"} <= entrances
+    assert SHOP not in entrances and {WELL_CAVE, "Library", "Chicken House"} <= entrances
     assert "Maze Race" not in checks and "Link's House" in checks
     # What is hidden is not under the mouse either
     assert overworld.spot_at(model, *view_point_of(ENTRANCES[SHOP]), VIEW) != ENTRANCES[SHOP]
@@ -987,6 +987,7 @@ def test_an_inverted_seed_starts_in_the_dark_world_and_the_player_is_a_bunny_in_
 
 def test_in_a_seed_with_entrance_shuffle_only_an_entrance_that_was_found_leads_anywhere():
     shuffled = shuffled_overworld()
+    shuffled.settings["shuffle_links_house"] = True
 
     def colours_of(check):
         return {square.check: square.colours for square in overworld.check_squares(shuffled, None)}[check]
