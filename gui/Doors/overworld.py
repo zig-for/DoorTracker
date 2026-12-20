@@ -983,6 +983,12 @@ class CaveLine:
     edge_width: float = CAVE_LINE_WIDTH + 2 * CAVE_LINE_EDGE
 
 
+def cave_line_groups(lines: Sequence[CaveLine]) -> list[list[CaveLine]]:
+    """cave_lines' lines, each cave's or dungeon's together. A UI draws the edges of all of a group's lines and then
+    the lines themselves, so that lines that meet have one edge around them and none between them."""
+    return [list(group) for _colour, group in itertools.groupby(lines, key=lambda line: line.colour)]
+
+
 def _dungeons_as_caves(overworld: Overworld) -> list[dict[str, frozenset[str]]]:
     """Each dungeon's map as CAVES_WITH_SEVERAL_INTERIORS has a cave: the interior of each of its entrances -> the
     interiors of the others that the map leads to from it."""

@@ -104,17 +104,19 @@ class OverworldPage(QWidget):
             brush.setTransform(QTransform.fromTranslate(tile_left, tile_top).scale(1 / pixmap_pixels_per_picture_pixel, 1 / pixmap_pixels_per_picture_pixel))
             painter.fillRect(QRectF(*fill.filled), brush)
         painter.drawPixmap(QRectF(*overworld.PICTURE_WITH_BORDER), world_picture, QRectF(world_picture.rect()))
-        for line in overworld.cave_lines(model, self._spot_under_mouse):
-            ends = QLineF(line.x, line.y, line.other_x, line.other_y)
-            arrowhead = QPolygonF([QPointF(*corner) for corner in line.arrowhead])
-            # The line and its arrowhead in the colour of their edge, wider, and then in their own colour on top
-            for colour, width, arrowhead_outline in ((line.edge, line.edge_width, line.edge_width - line.width), (line.colour, line.width, 0)):
-                painter.setPen(QPen(QColor(colour), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                painter.drawLine(ends)
-                # A pen of width 0 would still draw a line one pixel wide
-                painter.setPen(QPen(QColor(colour), arrowhead_outline) if arrowhead_outline else Qt.PenStyle.NoPen)
-                painter.setBrush(QColor(colour))
-                painter.drawPolygon(arrowhead)
+        for group in overworld.cave_line_groups(overworld.cave_lines(model, self._spot_under_mouse)):
+            # The group's lines and their arrowheads in the colour of their edge, wider, and then all of them in
+            # their own colour on top: lines that meet have no edge between them
+            for is_edge in (True, False):
+                for line in group:
+                    colour = QColor(line.edge if is_edge else line.colour)
+                    width, arrowhead_outline = (line.edge_width, line.edge_width - line.width) if is_edge else (line.width, 0)
+                    painter.setPen(QPen(colour, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    painter.drawLine(QLineF(line.x, line.y, line.other_x, line.other_y))
+                    # A pen of width 0 would still draw a line one pixel wide
+                    painter.setPen(QPen(colour, arrowhead_outline) if arrowhead_outline else Qt.PenStyle.NoPen)
+                    painter.setBrush(colour)
+                    painter.drawPolygon(QPolygonF([QPointF(*corner) for corner in line.arrowhead]))
         squares = overworld.check_squares(model, self._spot_under_mouse)
         markers = overworld.markers(model, self._spot_under_mouse)
         icons = overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)

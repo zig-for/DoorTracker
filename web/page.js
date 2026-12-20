@@ -692,23 +692,27 @@ function drawOverworld() {
     context.drawImage(image, ...view.pictureWithBorder);
   }
   context.lineCap = "round";
-  for (const line of view.caveLines) {
-    const arrowhead = new Path2D();
-    line.arrowhead.forEach(([x, y], corner) => (corner ? arrowhead.lineTo(x, y) : arrowhead.moveTo(x, y)));
-    arrowhead.closePath();
-    // The line and its arrowhead in the colour of their edge, wider, and then in their own colour on top
-    for (const [colour, width, arrowheadOutline] of [[line.edge, line.edge_width, line.edge_width - line.width], [line.colour, line.width, 0]]) {
-      context.strokeStyle = context.fillStyle = colour;
-      context.lineWidth = width;
-      context.beginPath();
-      context.moveTo(line.x, line.y);
-      context.lineTo(line.other_x, line.other_y);
-      context.stroke();
-      context.fill(arrowhead);
-      // A canvas ignores a line width of 0 and keeps the one before
-      if (arrowheadOutline) {
-        context.lineWidth = arrowheadOutline;
-        context.stroke(arrowhead);
+  for (const group of view.caveLineGroups) {
+    // The group's lines and their arrowheads in the colour of their edge, wider, and then all of them in their own
+    // colour on top: lines that meet have no edge between them
+    for (const isEdge of [true, false]) {
+      for (const line of group) {
+        const arrowhead = new Path2D();
+        line.arrowhead.forEach(([x, y], corner) => (corner ? arrowhead.lineTo(x, y) : arrowhead.moveTo(x, y)));
+        arrowhead.closePath();
+        const arrowheadOutline = isEdge ? line.edge_width - line.width : 0;
+        context.strokeStyle = context.fillStyle = isEdge ? line.edge : line.colour;
+        context.lineWidth = isEdge ? line.edge_width : line.width;
+        context.beginPath();
+        context.moveTo(line.x, line.y);
+        context.lineTo(line.other_x, line.other_y);
+        context.stroke();
+        context.fill(arrowhead);
+        // A canvas ignores a line width of 0 and keeps the one before
+        if (arrowheadOutline) {
+          context.lineWidth = arrowheadOutline;
+          context.stroke(arrowhead);
+        }
       }
     }
   }

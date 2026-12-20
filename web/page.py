@@ -593,7 +593,10 @@ class Page:
                 "pictureWithBorder": overworld.PICTURE_WITH_BORDER,
                 "fillsPastPicture": [dataclasses.asdict(fill) for fill in overworld.fills_past_picture(overworld.View(*view))],
                 "worldPictures": world_paths(model.is_inverted),
-                "caveLines": [dataclasses.asdict(line) for line in overworld.cave_lines(model, self._spot_under_mouse)],
+                "caveLineGroups": [
+                    [dataclasses.asdict(line) for line in group]
+                    for group in overworld.cave_line_groups(overworld.cave_lines(model, self._spot_under_mouse))
+                ],
                 "checks": checks,
                 "dots": dots,
                 "icons": [
