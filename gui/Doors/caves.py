@@ -291,9 +291,8 @@ def _check_side(scale: float) -> float:
 
 
 def _door_radius(scale: float) -> float:
-    """Of a door's dot: as large in its room as a door's dot is in a dungeon's room, and no smaller than one is
-    there."""
-    return max(style.DOOR_RADIUS * SUPERTILE / THUMB * scale, style.DOOR_RADIUS)
+    """Of a door's dot: it is as wide as a check's square."""
+    return _check_side(scale) / 2
 
 
 Spot = Drop | Door  # what the mouse can be over
