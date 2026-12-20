@@ -899,15 +899,35 @@ class Marker:
     is_under_mouse: bool = False  # the one the mouse is over is drawn on top of everything else on the map
 
 
+def has_something_inside(overworld: Overworld, interior: str | None) -> bool:
+    """Whether what an entrance leads to has something for the player: a dungeon, a cave with another entrance, or
+    a check that is not collected. interior: as Overworld.leads_to gives it."""
+    return interior in INTERIORS_THAT_LEAD_ON or not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected
+
+
+def is_cleared(overworld: Overworld, entrance: Entrance) -> bool:
+    """Whether an entrance has been found and has nothing left inside. One found to be a dark room is not: what is
+    in it is not known."""
+    interior = overworld.leads_to(entrance.name)
+    return interior is not None and interior != DARK_ROOM and not has_something_inside(overworld, interior)
+
+
 def entrances_drawn(overworld: Overworld) -> list[Entrance]:
-    """The entrances that have a marker: all of them in a seed with entrance shuffle. None with it off, when every
-    entrance leads to its own interior."""
-    return list(overworld.entrances.values()) if overworld.settings["entrance_shuffle"] else []
+    """The entrances that have a marker: all of them in a seed with entrance shuffle, but for the cleared ones with
+    the Hide Cleared Icons setting on. None with entrance shuffle off, when every entrance leads to its own interior."""
+    if not overworld.settings["entrance_shuffle"]:
+        return []
+    hide_cleared = overworld.settings["hide_cleared"]
+    return [entrance for entrance in overworld.entrances.values() if not (hide_cleared and is_cleared(overworld, entrance))]
 
 
 def checks_drawn(overworld: Overworld) -> list[Check]:
-    """The checks that have a square: all of them if the Checks setting is on."""
-    return list(CHECKS.values()) if overworld.settings["show_checks"] else []
+    """The checks that have a square: all of them if the Checks setting is on, but for the collected ones with the
+    Hide Cleared Icons setting on."""
+    if not overworld.settings["show_checks"]:
+        return []
+    hide_cleared = overworld.settings["hide_cleared"]
+    return [check for check in CHECKS.values() if not (hide_cleared and check.name in overworld.progress.collected)]
 
 
 def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
@@ -931,7 +951,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         else:
             state = DoorState.OPEN if entrance.name in reached.exits else DoorState.BLOCKED
         look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else ())
-        if interior in INTERIORS_THAT_LEAD_ON or not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected:
+        if has_something_inside(overworld, interior):
             look = dataclasses.replace(look, fill=style.ENTRANCE_WITH_SOMETHING_INSIDE)
         if entrance == under_mouse:
             look = drawing.under_mouse(look)

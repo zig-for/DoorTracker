@@ -528,7 +528,7 @@ class OverworldMap:
 
     def option_changed(self, name: str) -> None:
         # The seed's settings: what the player can get to. COUNTED's: which pots and enemies the dungeons' counts have
-        if name in ("show_checks", "cave_lines", *seed_settings.DEFAULTS, *COUNTED.values()):
+        if name in ("show_checks", "hide_cleared", "cave_lines", *seed_settings.DEFAULTS, *COUNTED.values()):
             self.tracker.ui.overworld_changed()
 
     def save(self) -> dict[str, Any]:

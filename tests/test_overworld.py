@@ -658,6 +658,32 @@ def test_a_line_of_counts_is_centred_with_its_picture_and_level_with_it():
     assert icons[2].y < icons[3].y < tower_y
 
 
+def test_hide_cleared_icons_leaves_out_collected_checks_and_found_entrances_with_nothing_left_inside():
+    model = new_overworld()
+    # A shop has no check, the chicken house has one, and the library's cave leads on to another entrance
+    model.record(SHOP, "Shop")
+    model.record(WELL_CAVE, "Chicken House")
+    model.record("Library", "Old Man Cave (West)")
+    model.progress.collected.add("Maze Race")
+
+    def drawn():
+        entrances = {marker.entrance for marker in overworld.markers(model, None)}
+        return entrances, {square.check for square in overworld.check_squares(model, None)}
+
+    entrances, checks = drawn()
+    assert {SHOP, WELL_CAVE, "Library"} <= entrances and "Maze Race" in checks
+    model.settings["hide_cleared"] = True
+    entrances, checks = drawn()
+    # An entrance that has not been found stays
+    assert SHOP not in entrances and {WELL_CAVE, "Library", "Links House"} <= entrances
+    assert "Maze Race" not in checks and "Link's House" in checks
+    # What is hidden is not under the mouse either
+    assert overworld.spot_at(model, *view_point_of(ENTRANCES[SHOP]), VIEW) != ENTRANCES[SHOP]
+    # The entrance to the chicken house is cleared once its check is collected
+    model.progress.collected |= overworld.CHECKS_BY_INTERIOR["Chicken House"]
+    assert WELL_CAVE not in drawn()[0]
+
+
 def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():
     model = new_overworld()
     shop, well = ENTRANCES[SHOP], ENTRANCES[WELL_CAVE]
