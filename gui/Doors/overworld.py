@@ -1044,8 +1044,8 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
 
     A hole's marker is the triangle of a hole in a dungeon. An entrance that has been found is drawn like a linked
     door, in another colour if there is something inside: a dungeon, a cave with another entrance, or a check
-    that is not collected. Its outline is in the colour of a blocked door if the player cannot get to it. Any other is drawn like a door of a dungeon that is not linked yet: one the player can
-    go in by, one their items do not let them go in by, or one nothing found so far leads to. One found to be a
+    that is not collected. That colour is a blocked door's while the player cannot get to the entrance. Any other is
+    drawn like a door of a dungeon that is not linked yet: one the player can go in by, one their items do not let them go in by, or one nothing found so far leads to. One found to be a
     dark room has no marker: map_icons has a lamp there. One found to lead into a dungeon has a larger circle, which
     holds the dungeon's abbreviation as Marker.texts. One marked with an icon has a circle as large in the same
     colours, which holds the icon as Marker.icon: over the abbreviation if it has one, and in place of a dark room's
@@ -1065,10 +1065,8 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             state = DoorState.OPEN if entrance.name in reached.exits else DoorState.BLOCKED
         look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else ())
         if has_something_inside(overworld, interior):
-            look = dataclasses.replace(look, fill=style.ENTRANCE_WITH_SOMETHING_INSIDE)
-        if interior is not None and entrance.name not in reached.exits:
-            blocked = style.DOOR_STYLES[DoorState.BLOCKED]
-            look = dataclasses.replace(look, edge=blocked.fill, outline=blocked.outline)
+            fill = style.ENTRANCE_WITH_SOMETHING_INSIDE if entrance.name in reached.exits else style.BLOCKED
+            look = dataclasses.replace(look, fill=fill)
         if entrance == under_mouse:
             look = drawing.under_mouse(look)
         large_circle = dataclasses.replace(look, radius=large_marker_radius(entrance, under_mouse), corners=())

@@ -368,12 +368,16 @@ def test_the_markers_and_the_status_line_show_what_is_known():
     assert looks["Blinds Hideout"].fill != looks["Kings Grave"].fill
     # A hole's marker is a triangle and a door's is a circle
     assert looks["Pyramid Hole"].corners and not looks[SHOP].corners
-    # One that is found has the outline of a blocked door while the player cannot get to it
-    shuffled.record("Kings Grave", "Fairy")
-    looks = {marker.entrance: marker.look for marker in overworld.markers(shuffled, None)}
-    assert looks["Kings Grave"].edge == style.BLOCKED != looks[SHOP].edge and looks["Kings Grave"].fill == style.DOOR_LINKED
+    # One found to have something inside has a blocked door's colour while the player cannot get to it. One found to
+    # have nothing keeps its own
+    def fill_of_the_grave_leading_to(interior):
+        shuffled.record("Kings Grave", interior)
+        return next(marker.look.fill for marker in overworld.markers(shuffled, None) if marker.entrance == "Kings Grave")
+
+    assert fill_of_the_grave_leading_to("Chicken House") == style.BLOCKED
+    assert fill_of_the_grave_leading_to("Fairy") == style.DOOR_LINKED
     shuffled.progress = Progress(items=frozenset({"Titans Mitts", "Pegasus Boots"}))
-    assert next(marker.look.edge for marker in overworld.markers(shuffled, None) if marker.entrance == "Kings Grave") == looks[SHOP].edge
+    assert fill_of_the_grave_leading_to("Chicken House") == style.ENTRANCE_WITH_SOMETHING_INSIDE
     assert overworld.status_text(shuffled, ENTRANCES[SHOP]) == f"{SHOP}: leads to {WELL_CAVE}"
     assert overworld.status_text(shuffled, ENTRANCES["Blinds Hideout"]) == "Blinds Hideout"
     assert overworld.status_text(shuffled, None) == ""
