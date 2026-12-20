@@ -164,12 +164,6 @@ class OverworldPage(QWidget):
             for icon in icons:
                 if icon.is_under_mouse == is_under_mouse:
                     draw_icon(icon)
-        for outline in overworld.start_houses(model):
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            for colour, width in ((outline.edge, outline.edge_width), (outline.colour, outline.width)):
-                painter.setPen(QPen(QColor(colour), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-                for line in outline.lines:
-                    painter.drawPolyline([QPointF(x, y) for x, y in line])
         for text in overworld.dungeon_counts(model):
             draw_map_text(painter, text)
         player = overworld.player_on_picture(model)

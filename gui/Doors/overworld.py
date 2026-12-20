@@ -1010,6 +1010,11 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
     return row_left + (spot.place_in_row + 0.5) * CHECK_SIDE, group_top + (rows_above + 0.5) * CHECK_SIDE
 
 
+# The outline of a house, for a radius of 1: the marker of an entrance the player comes out of after starting the
+# game inside. It covers about what a circle of that radius does
+HOUSE_CORNERS: drawing.Corners = ((0.0, -1.4), (1.4, -0.1), (1.0, -0.1), (1.0, 1.1), (-1.0, 1.1), (-1.0, -0.1), (-1.4, -0.1))
+
+
 @dataclass(frozen=True)
 class Marker:
     """An entrance's dot on the map. Everything is in picture pixels."""
@@ -1063,7 +1068,8 @@ def checks_drawn(overworld: Overworld) -> list[Check]:
 def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     """The marker of each entrance in entrances_drawn.
 
-    A hole's marker is the triangle of a hole in a dungeon. An entrance that has been found is drawn like a linked
+    A hole's marker is the triangle of a hole in a dungeon. One of Overworld.start_entrances has the outline of a
+    house, as large as a marker that holds an icon. An entrance that has been found is drawn like a linked
     door, in another colour if there is something inside: a dungeon, a cave with another entrance, or a check
     that is not collected. That colour is a blocked door's while the player cannot get to the entrance. Any other is
     drawn like a door of a dungeon that is not linked yet: one the player can go in by, one their items do not let them go in by, or one nothing found so far leads to. One found to be a
@@ -1075,6 +1081,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     dungeon: a red chest if the player can have none of those checks."""
     reached = overworld.reached()
     interiors_with_lines_under_mouse = _interiors_with_lines_under_mouse(overworld, under_mouse)
+    start_entrances = set(overworld.start_entrances())
     drawn = []
     for entrance in entrances_drawn(overworld):
         interior = overworld.leads_to(entrance.name)
@@ -1084,13 +1091,14 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             state = DoorState.UNROUTED
         else:
             state = DoorState.OPEN if entrance.name in reached.exits else DoorState.BLOCKED
-        look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else ())
+        house_corners = HOUSE_CORNERS if entrance.name in start_entrances else ()
+        look = drawing.dot_look(state, False, drawing.HOLE_CORNERS if entrance.is_hole else house_corners)
         if has_something_inside(overworld, interior):
             fill = style.ENTRANCE_WITH_SOMETHING_INSIDE if entrance.name in reached.exits else style.BLOCKED
             look = dataclasses.replace(look, fill=fill)
         if entrance == under_mouse:
             look = drawing.under_mouse(look)
-        large_circle = dataclasses.replace(look, radius=large_marker_radius(entrance, under_mouse), corners=())
+        large_circle = dataclasses.replace(look, radius=large_marker_radius(entrance, under_mouse), corners=house_corners)
         is_on_top = entrance == under_mouse or interior in interiors_with_lines_under_mouse
         point = spot_picture_point(entrance)
         icon_name = overworld.icon_at(entrance.name)
@@ -1108,7 +1116,8 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         elif icon is not None:
             drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, icon=icon))
         elif interior != DARK_ROOM:
-            drawn.append(Marker(entrance.name, *point, look, is_on_top))
+            # A house is drawn large, to be told from a circle
+            drawn.append(Marker(entrance.name, *point, large_circle if house_corners else look, is_on_top))
     # The one the mouse is over is the last, over the others of its cave. A medallion's spot has the name of its
     # dungeon's entrance, and is not an entrance
     entrance_under_mouse = under_mouse.name if isinstance(under_mouse, Entrance) else None
@@ -1613,44 +1622,6 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
         return MapIcon(*spot_picture_point(spot), MEDALLION_SIDE + growth(spot), picture, is_under_mouse=spot == under_mouse)
 
     return [*map(lamp, dark_rooms), *map(medallion, MEDALLION_SPOTS)]
-
-
-@dataclass(frozen=True)
-class MapOutline:
-    """A shape drawn on the map as lines, in picture pixels: each line in the edge's colour and width, and then each
-    in its own on top."""
-
-    lines: tuple[tuple[drawing.Vector, ...], ...]  # each a row of points joined in turn
-    colour: str
-    width: float
-    edge: str
-    edge_width: float
-
-
-# The outline of a house that fits a square from -1 to 1 each way: its roof and walls, and its door
-HOUSE_LINES = (
-    ((0.0, -1.0), (1.0, -0.1), (0.7, -0.1), (0.7, 1.0), (-0.7, 1.0), (-0.7, -0.1), (-1.0, -0.1), (0.0, -1.0)),
-    ((-0.2, 1.0), (-0.2, 0.35), (0.2, 0.35), (0.2, 1.0)),
-)
-START_HOUSE_RADIUS = 6.5  # half the side of the house drawn by an entrance the player starts at, in picture pixels
-# How far the house's centre is right of the entrance's position and how far below it: clear of the largest marker
-START_HOUSE_OFFSET = (14.0, 6.0)
-START_HOUSE_COLOUR = "#fff"
-START_HOUSE_WIDTH = 1.25
-START_HOUSE_EDGE_WIDTH = 3.0
-
-
-def start_houses(overworld: Overworld) -> list[MapOutline]:
-    """A house by each entrance the player comes out of after starting the game inside."""
-    drawn = []
-    for name in overworld.start_entrances():
-        x, y = spot_picture_point(overworld.entrances[name])
-        centre_x, centre_y = x + START_HOUSE_OFFSET[0], y + START_HOUSE_OFFSET[1]
-        lines = tuple(
-            tuple((centre_x + line_x * START_HOUSE_RADIUS, centre_y + line_y * START_HOUSE_RADIUS) for line_x, line_y in line) for line in HOUSE_LINES
-        )
-        drawn.append(MapOutline(lines, START_HOUSE_COLOUR, START_HOUSE_WIDTH, style.OUTLINE, START_HOUSE_EDGE_WIDTH))
-    return drawn
 
 
 def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:
