@@ -7,6 +7,7 @@ from typing import Any
 import yaml
 
 from gui.Doors import seed_settings
+from gui.Doors.entrance_shuffle import OLD_SHUFFLED_TYPE, TYPES, VANILLA
 from gui.Doors.layout import REPEL_RANGE
 from gui.Doors.seed_settings import CRYSTAL_COUNTS, ENEMY_DROPS, ITEM_FUNCTIONALITY, MEDALLION_CHOICES, MODES, POTTERY, TRAP_DOOR_MODES
 
@@ -67,7 +68,7 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     Option("swordless", "Swordless"),
                     Option("item_functionality", "Item Functionality", choices=ITEM_FUNCTIONALITY),
                     Option("boss_shuffle", "Boss Shuffle", "Off: each boss room has its own boss"),
-                    Option("entrance_shuffle", "Entrance Shuffle", "Off: every overworld entrance leads to its original interior"),
+                    Option("entrance_shuffle", "Entrance Shuffle", "Vanilla: every overworld entrance leads to its original interior", choices=TYPES),
                     Option("crystals_gt", "Ganon's Tower Crystals", choices=CRYSTAL_COUNTS),
                     Option("open_pyramid", "Open Pyramid", "Off: the pyramid's hole opens once Agahnim is beaten in Ganon's Tower"),
                     Option("decoupled_doors", "Decoupled Doors"),
@@ -227,6 +228,16 @@ def in_range(option: Option, value: float) -> float:
     return min(max(round(value * steps), low), high) / steps
 
 
+# Setting -> the values it had in files from older versions, each with its value now
+OLD_VALUES: dict[str, dict[Any, Any]] = {"entrance_shuffle": {False: VANILLA, True: OLD_SHUFFLED_TYPE}}
+
+
+def from_old_value(name: str, value: Any) -> Any:
+    """A setting's value from a file, as the value it has now if it is one from an older version."""
+    old_values = OLD_VALUES.get(name, {})
+    return next((new for old, new in old_values.items() if value is old), value)
+
+
 def right_kind(name: str, value: Any) -> bool:
     """Whether a value from the settings file is valid for a setting."""
     default = DEFAULT_SETTINGS[name]
@@ -251,6 +262,7 @@ def parse_settings(text: str) -> dict[str, Any]:
     for name, value in saved.items():
         if name not in DEFAULT_SETTINGS:
             continue
+        value = from_old_value(name, value)
         if not right_kind(name, value):
             raise ValueError(f"{name}: {value!r}")
         settings[name] = value

@@ -733,19 +733,21 @@ def test_the_cheat_reads_the_seeds_map_out_of_the_rom(tracker, monkeypatch):
 
 
 def test_the_cheat_reads_what_every_entrance_outside_leads_to_and_the_medallions(tracker, monkeypatch):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     tile, door = door_facing("No")
     here = (tile, door["x"], door["y"])
     tracker.cheat_wanted = True
-    # A seed that swapped two houses and two holes
-    swapped = {"Kakariko Shop": "Blinds Hideout", "Blinds Hideout": "Kakariko Shop", "Kakariko Well Drop": "Bat Cave Drop", "Bat Cave Drop": "Kakariko Well Drop"}
+    # A seed that swapped two houses, and two holes with the doors of their caves
+    swapped = {"Kakariko Shop": "Blinds Hideout", "Kakariko Well Drop": "Bat Cave Drop", "Kakariko Well Cave": "Bat Cave Cave"}
+    swapped |= {interior: entrance for entrance, interior in swapped.items()}
     rom = a_rom(VANILLA, default_one_way_connections, outside=swapped, medallions=("Quake", "Bombos"))
     play(tracker, monkeypatch, [("in a room", reading(*here)), ("still there", reading(*here))], rom=rom)
 
     assert (tracker.settings["mire_medallion"], tracker.settings["turtle_rock_medallion"]) == ("Quake", "Bombos")
-    found = tracker.overworld.model.found
-    assert set(found) == set(ENTRANCES)
-    assert all(found[entrance] == INTERIOR_NAMES[ENTRANCES[swapped.get(entrance, entrance)].own_interior] for entrance in ENTRANCES)
+    model = tracker.overworld.model
+    # The game is a standard seed's, which does not shuffle the way from the player's house to the castle
+    assert set(model.found) == {entrance for entrance in ENTRANCES if model.is_shuffled(entrance)} and not model.is_shuffled("Links House")
+    assert all(model.leads_to(entrance) == INTERIOR_NAMES[ENTRANCES[swapped.get(entrance, entrance)].own_interior] for entrance in ENTRANCES)
 
 
 def test_a_race_seed_gets_its_own_map_and_nothing_more_is_read_of_it(tracker, monkeypatch):

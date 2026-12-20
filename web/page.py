@@ -178,8 +178,9 @@ class Page:
         return column, row
 
     async def pick_interior(self, entrance: str) -> str | None:
-        offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
-        already_found = self.tracker.overworld.model.interiors_found()
+        model = self.tracker.overworld.model
+        offered = interior_choices(overworld.ENTRANCES[entrance].is_hole, model.interiors_offered(entrance))
+        already_found = model.interiors_found()
         groups = [
             interior_group(offered.dungeons, already_found),
             interior_group(offered.kinds, already_found),

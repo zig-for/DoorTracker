@@ -1,0 +1,105 @@
+import pytest
+import yaml
+
+from support import new_tracker
+
+from gui.Doors import entrance_shuffle, options, overworld
+from gui.Doors.choices import interior_choices
+from gui.Doors.logic import Progress
+from gui.Doors.overworld import ENTRANCES, Overworld, PlayerOutside
+
+CASTLE = ("Hyrule Castle Entrance (South)", "Hyrule Castle Entrance (East)", "Hyrule Castle Entrance (West)", "Agahnims Tower")
+DESERT = ("Desert Palace Entrance (South)", "Desert Palace Entrance (East)", "Desert Palace Entrance (West)", "Desert Palace Entrance (North)")
+SHUFFLED_TYPES = [shuffle for shuffle, _label in entrance_shuffle.TYPES if shuffle != entrance_shuffle.VANILLA]
+
+
+def new_overworld(shuffle, mode="open"):
+    return Overworld({**options.DEFAULT_SETTINGS, "entrance_shuffle": shuffle, "mode": mode}, Progress())
+
+
+@pytest.mark.parametrize("shuffle", SHUFFLED_TYPES)
+@pytest.mark.parametrize("mode", ["open", "standard", "inverted"])
+def test_every_type_has_each_entrance_lead_to_an_interior_and_each_interior_behind_an_entrance(shuffle, mode):
+    rules = new_overworld(shuffle, mode).shuffle
+    assert rules.can_lead_to.keys() == ENTRANCES.keys() and all(rules.can_lead_to.values())
+    assert set().union(*rules.can_lead_to.values()) == ENTRANCES.keys()
+    for entrance, interiors in rules.can_lead_to.items():
+        # A hole leads to an interior the player falls into, and a door to one they walk into
+        assert all(ENTRANCES[interior].is_hole == ENTRANCES[entrance].is_hole for interior in interiors)
+        assert (interiors == {entrance}) or entrance not in rules.unshuffled
+
+
+def test_an_entrance_that_the_type_does_not_shuffle_leads_to_its_own_interior_and_has_no_marker():
+    model = new_overworld("dungeonssimple")
+    drawn = {entrance.name for entrance in overworld.entrances_drawn(model)}
+    assert "Chicken House" not in drawn and {"Eastern Palace", *CASTLE, *DESERT} <= drawn
+    assert model.leads_to("Chicken House") == "Chicken House" and model.leads_to("Eastern Palace") is None
+    assert not model.record("Chicken House", "Kakariko Shop") and not model.mark("Chicken House", "Hammer")
+    # What is behind it counts as found, with nothing recorded
+    assert "Chicken House" in model.reached().connected_locations and model.found == {}
+    # A standard seed keeps the way from the player's house to the castle
+    assert "Links House" not in {entrance.name for entrance in overworld.entrances_drawn(new_overworld("crossed", "standard"))}
+    assert "Links House" in {entrance.name for entrance in overworld.entrances_drawn(new_overworld("crossed"))}
+
+
+def test_the_picker_offers_an_entrance_only_what_its_type_can_put_behind_it():
+    model = new_overworld("dungeonssimple")
+    # A dungeon with one entrance is behind the entrance of another, and the castle's are behind those of a dungeon
+    # with as many, each behind the one in the same place
+    offered = interior_choices(False, model.interiors_offered("Eastern Palace"))
+    assert {"Eastern Palace", "Palace of Darkness"} <= {choice.leads_to for choice in offered.dungeons}
+    assert not offered.kinds and not offered.pictured and not {*CASTLE, *DESERT} & {choice.leads_to for choice in offered.dungeons}
+    assert model.interiors_offered(CASTLE[1]) == {CASTLE[1], DESERT[1], "Turtle Rock Isolated Ledge Entrance"}
+    # Lite has the caves with items behind each other's entrances
+    lite = new_overworld("lite")
+    assert "Kakariko Shop" in lite.shuffle.unshuffled and "Blinds Hideout" in lite.interiors_offered("Chicken House")
+    assert "Eastern Palace" not in lite.interiors_offered("Chicken House") and "Chicken House" not in lite.interiors_offered("Eastern Palace")
+    assert set(overworld.KINDS) <= lite.interiors_offered("Chicken House")
+
+
+def test_a_cave_with_an_entrance_found_in_one_world_is_not_offered_in_the_other_unless_the_type_crosses_the_worlds():
+    for shuffle, crosses_worlds in (("full", False), ("crossed", True)):
+        model = new_overworld(shuffle)
+        assert model.record("Brewery", "Old Man House (Bottom)")
+        assert ("Old Man House (Top)" in model.interiors_offered("Chicken House")) == crosses_worlds
+        assert "Old Man House (Top)" in model.interiors_offered("C-Shaped House")
+
+
+def test_finding_an_entrance_finds_the_others_that_its_type_places_with_it():
+    # A hole and the door of its cave
+    full = new_overworld("full")
+    assert full.record("Kakariko Well Drop", "Bat Cave Drop")
+    assert full.found == {"Kakariko Well Drop": "Bat Cave Drop", "Kakariko Well Cave": "Bat Cave Cave"}
+    # The entrances of a dungeon that has several, in order
+    simple = new_overworld("simple")
+    assert simple.record(CASTLE[2], DESERT[2])
+    assert simple.found == dict(zip(CASTLE, DESERT))
+    # The two entrances of a cave, either way round
+    assert simple.record("Elder House (East)", "Bumper Cave (Top)")
+    assert simple.found["Elder House (West)"] == "Bumper Cave (Bottom)"
+    # Two entrances that are swapped with each other
+    swapped = new_overworld("swapped")
+    assert swapped.record("Chicken House", "Brewery")
+    assert swapped.found == {"Chicken House": "Brewery", "Brewery": "Chicken House"}
+    # A type that keeps nothing together
+    insanity = new_overworld("insanity")
+    assert insanity.record("Kakariko Well Drop", "Bat Cave Drop") and len(insanity.found) == 1
+
+
+def test_coming_out_of_a_cave_records_nothing_in_a_type_whose_exits_lead_elsewhere():
+    door = ENTRANCES["Chicken House"]
+    (exit_room,) = [room for room, interior in overworld.INTERIORS_BY_EXIT_ROOM.items() if interior == "Elder House (East)"]
+    for shuffle, is_recorded in (("crossed", True), ("insanity", False)):
+        model = new_overworld(shuffle)
+        assert model.came_out_of_room(PlayerOutside(door.in_dark_world, door.x, door.y), exit_room) == is_recorded
+
+
+def test_a_file_from_before_the_types_loads_as_vanilla_or_as_the_type_that_assumes_least():
+    assert options.parse_settings("entrance_shuffle: false") == {"entrance_shuffle": "vanilla"}
+    assert options.parse_settings("entrance_shuffle: true") == {"entrance_shuffle": "crossed"}
+    tracker = new_tracker()
+    data = yaml.safe_load(tracker.tracker_file())
+    data["seed"]["entrance_shuffle"] = True
+    data[overworld.TAB] = {"found": {"Chicken House": "Brewery"}}
+    tracker.load_data(data)
+    assert tracker.settings["entrance_shuffle"] == "crossed" and tracker.overworld.model.leads_to("Chicken House") == "Brewery"

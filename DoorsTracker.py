@@ -307,7 +307,8 @@ class MainWindow(QMainWindow):
         return dialog.choice if dialog.exec() else None
 
     async def pick_interior(self, entrance: str) -> str | None:
-        dialog = InteriorPicker(self, self.assets, entrance, self.tracker.overworld.model.interiors_found())
+        model = self.tracker.overworld.model
+        dialog = InteriorPicker(self, self.assets, entrance, model.interiors_found(), model.interiors_offered(entrance))
         return dialog.choice if dialog.exec() else None
 
     async def pick_entrance_icon(self) -> str | None:

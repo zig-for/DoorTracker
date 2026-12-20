@@ -3,8 +3,9 @@ the checks that are on the overworld itself.
 
 An entrance is a door or a hole on the overworld, named as in the randomizer. An interior is what an entrance leads
 to: a cave, a house or a dungeon entrance. The game identifies each interior by a number, its entrance id. In the
-original game each entrance leads to its own interior. In a seed with entrance shuffle an entrance can lead to any
-interior, and the tracker records which one when the player enters it or when the user sets it by hand.
+original game each entrance leads to its own interior. A seed with entrance shuffle has other interiors behind some
+entrances or all of them, by its type (gui/Doors/entrance_shuffle.py), and the tracker records which one when the
+player enters such an entrance or when the user sets it by hand.
 
 Positions are in game pixels within one world. A world is WORLD_SIDE pixels wide and tall. The overworld picture has
 the light world on the left and the dark world on the right. What is drawn on it is placed and sized in picture
@@ -22,8 +23,9 @@ from typing import Any
 
 from data.interior_rooms import interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
-from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
+from gui.Doors import drawing, entrance_shuffle, hover, overworld_reach, seed_settings, style
 from gui.Doors.door_icons import ICON_ROWS
+from gui.Doors.entrance_shuffle import UNSHUFFLED_TARGETS
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
 from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
@@ -124,11 +126,6 @@ class Entrance:
     own_interior: int  # the interior it leads to in the original game
 
 
-# Entrance name -> what the randomizer connects it to in an unshuffled seed: the name of a region, or of the exit that
-# leads back out through the entrance
-UNSHUFFLED_TARGETS = {**EntranceShuffle2.entrance_map, **EntranceShuffle2.single_entrance_map, **EntranceShuffle2.drop_map}
-
-
 def _entrances() -> dict[str, Entrance]:
     entrances = {}
     for name, (_address, exit_data, *_unused) in door_addresses.items():
@@ -180,7 +177,13 @@ def _inverted_entrances() -> dict[str, Entrance]:
 
 
 ENTRANCES = _entrances()
+assert ENTRANCES.keys() == UNSHUFFLED_TARGETS.keys()
 INVERTED_ENTRANCES = _inverted_entrances()
+# Whether the seed is inverted -> the entrances that are in the dark world in it
+DARK_ENTRANCES = {
+    is_inverted: frozenset(name for name, entrance in entrances.items() if entrance.in_dark_world)
+    for is_inverted, entrances in ((False, ENTRANCES), (True, INVERTED_ENTRANCES))
+}
 # Interior -> its display name: the entrance that leads to it in the original game, or its SHARED_INTERIOR_NAMES name
 INTERIOR_NAMES = _interior_names()
 # Interior, by its name -> (its supertile's room number, the box of its room in that supertile's picture), for each one
@@ -225,7 +228,7 @@ assert overworld_reach.region_with_exit(SANCTUARY_DOOR[0]) == SANCTUARY_ROOM
 # they start in the bomb shop
 STARTING_HOUSE, INVERTED_STARTING_HOUSE = "Links House", "Big Bomb Shop"
 assert {STARTING_HOUSE, INVERTED_STARTING_HOUSE} <= SINGLE_INTERIORS
-# An inverted seed with entrance shuffle off swaps what these two entrances lead to (EntranceShuffle2.py)
+# An inverted seed swaps what these two entrances lead to, where it does not shuffle them (EntranceShuffle2.py)
 INVERTED_SWAP = ("Ganons Tower", "Agahnims Tower")
 INVERTED_TARGETS = UNSHUFFLED_TARGETS | dict(zip(INVERTED_SWAP, (UNSHUFFLED_TARGETS[entrance] for entrance in reversed(INVERTED_SWAP)), strict=True))
 # The two places the player starts at inside in an inverted seed have a door out only in one: region -> that exit.
@@ -440,6 +443,7 @@ def _caves_with_several_interiors() -> list[dict[str, frozenset[str]]]:
 CAVES_WITH_SEVERAL_INTERIORS = _caves_with_several_interiors()
 # Only one entrance leads to each of their interiors, so a cave's interiors are found at different entrances
 assert all(interiors.keys() <= SINGLE_INTERIORS for interiors in CAVES_WITH_SEVERAL_INTERIORS)
+assert all(cave <= SINGLE_INTERIORS for cave in entrance_shuffle.SAME_WORLD_CAVES)
 
 
 def _checks_by_interior() -> dict[str, frozenset[str]]:
@@ -510,13 +514,13 @@ class Overworld:
     """Which interior each entrance leads to in the seed being played, where that is known."""
 
     def __init__(self, settings: Mapping[str, Any], progress: Progress):
-        self.settings = settings  # the tracker's settings. "entrance_shuffle", "show_checks" and the seed's are read
+        self.settings = settings  # the tracker's settings. "show_checks" and the seed's are read
         self.progress = progress  # the tracker's. Its collected checks include the overworld's, by Check.name
-        # Entrance -> what it leads to: the name of an interior, or one of KINDS. Only used in a seed with entrance
-        # shuffle
+        # Entrance -> what it leads to: the name of an interior, or one of KINDS. Only used for an entrance that the
+        # seed shuffles
         self.found: dict[str, str] = {}
         # Entrance -> the icon it is marked with, one of ENTRANCE_ICONS: a note of the player's, beside what the
-        # entrance leads to. Only used in a seed with entrance shuffle
+        # entrance leads to. Only used for an entrance that the seed shuffles
         self.icons: dict[str, str] = {}
         self.player: PlayerOutside | None = None  # None while the player is inside, or is not tracked
         # What the dungeons' maps add to where the player can get to: the dungeon entrances they can walk to from
@@ -536,17 +540,42 @@ class Overworld:
         self.dungeon_ways_in_joined: Callable[[], Sequence[Mapping[str, frozenset[str]]]] = list
 
     def leads_to(self, entrance: str) -> str | None:
-        """What an entrance leads to: the name of an interior, or one of KINDS. None if entrance shuffle is on and
-        the entrance has not been found."""
-        if not self.settings["entrance_shuffle"]:
-            if self.is_inverted and entrance in INVERTED_SWAP:
-                (entrance,) = set(INVERTED_SWAP) - {entrance}
-            return INTERIOR_NAMES[ENTRANCES[entrance].own_interior]
-        return self.found.get(entrance)
+        """What an entrance leads to: the name of an interior, or one of KINDS. None if the seed shuffles the entrance
+        and it has not been found."""
+        if self.is_shuffled(entrance):
+            return self.found.get(entrance)
+        if self.is_inverted and entrance in INVERTED_SWAP:
+            (entrance,) = set(INVERTED_SWAP) - {entrance}
+        return INTERIOR_NAMES[ENTRANCES[entrance].own_interior]
 
     @property
     def is_inverted(self) -> bool:
         return self.settings["mode"] == "inverted"
+
+    @property
+    def shuffle(self) -> entrance_shuffle.Rules:
+        """What the seed's type of entrance shuffle does with the entrances."""
+        return entrance_shuffle.rules(self.settings, DARK_ENTRANCES[self.is_inverted])
+
+    def is_shuffled(self, entrance: str) -> bool:
+        """Whether the seed shuffles an entrance. One it does not shuffle leads to its own interior."""
+        return entrance not in self.shuffle.unshuffled
+
+    def interiors_offered(self, entrance: str) -> frozenset[str]:
+        """What the picker offers for an entrance, of LEADS_TO_NAMES: the interiors that the seed's type of entrance
+        shuffle can put behind it. In a type that keeps a cave's entrances in one world, a cave found to have an
+        entrance in the other world is left out. KINDS are offered unless every interior is a way into a dungeon."""
+        shuffle = self.shuffle
+        interiors = set(shuffle.can_lead_to[entrance])
+        if shuffle.same_world_caves:
+            # A cave's interiors are found by their own names: see CAVES_WITH_SEVERAL_INTERIORS
+            entrances_found = {leads_to: found_entrance for found_entrance, leads_to in self.found.items() if self.is_shuffled(found_entrance)}
+            in_dark_world = self.entrances[entrance].in_dark_world
+            for cave in entrance_shuffle.SAME_WORLD_CAVES:
+                if any(self.entrances[entrances_found[interior]].in_dark_world != in_dark_world for interior in cave if interior in entrances_found):
+                    interiors -= cave
+        names = {INTERIOR_NAMES[ENTRANCES[interior].own_interior] for interior in interiors}
+        return frozenset(names | set(KINDS) if names - WAYS_INTO_DUNGEONS.keys() else names)
 
     @property
     def entrances(self) -> dict[str, Entrance]:
@@ -559,43 +588,50 @@ class Overworld:
         return frozenset(self.found.values()) - frozenset(KINDS)
 
     def icon_at(self, entrance: str) -> str | None:
-        """The icon an entrance is marked with. None if it has none, or with entrance shuffle off."""
-        return self.icons.get(entrance) if self.settings["entrance_shuffle"] else None
+        """The icon an entrance is marked with. None if it has none, or if the seed does not shuffle the entrance."""
+        return self.icons.get(entrance) if self.is_shuffled(entrance) else None
 
     def record(self, entrance: str, leads_to: str) -> bool:
         """Record what an entrance leads to: the name of an interior, or one of KINDS. Its icon is left as it is.
-        Does nothing with entrance shuffle off. If only one entrance can lead to the interior, any other entrance
-        recorded as leading to it is cleared. Returns True if anything changed."""
+        Does nothing for an entrance that the seed does not shuffle. What the seed's type of entrance shuffle places
+        along with the entrance is recorded too: see entrance_shuffle.Rules.found_with. If only one entrance can lead
+        to an interior, any other entrance recorded as leading to it is cleared. Returns True if anything changed."""
         if leads_to not in LEADS_TO_NAMES:
             raise ValueError(f"{entrance!r} leads to {leads_to!r}")
-        if not self.settings["entrance_shuffle"] or self.found.get(entrance) == leads_to:
+        if not self.is_shuffled(entrance) or self.found.get(entrance) == leads_to:
             return False
+        found = {entrance: leads_to}
         if leads_to in SINGLE_INTERIORS:
-            self.found = {other: behind for other, behind in self.found.items() if behind != leads_to}
-        self.found[entrance] = leads_to
+            # The name of an interior that only one entrance leads to is that of its own entrance
+            found_with = self.shuffle.found_with(entrance, leads_to)
+            found |= {other: INTERIOR_NAMES[ENTRANCES[interior].own_interior] for other, interior in found_with.items()}
+        for found_entrance, interior in found.items():
+            if interior in SINGLE_INTERIORS:
+                self.found = {other: behind for other, behind in self.found.items() if behind != interior}
+            self.found[found_entrance] = interior
         return True
 
     def forget(self, entrance: str) -> bool:
         """Clear what an entrance is recorded as leading to. Its icon is left as it is. Returns True if anything
         changed."""
-        if not self.settings["entrance_shuffle"] or entrance not in self.found:
+        if not self.is_shuffled(entrance) or entrance not in self.found:
             return False
         del self.found[entrance]
         return True
 
     def mark(self, entrance: str, icon: str) -> bool:
-        """Mark an entrance with one of ENTRANCE_ICONS. What it leads to is left as it is. Does nothing with entrance
-        shuffle off. Returns True if anything changed."""
+        """Mark an entrance with one of ENTRANCE_ICONS. What it leads to is left as it is. Does nothing for an
+        entrance that the seed does not shuffle. Returns True if anything changed."""
         if icon not in ENTRANCE_ICONS:
             raise ValueError(f"{entrance!r} is marked {icon!r}")
-        if not self.settings["entrance_shuffle"] or self.icons.get(entrance) == icon:
+        if not self.is_shuffled(entrance) or self.icons.get(entrance) == icon:
             return False
         self.icons[entrance] = icon
         return True
 
     def unmark(self, entrance: str) -> bool:
         """Take the icon off an entrance. Returns True if it had one."""
-        return self.settings["entrance_shuffle"] and self.icons.pop(entrance, None) is not None
+        return self.is_shuffled(entrance) and self.icons.pop(entrance, None) is not None
 
     def entered(self, came_from: PlayerOutside, interior: int) -> bool:
         """Record that the player went inside at came_from and is now in the interior with this number. The entrance
@@ -618,8 +654,9 @@ class Overworld:
 
     def _came_out(self, came_out_at: PlayerOutside, interior: str | None) -> bool:
         """Record the door closest to came_out_at as leading to the interior with this name. None: the interior the
-        player left is not known, and nothing is recorded."""
-        if interior is None or not self.settings["track_entrances"]:
+        player left is not known, and nothing is recorded. Nor is anything in a seed whose type of entrance shuffle
+        has the door out of an interior lead elsewhere than to the entrance into it."""
+        if interior is None or not self.settings["track_entrances"] or not self.shuffle.coupled:
             return False
         entrance = nearest_entrance(self.entrances, came_out_at.in_dark_world, came_out_at.x, came_out_at.y, ENTRANCE_REACH, False)
         return entrance is not None and self.record(entrance, interior)
@@ -627,17 +664,20 @@ class Overworld:
     def reached(self) -> overworld_reach.Reached:
         """What the player can get to with the items they hold, starting from where the game lets them start.
 
-        In a seed with entrance shuffle only the entrances that have been found lead anywhere. The house the player
+        Of the entrances that the seed shuffles, only those that have been found lead anywhere. The house the player
         starts in is taken to be behind its own entrance until either of the two is found."""
         inverted = self.is_inverted
-        if self.settings["entrance_shuffle"]:
-            # A kind, or an interior that several entrances lead to, has no way on and no check
-            targets = {entrance: UNSHUFFLED_TARGETS[leads_to] for entrance, leads_to in self.found.items() if leads_to in UNSHUFFLED_TARGETS}
-            starting_house = INVERTED_STARTING_HOUSE if inverted else STARTING_HOUSE
-            if starting_house not in self.found and starting_house not in self.found.values():
-                targets[starting_house] = UNSHUFFLED_TARGETS[starting_house]
-        else:
-            targets = INVERTED_TARGETS if inverted else UNSHUFFLED_TARGETS
+        own_targets = INVERTED_TARGETS if inverted else UNSHUFFLED_TARGETS
+        targets = {entrance: own_targets[entrance] for entrance in self.shuffle.unshuffled}
+        # A kind, or an interior that several entrances lead to, has no way on and no check
+        targets |= {
+            entrance: UNSHUFFLED_TARGETS[leads_to]
+            for entrance, leads_to in self.found.items()
+            if self.is_shuffled(entrance) and leads_to in UNSHUFFLED_TARGETS
+        }
+        starting_house = INVERTED_STARTING_HOUSE if inverted else STARTING_HOUSE
+        if self.leads_to(starting_house) is None and starting_house not in self.found.values():
+            targets[starting_house] = UNSHUFFLED_TARGETS[starting_house]
         connections = [
             connection for entrance, target in targets.items() for connection in overworld_reach.entrance_connections(entrance, target, inverted)
         ]
@@ -678,15 +718,14 @@ class Overworld:
     def dungeon_ways_in_reached(self) -> dict[str, bool]:
         """Way into a dungeon, by its name on the dungeons' maps -> whether the player can get to it.
 
-        A way in that this map cannot tell that of is left out: in a seed with entrance shuffle, one whose entrance
-        has not been found."""
+        A way in that this map cannot tell that of is left out: one whose entrance the seed shuffles and that has not
+        been found."""
         reached = self.reached()
-        entrances_are_known = not self.settings["entrance_shuffle"]
-        interiors_found = set(self.found.values())
+        interiors_known = {self.leads_to(entrance) for entrance in ENTRANCES}
         ways_in = {
             way_in: region in reached.regions
             for way_in, region in DUNGEON_WAY_IN_REGIONS.items()
-            if entrances_are_known or region in reached.regions or DUNGEON_WAYS_IN[way_in] in interiors_found
+            if region in reached.regions or DUNGEON_WAYS_IN[way_in] in interiors_known
         }
         # The mirror route is on the map of the dungeon the sanctuary is in, for starting the game in the sanctuary
         ways_in[MIRROR_ROUTE_ENTRANCE] = SANCTUARY_ROOM in reached.regions
@@ -694,7 +733,7 @@ class Overworld:
 
     def door_outside(self, way_in: str) -> Entrance | None:
         """The entrance on the overworld that leads to a way into a dungeon, by the way in's name on the dungeons'
-        maps. None for any other name, and in a seed with entrance shuffle until that entrance has been found."""
+        maps. None for any other name, and until that entrance has been found if the seed shuffles it."""
         interior = DUNGEON_WAYS_IN.get(way_in)
         if interior is None:
             return None
@@ -964,12 +1003,14 @@ def is_cleared(overworld: Overworld, entrance: Entrance) -> bool:
 
 
 def entrances_drawn(overworld: Overworld) -> list[Entrance]:
-    """The entrances that have a marker: all of them in a seed with entrance shuffle, but for the cleared ones with
-    the Hide Cleared Icons setting on. None with entrance shuffle off, when every entrance leads to its own interior."""
-    if not overworld.settings["entrance_shuffle"]:
-        return []
+    """The entrances that have a marker: those the seed shuffles, but for the cleared ones with the Hide Cleared Icons
+    setting on. One the seed does not shuffle leads to its own interior, and has none."""
     hide_cleared = overworld.settings["hide_cleared"]
-    return [entrance for entrance in overworld.entrances.values() if not (hide_cleared and is_cleared(overworld, entrance))]
+    return [
+        entrance
+        for entrance in overworld.entrances.values()
+        if overworld.is_shuffled(entrance.name) and not (hide_cleared and is_cleared(overworld, entrance))
+    ]
 
 
 def checks_drawn(overworld: Overworld) -> list[Check]:

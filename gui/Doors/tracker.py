@@ -46,6 +46,7 @@ from gui.Doors.options import (
     LIGHT_WAITING,
     MODEL_OPTIONS,
     OPTIONS,
+    from_old_value,
     in_range,
     parse_settings,
     right_kind,
@@ -551,8 +552,8 @@ class OverworldMap:
     async def click(self, spot: overworld.Spot | None) -> None:
         """Handle a left click on a check's square, on a medallion's icon, on an entrance's marker, or on none of
         them (None). A check is marked as collected, as on a dungeon's map. A medallion's icon gets a menu of the
-        medallions. An entrance gets a picker for what it leads to, in a seed with entrance shuffle. The picker's
-        Clear button clears what is recorded."""
+        medallions. An entrance that the seed shuffles gets a picker for what it leads to. The picker's Clear
+        button clears what is recorded."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, True)
         elif isinstance(spot, overworld.MedallionSpot):
@@ -561,7 +562,7 @@ class OverworldMap:
             picked = await self.tracker.ui.menu(*medallions, pictures=pictures)
             if picked is not None:
                 self.tracker.set_option(spot.setting, medallions[picked])
-        elif spot is not None and self.tracker.settings["entrance_shuffle"]:
+        elif spot is not None and self.model.is_shuffled(spot.name):
             leads_to = await self.tracker.ui.pick_interior(spot.name)
             if leads_to is None:
                 return
@@ -570,14 +571,14 @@ class OverworldMap:
 
     async def right_click(self, spot: overworld.Spot | None) -> None:
         """Handle a right click on a check's square, on a medallion's icon, on an entrance's marker, or on none
-        of them (None). A check is marked as not collected. A medallion is set back to unknown. An entrance gets a
-        picker for an icon to mark it with, as a door of a dungeon's map does, in a seed with entrance shuffle. The
-        picker's Clear button takes the icon off."""
+        of them (None). A check is marked as not collected. A medallion is set back to unknown. An entrance that the
+        seed shuffles gets a picker for an icon to mark it with, as a door of a dungeon's map does. The picker's
+        Clear button takes the icon off."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, False)
         elif isinstance(spot, overworld.MedallionSpot):
             self.tracker.set_option(spot.setting, UNKNOWN_MEDALLION)
-        elif spot is not None and self.tracker.settings["entrance_shuffle"]:
+        elif spot is not None and self.model.is_shuffled(spot.name):
             icon = await self.tracker.ui.pick_entrance_icon()
             if icon is None:
                 return
@@ -839,7 +840,7 @@ class Tracker:
         seed = data.get("seed", {})
         if not isinstance(seed, dict):
             raise ValueError(f"seed: {seed!r}")
-        seed = {name: value for name, value in seed.items() if name in seed_settings.DEFAULTS}
+        seed = {name: from_old_value(name, value) for name, value in seed.items() if name in seed_settings.DEFAULTS}
         for name, value in seed.items():
             if not right_kind(name, value):
                 raise ValueError(f"seed {name}: {value!r}")

@@ -112,17 +112,19 @@ def _pictured_grid(interior: str) -> int:
 
 
 @cache
-def interior_choices(is_hole: bool) -> InteriorChoices:
+def interior_choices(is_hole: bool, offered: frozenset[str] = overworld.LEADS_TO_NAMES) -> InteriorChoices:
     """What an entrance can be recorded as leading to. The randomizer connects a hole to one of the interiors the
     player falls into, and a door to one of the others.
 
-    is_hole: True for the choices of a hole, False for those of a door."""
+    is_hole: True for the choices of a hole, False for those of a door. offered: the only ones to have:
+    Overworld.interiors_offered gives those of an entrance in the seed being played."""
     # No hole leads to an interior that the user cannot tell from another
-    kinds = {} if is_hole else {kind: kind for kind in overworld.KINDS}
-    pictured = pictured_interiors(is_hole)
+    kinds = {} if is_hole else {kind: kind for kind in overworld.KINDS if kind in offered}
+    pictured = [name for name in pictured_interiors(is_hole) if name in offered]
     names_by_grid = [{name: name for name in pictured if _pictured_grid(name) == grid} for grid in range(len(PICTURED_GRID_HEADINGS))]
+    way_in_texts = {interior: text for interior, text in _way_in_texts(is_hole).items() if interior in offered}
     return InteriorChoices(
-        _in_rows(_way_in_texts(is_hole), DUNGEON_CHOICES_ACROSS),
+        _in_rows(way_in_texts, DUNGEON_CHOICES_ACROSS),
         _in_rows(kinds, KIND_CHOICES_ACROSS),
         [
             PicturedGrid(heading, _in_rows(names, PICTURED_CHOICES_ACROSS))

@@ -8,6 +8,7 @@ the map. What changes as the seed is played, like the items held or Zelda being 
 from collections.abc import Mapping
 from typing import Any
 
+from gui.Doors import entrance_shuffle
 from gui.Doors.logic import (
     EXPERT_ITEMS,
     GANONS_TOWER_CRYSTALS,
@@ -70,10 +71,9 @@ DEFAULTS: dict[str, Any] = {
     # landing in its dungeon, a pit can land where the original game lands a drop, and the rooms those drops land in
     # can be in any dungeon (drop_lobbies_locked in the randomizer's source/dungeon/DungeonGenLocalSearch.py)
     "lobby_shuffle": False,
-    # Overworld entrances lead to shuffled interiors: the randomizer's shuffle setting is anything but "vanilla".
-    # The tracker does not tell the shuffle modes apart. With this on, where an entrance leads is unknown until it is
-    # found (gui/Doors/overworld.py)
-    "entrance_shuffle": False,
+    # The randomizer's shuffle setting, one of entrance_shuffle.TYPES: which overworld entrances lead to other
+    # interiors than their own. Where such an entrance leads is unknown until it is found (gui/Doors/overworld.py)
+    "entrance_shuffle": entrance_shuffle.VANILLA,
     "trap_door_shuffle": False,  # door_type_mode is "all" or "chaos"
     "trap_door_mode": "optional",  # one of TRAP_DOOR_MODES
     "pottery_mode": "none",  # one of POTTERY

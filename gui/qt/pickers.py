@@ -110,11 +110,12 @@ class InteriorPicker(Picker):
     GAP_BETWEEN_GRIDS = 8
     TEXT_ON_PICTURE_PIXELS = 9  # the height of the font of a picture's text
 
-    def __init__(self, parent, assets, entrance: str, already_found: Container[str] = ()):
+    def __init__(self, parent, assets, entrance: str, already_found: Container[str] = (), interiors: frozenset[str] = overworld.LEADS_TO_NAMES):
         """already_found: the interiors that an entrance has been found to lead to (Overworld.interiors_found). Their
-        buttons are darkened like a disabled button, and can still be clicked."""
+        buttons are darkened like a disabled button, and can still be clicked. interiors: the only ones to offer
+        (Overworld.interiors_offered)."""
         super().__init__(parent, f"{entrance} leads to")
-        offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
+        offered = interior_choices(overworld.ENTRANCES[entrance].is_hole, interiors)
         dungeons, kinds = QGridLayout(), QGridLayout()
         for choice in offered.dungeons:
             button = self._button(choice.leads_to, None, 0, text=choice.text, faint=choice.leads_to in already_found)

@@ -33,7 +33,7 @@ MIDDLE = "the middle point"  # an end of a connector line that is not at an entr
 VIEW = View(overworld.PICTURE_WIDTH * 2, overworld.PICTURE_HEIGHT * 2)  # a view the picture is drawn in at twice its size
 
 
-def new_overworld(entrance_shuffle=True, show_checks=True, mode="open", items=()):
+def new_overworld(entrance_shuffle="crossed", show_checks=True, mode="open", items=()):
     settings = {**options.DEFAULT_SETTINGS, "entrance_shuffle": entrance_shuffle, "show_checks": show_checks, "mode": mode}
     return Overworld(settings, Progress(items=frozenset(items)))
 
@@ -54,7 +54,7 @@ def view_point_of(spot, view=VIEW):
 
 
 def test_every_entrance_leads_to_its_own_interior_in_a_seed_that_shuffles_nothing():
-    unshuffled = new_overworld(entrance_shuffle=False)
+    unshuffled = new_overworld(entrance_shuffle="vanilla")
     assert all(unshuffled.leads_to(name) == INTERIOR_NAMES[entrance.own_interior] for name, entrance in ENTRANCES.items())
     # Nothing is recorded for such a seed
     assert not unshuffled.entered(standing_at(SHOP), ENTRANCES[WELL_CAVE].own_interior)
@@ -165,7 +165,7 @@ def test_a_click_on_an_entrance_records_what_is_picked_for_it():
     # Without entrance shuffle there is nothing to pick
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.ui.offered == []
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.overworld.model.found == {SHOP: "Dark room"}
     # Closing the picker changes nothing
@@ -241,10 +241,10 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     shuffled.record(SHOP, "Old Man Cave (West)")
     shuffled.record("Blinds Hideout", "Chicken House")
     assert overworld.cave_lines(shuffled, None) == []
-    # The cave's other end, and a hole and the door out of where it lands
+    # The cave's other end, and a hole: the door out of where it lands is found with it
     shuffled.record("Library", "Old Man Cave (East)")
-    shuffled.record("Bat Cave Drop", WELL_DROP)
-    shuffled.record("Sanctuary", WELL_CAVE)
+    shuffled.record("Pyramid Hole", WELL_DROP)
+    assert shuffled.found["Pyramid Entrance"] == WELL_CAVE
     def lines_by_ends():
         """(the entrance a line starts at, the entrance it ends at) -> the line."""
         entrance_at = {overworld.spot_picture_point(entrance): entrance.name for entrance in ENTRANCES.values()}
@@ -254,8 +254,8 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     # Both caves can only be walked through one way: from the west end down off a ledge to the east end, and from
     # where the hole lands out by the door. Their lines start where the player goes in
     lines = lines_by_ends()
-    assert lines.keys() == {(SHOP, "Library"), ("Bat Cave Drop", "Sanctuary")}
-    assert lines[SHOP, "Library"].colour != lines["Bat Cave Drop", "Sanctuary"].colour
+    assert lines.keys() == {(SHOP, "Library"), ("Pyramid Hole", "Pyramid Entrance")}
+    assert lines[SHOP, "Library"].colour != lines["Pyramid Hole", "Pyramid Entrance"].colour
     for line in lines.values():
         # The chevrons along the line point at the end the player comes out by, and each is further along than the last
         assert line.chevrons
@@ -288,7 +288,7 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
 
 
 def test_the_entrances_a_dungeons_map_joins_have_lines_between_them(tracker):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     model = tracker.overworld.model
     # Desert Palace's map has nothing linked yet, so it leads from none of its entrances to another
     for entrance, interior in ((SHOP, "Desert Palace Entrance (West)"), ("Library", "Desert Palace Entrance (South)"), ("Sanctuary", "Desert Palace Entrance (East)")):
@@ -419,7 +419,7 @@ def test_the_checks_of_a_cave_are_drawn_in_a_group_above_its_entrance_in_the_ori
 
 
 def test_the_map_is_saved_and_loaded_with_the_tracker_file(tracker):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     found = {SHOP: WELL_CAVE, "Blinds Hideout": "Dark room"}
     for entrance, leads_to in found.items():
         tracker.overworld.model.record(entrance, leads_to)
@@ -428,7 +428,7 @@ def test_the_map_is_saved_and_loaded_with_the_tracker_file(tracker):
 
     other = new_tracker()
     other.load_data(yaml.safe_load(saved))
-    assert other.settings["entrance_shuffle"]
+    assert other.settings["entrance_shuffle"] == "crossed"
     assert other.overworld.model.found == found
     # A file from when a dark room was named a dark cave
     other.load_data({overworld.TAB: {"found": {SHOP: "Dark cave"}}})
@@ -439,7 +439,7 @@ def test_the_map_is_saved_and_loaded_with_the_tracker_file(tracker):
 
 
 def test_a_file_naming_an_entrance_that_does_not_exist_is_not_loaded(tracker):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     tracker.overworld.model.record(SHOP, WELL_CAVE)
     with pytest.raises(ValueError):
         tracker.load_data({overworld.TAB: {"found": {"No Such Cave": WELL_CAVE}}})
@@ -452,7 +452,7 @@ def test_a_right_click_on_an_entrance_picks_its_icon_and_the_pickers_clear_butto
     # Without entrance shuffle there is nothing to mark
     asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
     assert tracker.ui.offered == []
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     model.record(SHOP, WELL_CAVE)
     asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
     assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
@@ -482,7 +482,7 @@ def inside(interior, room=0):
 
 
 def test_walking_in_from_the_overworld_records_the_interior_the_game_names(tracker, monkeypatch):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     well_interior = ENTRANCES[WELL_CAVE].own_interior
     seen_outside = []
     steps = [
@@ -500,7 +500,7 @@ def test_walking_in_from_the_overworld_records_the_interior_the_game_names(track
 
 
 def test_coming_back_inside_after_saving_and_quitting_records_nothing(tracker, monkeypatch):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     steps = [
         (None, outside(SHOP)),
         (None, outside(SHOP) | {"gamemode": "17"}),
@@ -511,7 +511,7 @@ def test_coming_back_inside_after_saving_and_quitting_records_nothing(tracker, m
 
 
 def test_walking_out_of_a_dungeon_records_the_entrance_the_player_comes_out_at(tracker, monkeypatch):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     lobby_door = ORIGINAL_LOBBIES["Palace of Darkness"]
     (entry,) = [entry for entry in door_coordinates[DOORS[lobby_door].tile] if entry["name"] == lobby_door]
     at_the_lobby_door = reading(DOORS[lobby_door].tile, entry["x"], entry["y"], layer=doors_data[lobby_door][2])
@@ -522,7 +522,7 @@ def test_walking_out_of_a_dungeon_records_the_entrance_the_player_comes_out_at(t
 
 
 def test_walking_out_of_a_cave_records_the_entrance_the_player_comes_out_at(tracker, monkeypatch):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     # The elder's house has a door at each end, in two rooms. In by the west door and out by the east one
     west, east = "Elder House (West)", "Elder House (East)"
     west_room, east_room = 0xF2, 0xF3
@@ -550,14 +550,15 @@ def test_nothing_is_recorded_from_the_game_with_autotrack_entrances_off():
 
 
 def test_falling_down_a_hole_in_the_dark_world_records_the_interior_the_game_names(tracker, monkeypatch):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     well_drop_interior = ENTRANCES[WELL_DROP].own_interior
     play(tracker, monkeypatch, [(None, outside("Pyramid Hole")), (None, inside(well_drop_interior))], outside_first=False)
-    assert tracker.overworld.model.found == {"Pyramid Hole": WELL_DROP}
+    # The seed's type keeps a hole and the door of its cave together, so the door is found with it
+    assert tracker.overworld.model.found == {"Pyramid Hole": WELL_DROP, "Pyramid Entrance": WELL_CAVE}
 
 
 def test_the_desktop_tab_passes_the_mouse_to_the_marker_under_it(window, app, monkeypatch):
-    window.tracker.set_option("entrance_shuffle", True)
+    window.tracker.set_option("entrance_shuffle", "crossed")
     window.select_dungeon(overworld.TAB)
     app.processEvents()
     page = window.overworld_page
@@ -600,7 +601,7 @@ def test_the_desktop_picker_has_a_button_for_each_choice(window):
     # An interior that an entrance has been found to lead to is darkened, and can be picked
     castle_east, castle_west = "Hyrule Castle Entrance (East)", "Hyrule Castle Entrance (West)"
     model = window.tracker.overworld.model
-    model.settings["entrance_shuffle"] = True
+    model.settings["entrance_shuffle"] = "crossed"
     model.record("Lumberjack House", "Fairy")
     model.record(SHOP, WELL_CAVE)
     model.record("Links House", castle_east)
@@ -635,14 +636,14 @@ def got_to(model):
 
 
 def test_what_the_player_can_get_to_goes_by_the_items_they_hold():
-    entrances, checks = got_to(new_overworld(entrance_shuffle=False))
+    entrances, checks = got_to(new_overworld(entrance_shuffle="vanilla"))
     assert "Link's House" in checks and "Kakariko Well Cave" in entrances
     # The king's grave is behind a dark rock, and opens to a dash
     assert "Kings Grave" not in entrances and "King's Tomb" not in checks
-    entrances, checks = got_to(new_overworld(entrance_shuffle=False, items={"Pegasus Boots", "Power Glove", "Titans Mitts"}))
+    entrances, checks = got_to(new_overworld(entrance_shuffle="vanilla", items={"Pegasus Boots", "Power Glove", "Titans Mitts"}))
     assert "Kings Grave" in entrances and "King's Tomb" in checks
     # Agahnim's defeat, read from the game, opens the gate in front of the castle
-    assert "Pyramid" in got_to(new_overworld(entrance_shuffle=False, items={BEAT_AGAHNIM}))[1]
+    assert "Pyramid" in got_to(new_overworld(entrance_shuffle="vanilla", items={BEAT_AGAHNIM}))[1]
 
 
 def test_starting_in_the_sanctuary_leads_out_by_its_door_unless_the_lobbies_are_shuffled():
@@ -661,7 +662,7 @@ def test_what_opens_a_dungeon_goes_by_the_seeds_settings():
     everything = READABLE | {BEAT_AGAHNIM}
 
     def entrances(items, **settings):
-        model = new_overworld(entrance_shuffle=False, items=items)
+        model = new_overworld(entrance_shuffle="vanilla", items=items)
         model.settings |= settings
         return got_to(model)[0]
 
@@ -912,7 +913,7 @@ def test_the_preview_of_an_entrance_is_put_where_no_connector_line_crosses_it():
 
 
 def test_an_entrance_that_leads_into_a_dungeon_shows_the_supertile_it_comes_into(tracker):
-    tracker.set_option("entrance_shuffle", True)
+    tracker.set_option("entrance_shuffle", "crossed")
     model = tracker.overworld.model
     # Every dungeon's map starts with its own entrances, in a seed that does not shuffle the lobbies
     model.record(SHOP, "Eastern Palace")
@@ -930,28 +931,28 @@ def test_an_entrance_that_leads_into_a_dungeon_shows_the_supertile_it_comes_into
 def test_a_bunny_walks_about_the_dark_world_and_lifts_no_rock():
     # Through the castle's gate to the pyramid, without the pearl
     without_pearl = {BEAT_AGAHNIM, "Power Glove"}
-    entrances, checks = got_to(new_overworld(entrance_shuffle=False, items=without_pearl))
+    entrances, checks = got_to(new_overworld(entrance_shuffle="vanilla", items=without_pearl))
     assert "Palace of Darkness Hint" in entrances and "Pyramid" in checks
     # The catfish is behind a rock
     assert "Catfish" not in checks
-    assert "Catfish" in got_to(new_overworld(entrance_shuffle=False, items=without_pearl | {"Moon Pearl"}))[1]
+    assert "Catfish" in got_to(new_overworld(entrance_shuffle="vanilla", items=without_pearl | {"Moon Pearl"}))[1]
 
 
 def test_what_is_done_at_a_place_counts_as_done_once_the_player_can_get_there():
     # The old man is found in a dark cave and led to his house, and gives his item once he is there
-    assert "Old Man" not in got_to(new_overworld(entrance_shuffle=False, items={"Power Glove"}))[1]
-    assert "Old Man" in got_to(new_overworld(entrance_shuffle=False, items={"Power Glove", "Lamp"}))[1]
+    assert "Old Man" not in got_to(new_overworld(entrance_shuffle="vanilla", items={"Power Glove"}))[1]
+    assert "Old Man" in got_to(new_overworld(entrance_shuffle="vanilla", items={"Power Glove", "Lamp"}))[1]
 
 
 def test_a_standard_seed_starts_in_the_castle_until_zelda_is_delivered():
-    entrances, checks = got_to(new_overworld(entrance_shuffle=False, mode="standard"))
+    entrances, checks = got_to(new_overworld(entrance_shuffle="vanilla", mode="standard"))
     assert checks == {"Link's Uncle", "Secret Passage"} and "Links House" not in entrances
-    assert "Link's House" in got_to(new_overworld(entrance_shuffle=False, mode="standard", items={"Zelda Delivered"}))[1]
+    assert "Link's House" in got_to(new_overworld(entrance_shuffle="vanilla", mode="standard", items={"Zelda Delivered"}))[1]
 
 
 def test_an_inverted_seed_starts_in_the_dark_world_and_the_player_is_a_bunny_in_the_light_world():
     def inverted(*items):
-        return got_to(new_overworld(entrance_shuffle=False, mode="inverted", items=set(items)))
+        return got_to(new_overworld(entrance_shuffle="vanilla", mode="inverted", items=set(items)))
 
     # The player starts in the bomb shop and in the dark world's chapel, with no way to the light world
     entrances, checks = inverted()
@@ -966,7 +967,7 @@ def test_an_inverted_seed_starts_in_the_dark_world_and_the_player_is_a_bunny_in_
     # The mirror takes them from the light world to the dark world, and not back
     assert "Links House" not in inverted("Magic Mirror")[0]
     # The two towers have each other's place: the one on Death Mountain is Agahnim's, and needs no crystals
-    model = new_overworld(entrance_shuffle=False, mode="inverted", items={*for_the_portals, "Moon Pearl"})
+    model = new_overworld(entrance_shuffle="vanilla", mode="inverted", items={*for_the_portals, "Moon Pearl"})
     assert model.leads_to("Ganons Tower") == "Agahnims Tower" and model.leads_to("Agahnims Tower") == "Ganons Tower"
     assert "Ganons Tower" in got_to(model)[0] and model.dungeon_ways_in_reached()["Agahnims Tower"]
     # The pyramid's hole and door are on the castle's ledge
@@ -981,7 +982,7 @@ def test_an_inverted_seed_starts_in_the_dark_world_and_the_player_is_a_bunny_in_
     shuffled = new_overworld(mode="inverted")
     hole = shuffled.entrances["Pyramid Hole"]
     assert shuffled.entered(overworld.PlayerOutside(False, hole.x, hole.y), ENTRANCES["Pyramid Hole"].own_interior)
-    assert shuffled.found == {"Pyramid Hole": "Pyramid Hole"}
+    assert shuffled.found == {"Pyramid Hole": "Pyramid Hole", "Pyramid Entrance": "Pyramid Entrance"}
 
 
 def test_in_a_seed_with_entrance_shuffle_only_an_entrance_that_was_found_leads_anywhere():
@@ -1165,7 +1166,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
         return overworld.picture_point(entrance.in_dark_world, entrance.x, entrance.y)
 
     # The door is in the middle of the square
-    unshuffled = new_overworld(entrance_shuffle=False)
+    unshuffled = new_overworld(entrance_shuffle="vanilla")
     thieves_town = next(way_in for way_in, entrance in overworld.DUNGEON_WAYS_IN.items() if entrance == "Thieves Town")
     assert middle_of_square(unshuffled, thieves_town) == on_picture(ENTRANCES["Thieves Town"])
     # In a seed that shuffles the entrances, the square is of the door found to lead to the entrance
