@@ -104,7 +104,9 @@ class OverworldPage(QWidget):
             brush.setTransform(QTransform.fromTranslate(tile_left, tile_top).scale(1 / pixmap_pixels_per_picture_pixel, 1 / pixmap_pixels_per_picture_pixel))
             painter.fillRect(QRectF(*fill.filled), brush)
         painter.drawPixmap(QRectF(*overworld.PICTURE_WITH_BORDER), world_picture, QRectF(world_picture.rect()))
-        for group in overworld.cave_line_groups(overworld.cave_lines(model, self._spot_under_mouse)):
+        line_groups = overworld.cave_line_groups(overworld.cave_lines(model, self._spot_under_mouse))
+
+        def draw_line_group(group: list[overworld.CaveLine]) -> None:
             # The group's lines in the colour of their edge, wider, and then all of them in their own colour on top:
             # lines that meet have no edge between them. Their chevrons are drawn over them
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -137,8 +139,12 @@ class OverworldPage(QWidget):
             width, height = item.width() * scale, item.height() * scale
             painter.drawPixmap(QRectF(icon.x - width / 2, icon.y - height / 2, width, height), item, QRectF(item.rect()))
 
-        # The one the mouse is over is drawn after all the others, on top of them
+        # What the mouse is over is drawn after all the others, on top of them: the lines of the cave or dungeon that
+        # the entrance under the mouse leads into, and then that entrance's marker
         for is_under_mouse in (False, True):
+            for group in line_groups:
+                if group[0].is_under_mouse == is_under_mouse:
+                    draw_line_group(group)
             for square in squares:
                 if square.is_under_mouse == is_under_mouse:
                     draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)

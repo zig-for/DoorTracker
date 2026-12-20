@@ -702,10 +702,10 @@ function drawOverworld() {
     drawPastOverworldPicture(image, view.pictureWithBorder, view.fillsPastPicture);
     context.drawImage(image, ...view.pictureWithBorder);
   }
-  context.lineCap = context.lineJoin = "round";
-  for (const group of view.caveLineGroups) {
+  const drawLineGroup = (group) => {
     // The group's lines in the colour of their edge, wider, and then all of them in their own colour on top: lines
     // that meet have no edge between them. Their chevrons are drawn over them
+    context.lineCap = context.lineJoin = "round";
     for (const isEdge of [true, false]) {
       for (const line of group) {
         context.strokeStyle = isEdge ? line.edge : line.colour;
@@ -727,12 +727,14 @@ function drawOverworld() {
       }
       context.stroke();
     }
-  }
-  context.lineCap = "butt";
-  context.lineJoin = "miter";
-  // The one the mouse is over is drawn after all the others, on top of them
+    context.lineCap = "butt";
+    context.lineJoin = "miter";
+  };
+  // What the mouse is over is drawn after all the others, on top of them: the lines of the cave or dungeon that the
+  // entrance under the mouse leads into, and then that entrance's marker
   for (const isUnderMouse of [false, true]) {
     const drawnNow = (drawn) => drawn.is_under_mouse === isUnderMouse;
+    view.caveLineGroups.filter((group) => group[0].is_under_mouse === isUnderMouse).forEach(drawLineGroup);
     for (const check of view.checks.filter(drawnNow)) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
     for (const dot of view.dots.filter(drawnNow)) {
       // What a marker holds is drawn with it, so that a marker over it covers both

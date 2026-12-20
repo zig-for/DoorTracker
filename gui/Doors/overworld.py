@@ -1051,11 +1051,15 @@ class CaveLine:
     # The line is drawn on a wider one of this colour, so that it shows on any part of the picture
     edge: str = style.CAVE_LINE_EDGE
     edge_width: float = CAVE_LINE_WIDTH + 2 * CAVE_LINE_EDGE
+    # True for the lines of the cave or dungeon that the entrance under the mouse leads into. They are drawn over
+    # the markers, squares and icons that the mouse is not over, and the others under them
+    is_under_mouse: bool = False
 
 
 def cave_line_groups(lines: Sequence[CaveLine]) -> list[list[CaveLine]]:
     """cave_lines' lines, each cave's or dungeon's together. A UI draws the edges of all of a group's lines and then
-    the lines themselves, so that lines that meet have one edge around them and none between them."""
+    the lines themselves, so that lines that meet have one edge around them and none between them. All of a group's
+    lines have the same is_under_mouse."""
     return [list(group) for _colour, group in itertools.groupby(lines, key=lambda line: line.colour)]
 
 
@@ -1149,7 +1153,8 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
     caves = [*CAVES_WITH_SEVERAL_INTERIORS, *_dungeons_as_caves(overworld)]
     lines = []
 
-    def add_line(start: drawing.Vector, end: drawing.Vector, one_way: bool, colour: str, curved_below: float = 0.0) -> None:
+    def add_line(start: drawing.Vector, end: drawing.Vector, one_way: bool, cave: tuple[str, bool], curved_below: float = 0.0) -> None:
+        colour, is_under_mouse = cave
         (x, y), (other_x, other_y) = start, end
         along_x, along_y = other_x - x, other_y - y
         length = math.hypot(along_x, along_y)
@@ -1168,9 +1173,10 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
             other_y + control_aside_y + outwards_y,
         )
         chevrons = _chevrons_along((start, controls[:2], controls[2:], end)) if one_way and length else ()
-        lines.append(CaveLine(x, y, other_x, other_y, *controls, colour, chevrons))
+        lines.append(CaveLine(x, y, other_x, other_y, *controls, colour, chevrons, is_under_mouse=is_under_mouse))
 
-    for walked_to, colour in zip(caves, style.link_colours(len(caves)), strict=True):
+    for walked_to, cave_colour in zip(caves, style.link_colours(len(caves)), strict=True):
+        colour = (cave_colour, interior_under_mouse in walked_to)
         if when_drawn == CAVE_LINES_ON_HOVER and interior_under_mouse not in walked_to:
             continue
         interiors_found = [interior for interior in sorted(walked_to) if interior in entrance_found_for]
