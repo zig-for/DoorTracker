@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from gui.Doors import mouse, overworld
+from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import Player
 from support import open_doors
 
@@ -42,8 +43,11 @@ class JsPage:
         self.calls.append(("showMenu", json.loads(entries)))
         return self.picks.pop(0)
 
-    async def pickInterior(self, entrance, groups, picture_side):
+    async def pickInterior(self, entrance, groups, picture_side, clear):
         self.calls.append(("pickInterior", (entrance, json.loads(groups))))
+        return self.picks.pop(0)
+
+    async def pickEntranceIcon(self, clear):
         return self.picks.pop(0)
 
 
@@ -200,8 +204,13 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     offered = [*dungeons, *kinds, *(choice for group in pictured_groups for choice in group["choices"])]
     assert [choice["value"] for choice in offered if choice["faint"]] == ["Blinds Hideout"]
     assert "overworldChanged" in browser.page.names()
-    # A right click on an entrance that has been found clears it
+    # A right click on an entrance opens the picker for its icon, and records the pick
+    browser.page.picks = ["Hammer"]
     asyncio.run(page.overworld_click(2, *view_point_of("Kakariko Shop"), *canvas))
+    assert page.tracker.overworld.model.icons == {"Kakariko Shop": "Hammer"}
+    # The picker's Clear button gives what the page passed for it
+    browser.page.picks = [CLEAR]
+    asyncio.run(page.overworld_click(0, *view_point_of("Kakariko Shop"), *canvas))
     assert page.tracker.overworld.model.found == {}
 
 
