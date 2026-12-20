@@ -811,9 +811,10 @@ def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keep
     (plain_marker,) = shop_markers()
     assert model.record(SHOP, "Skull")
     assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: marked Skull"
-    # The icon is on the entrance's marker, which is as it was
-    (marker_with_icon,) = shop_markers()
-    assert marker_with_icon.look == plain_marker.look and marker_points() == [shop_point]
+    # The icon is on a larger circle in the marker's colours, at the entrance
+    (icon_circle,) = shop_markers()
+    assert (icon_circle.look.fill, icon_circle.look.edge) == (plain_marker.look.fill, plain_marker.look.edge)
+    assert icon_circle.look.radius > plain_marker.look.radius and marker_points() == [shop_point]
     assert (shop_icon().x, shop_icon().y, shop_icon().picture, shop_icon().is_entrance_icon) == (*shop_point, "Skull", True)
     assert model.record(SHOP, WELL_CAVE) and model.record(SHOP, "Hammer")
     assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
