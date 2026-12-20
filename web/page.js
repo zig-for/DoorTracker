@@ -703,9 +703,9 @@ function drawOverworld() {
       if (item) context.drawImage(item, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
     }
   }
-  // Each dungeon's counts of checks: text with an outline, with its middle on the count's position
+  // Each dungeon's counts of checks: text with an outline, centred on the count's x with its baseline on the y
   context.textAlign = "center";
-  context.textBaseline = "middle";
+  context.textBaseline = "alphabetic";
   context.lineJoin = "round";
   context.lineWidth = 2;
   for (const count of view.dungeonCounts) {

@@ -1062,7 +1062,7 @@ class DungeonCount:
     or under that how many of its doors not linked yet the player can go out by. Everything is in picture pixels."""
 
     x: float  # the text's centre
-    y: float
+    y: float  # the text's baseline: the bottom of its digits
     text: str
     height: float = DUNGEON_COUNT_HEIGHT
     font: str = DUNGEON_COUNT_FONT  # drawn bold. The UIs load it from DUNGEON_COUNT_FONT_FILE
@@ -1074,6 +1074,8 @@ DUNGEON_COUNT_PICTURE_SIDE = 9  # of the picture before a line of counts, in pic
 DUNGEON_COUNT_PICTURE_GAP = 1.5  # between the picture and the text
 # How wide a character of DUNGEON_COUNT_FONT is, as a fraction of the text's height: 1233 of its 2048 units
 CHARACTER_WIDTH = 1233 / 2048
+# How tall a digit of it is, as the same fraction: 1493 of its 2048 units
+DIGIT_HEIGHT = 1493 / 2048
 
 
 def _dungeon_count_lines(overworld: Overworld) -> list[tuple[DungeonCount, MapIcon]]:
@@ -1098,7 +1100,9 @@ def _dungeon_count_lines(overworld: Overworld) -> list[tuple[DungeonCount, MapIc
             line_y = top + place * DUNGEON_COUNT_HEIGHT
             text_x = left + DUNGEON_COUNT_PICTURE_SIDE + DUNGEON_COUNT_PICTURE_GAP + text_width / 2
             icon = MapIcon(left + DUNGEON_COUNT_PICTURE_SIDE / 2, line_y, DUNGEON_COUNT_PICTURE_SIDE, picture)
-            drawn.append((DungeonCount(text_x, line_y, text), icon))
+            # The digits' middle is level with the picture's
+            baseline = line_y + DUNGEON_COUNT_HEIGHT * DIGIT_HEIGHT / 2
+            drawn.append((DungeonCount(text_x, baseline, text), icon))
     return drawn
 
 

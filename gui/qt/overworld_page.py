@@ -116,10 +116,10 @@ class OverworldPage(QWidget):
             font = QFont(count.font)
             font.setBold(True)
             font.setPixelSize(round(count.height))
-            # The text as a shape, so that it can be outlined, with its middle on the count's position
+            # The text as a shape, so that it can be outlined, centred on the count's x with its baseline on the y
             text = QPainterPath()
             text.addText(0, 0, font, count.text)
-            text.translate(QPointF(count.x, count.y) - text.boundingRect().center())
+            text.translate(count.x - text.boundingRect().center().x(), count.y)
             painter.setPen(QPen(QColor(count.edge), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawPath(text)
