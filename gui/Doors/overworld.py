@@ -477,9 +477,9 @@ def _checks_by_interior() -> dict[str, frozenset[str]]:
 
 
 CHECKS_BY_INTERIOR = _checks_by_interior()
-# The interiors that are always worth finding the entrance to: a way into a dungeon, and an interior of a cave that
-# has another
-INTERIORS_THAT_LEAD_ON = frozenset(DUNGEON_WAYS_IN.values()).union(*CAVES_WITH_SEVERAL_INTERIORS)
+# The interiors that are always worth finding the entrance to: a way into a dungeon, an interior of a cave that
+# has another, and the shop that the big bomb is bought in
+INTERIORS_ALWAYS_OF_USE = frozenset(DUNGEON_WAYS_IN.values()).union(*CAVES_WITH_SEVERAL_INTERIORS, {"Big Bomb Shop"})
 
 @dataclass(frozen=True)
 class MedallionSpot:
@@ -1120,10 +1120,9 @@ class Marker:
 
 
 def has_something_inside(overworld: Overworld, interior: str | None) -> bool:
-    """Whether what an entrance leads to has something for the player: a dungeon, a cave with another entrance, or
-    a check that is not collected, a pot or an enemy that is one included. interior: as Overworld.leads_to gives
-    it."""
-    if interior in INTERIORS_THAT_LEAD_ON or not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected:
+    """Whether what an entrance leads to has something for the player: one of INTERIORS_ALWAYS_OF_USE, or a check
+    that is not collected, a pot or an enemy that is one included. interior: as Overworld.leads_to gives it."""
+    if interior in INTERIORS_ALWAYS_OF_USE or not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected:
         return True
     return overworld.has_drops_left(interior)
 

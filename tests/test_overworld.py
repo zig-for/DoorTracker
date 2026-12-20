@@ -357,6 +357,9 @@ def test_an_entrance_found_has_another_colour_while_there_is_something_inside():
     assert fill("Kings Grave") not in (style.DOOR_LINKED, style.ENTRANCE_WITH_SOMETHING_INSIDE)
     shuffled.progress.collected.add("Chicken House")
     assert fill("Library") == style.DOOR_LINKED
+    # The shop the big bomb is bought in is of use with no check inside
+    shuffled.record("Library", "Big Bomb Shop")
+    assert fill("Library") == style.ENTRANCE_WITH_SOMETHING_INSIDE
 
 
 def test_the_markers_and_the_status_line_show_what_is_known():
