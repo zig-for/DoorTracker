@@ -936,7 +936,9 @@ class Marker:
     x: float  # the dot's centre
     y: float
     look: DoorLook
-    is_under_mouse: bool = False  # the one the mouse is over is drawn on top of everything else on the map
+    # True for the one the mouse is over, and for those of the other entrances of its cave or dungeon. They are drawn
+    # on top of everything else on the map, over the cave's lines
+    is_under_mouse: bool = False
     # What the dot holds, drawn on it before any other marker is drawn, so that a marker over this one covers all of
     # it: the lines of a dungeon's abbreviation, or the icon the entrance is marked with
     texts: "tuple[MapText, ...]" = ()
@@ -985,6 +987,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     holds the dungeon's abbreviation as Marker.texts. One marked with an icon has a circle as large in the same
     colours, which holds the icon: see entrance_icon_point for where it is."""
     reached = overworld.reached()
+    interiors_with_lines_under_mouse = _interiors_with_lines_under_mouse(overworld, under_mouse)
     drawn = []
     for entrance in entrances_drawn(overworld):
         interior = overworld.leads_to(entrance.name)
@@ -1000,19 +1003,21 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         if entrance == under_mouse:
             look = drawing.under_mouse(look)
         large_circle = dataclasses.replace(look, radius=large_marker_radius(entrance, under_mouse), corners=())
+        is_on_top = entrance == under_mouse or interior in interiors_with_lines_under_mouse
         icon_name = overworld.icon_at(entrance.name)
         has_icon = icon_name is not None
         if icon_name is not None:
             icon_point = entrance_icon_point(overworld, entrance, under_mouse)
             icon_side = ENTRANCE_ICON_SIDE + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
             icon = MapIcon(*icon_point, icon_side, icon_name, is_under_mouse=entrance == under_mouse, is_entrance_icon=True)
-            drawn.append(Marker(entrance.name, *icon_point, large_circle, entrance == under_mouse, icon=icon))
+            drawn.append(Marker(entrance.name, *icon_point, large_circle, is_on_top, icon=icon))
         if interior in WAY_IN_LABELS:
             texts = _way_in_label_lines(entrance, interior, under_mouse)
-            drawn.append(Marker(entrance.name, *spot_picture_point(entrance), large_circle, entrance == under_mouse, texts))
+            drawn.append(Marker(entrance.name, *spot_picture_point(entrance), large_circle, is_on_top, texts))
         elif interior != DARK_ROOM and not has_icon:
-            drawn.append(Marker(entrance.name, *spot_picture_point(entrance), look, entrance == under_mouse))
-    return drawn
+            drawn.append(Marker(entrance.name, *spot_picture_point(entrance), look, is_on_top))
+    # The one the mouse is over is the last, over the others of its cave
+    return sorted(drawn, key=lambda marker: under_mouse is not None and marker.entrance == under_mouse.name)
 
 
 def entrance_icon_point(overworld: Overworld, entrance: Entrance, under_mouse: Spot | None) -> tuple[float, float]:
@@ -1135,6 +1140,16 @@ def _groups_walked_between(interiors: Sequence[str], walked_to: Mapping[str, fro
         if len(group) > 1 and group not in groups:
             groups.append(group)
     return groups
+
+
+def _interiors_with_lines_under_mouse(overworld: Overworld, under_mouse: Spot | None) -> frozenset[str]:
+    """The interiors of the cave or dungeon that the entrance under the mouse leads into, if cave_lines draws its
+    lines: the markers of the entrances that lead to them are drawn over those lines."""
+    interior_under_mouse = overworld.leads_to(under_mouse.name) if isinstance(under_mouse, Entrance) else None
+    if overworld.settings["cave_lines"] == CAVE_LINES_NEVER:
+        return frozenset()
+    caves = [*CAVES_WITH_SEVERAL_INTERIORS, *_dungeons_as_caves(overworld)]
+    return frozenset(interior for walked_to in caves if interior_under_mouse in walked_to for interior in walked_to)
 
 
 def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]:

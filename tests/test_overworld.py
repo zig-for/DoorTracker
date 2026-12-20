@@ -327,6 +327,9 @@ def test_the_connector_lines_setting_says_which_caves_lines_are_drawn():
     hot_groups = [group for group in overworld.cave_line_groups(overworld.cave_lines(shuffled, ENTRANCES["Dam"])) if group[0].is_under_mouse]
     ((hot_line,),) = hot_groups
     assert {(hot_line.x, hot_line.y), (hot_line.other_x, hot_line.other_y)} == {overworld.spot_picture_point(ENTRANCES[name]) for name in ("Sanctuary", "Dam")}
+    # The markers at both ends of those lines are drawn over them, the one under the mouse last
+    raised = [marker.entrance for marker in overworld.markers(shuffled, ENTRANCES["Dam"]) if marker.is_under_mouse]
+    assert raised == ["Sanctuary", "Dam"]
     shuffled.settings["cave_lines"] = options.CAVE_LINES_ON_HOVER
     assert overworld.cave_lines(shuffled, None) == []
     # Only the lines of the cave that the entrance under the mouse leads into
