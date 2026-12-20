@@ -229,8 +229,9 @@ assert overworld_reach.region_with_exit(SANCTUARY_DOOR[0]) == SANCTUARY_ROOM
 assert {STARTING_HOUSE, INVERTED_STARTING_HOUSE} <= SINGLE_INTERIORS
 # Whether the seed is inverted -> the interiors the game lets the player start in: the house, the sanctuary and the
 # old man's house on the mountain
+SANCTUARY_INTERIOR = DUNGEON_WAYS_IN[SANCTUARY_ENTRANCE]
 START_INTERIORS = {
-    False: frozenset({STARTING_HOUSE, "Sanctuary", "Old Man House (Bottom)"}),
+    False: frozenset({STARTING_HOUSE, SANCTUARY_INTERIOR, "Old Man House (Bottom)"}),
     True: frozenset({INVERTED_STARTING_HOUSE, "Dark Sanctuary Hint", "Old Man House (Bottom)"}),
 }
 assert all(interiors <= SINGLE_INTERIORS for interiors in START_INTERIORS.values())
@@ -523,6 +524,9 @@ class Overworld:
         # Entrance -> what it leads to: the name of an interior, or one of KINDS. Only used for an entrance that the
         # seed shuffles
         self.found: dict[str, str] = {}
+        # Entrance -> the entrance it was recorded along with, for those of found that record() worked out from
+        # another and that have not been recorded for themselves since. Not saved: after loading a file there is none
+        self.recorded_with: dict[str, str] = {}
         # Entrance -> the icon it is marked with, one of ENTRANCE_ICONS: a note of the player's, beside what the
         # entrance leads to. Only used for an entrance that the seed shuffles
         self.icons: dict[str, str] = {}
@@ -598,22 +602,34 @@ class Overworld:
         """Record what an entrance leads to: the name of an interior, or one of KINDS. Its icon is left as it is.
         Does nothing for an entrance that the seed does not shuffle. What the seed's type of entrance shuffle places
         along with the entrance is recorded too, where nothing recorded already says otherwise: see
-        entrance_shuffle.Rules.found_with. If only one entrance can lead to the interior, any other entrance recorded
-        as leading to it is cleared. Returns True if anything changed."""
+        entrance_shuffle.Rules.found_with. What was recorded along with the entrance's last interior is cleared, unless
+        it has been recorded for itself since. If only one entrance can lead to the interior, any other entrance recorded as
+        leading to it is cleared. Returns True if anything changed."""
         if leads_to not in LEADS_TO_NAMES:
             raise ValueError(f"{entrance!r} leads to {leads_to!r}")
         if not self.is_shuffled(entrance) or self.found.get(entrance) == leads_to:
             return False
+        for other in [other for other, recorded_with in self.recorded_with.items() if recorded_with == entrance]:
+            del self.recorded_with[other]
+            self.found.pop(other, None)
+        self.recorded_with.pop(entrance, None)
         if leads_to in SINGLE_INTERIORS:
             self.found = {other: behind for other, behind in self.found.items() if behind != leads_to}
         self.found[entrance] = leads_to
-        if leads_to in SINGLE_INTERIORS:
-            # The name of an interior that only one entrance leads to is that of its own entrance
-            for other, interior in self.shuffle.found_with(entrance, leads_to).items():
-                interior_name = INTERIOR_NAMES[ENTRANCES[interior].own_interior]
-                if other not in self.found and interior_name not in self.found.values():
-                    self.found[other] = interior_name
+        for other, interior in self._found_with(entrance, leads_to).items():
+            if other not in self.found and interior not in self.found.values():
+                self.found[other] = interior
+                self.recorded_with[other] = entrance
         return True
+
+    def _found_with(self, entrance: str, leads_to: str) -> dict[str, str]:
+        """What the seed's type of entrance shuffle places along with an entrance that leads to an interior or one
+        of KINDS: other entrance -> the name of its interior."""
+        if leads_to not in SINGLE_INTERIORS:
+            return {}
+        # The name of an interior that only one entrance leads to is that of its own entrance
+        found_with = self.shuffle.found_with(entrance, leads_to)
+        return {other: INTERIOR_NAMES[ENTRANCES[interior].own_interior] for other, interior in found_with.items()}
 
     def forget(self, entrance: str) -> bool:
         """Clear what an entrance is recorded as leading to. Its icon is left as it is. Returns True if anything
@@ -621,6 +637,7 @@ class Overworld:
         if not self.is_shuffled(entrance) or entrance not in self.found:
             return False
         del self.found[entrance]
+        self.recorded_with.pop(entrance, None)
         return True
 
     def mark(self, entrance: str, icon: str) -> bool:
@@ -674,8 +691,11 @@ class Overworld:
 
     def start_entrances(self) -> list[str]:
         """The entrances the player comes out of after starting the game inside: those that lead to one of
-        START_INTERIORS."""
+        START_INTERIORS. In a seed that shuffles the lobbies, the sanctuary's room is not behind the sanctuary's
+        entrance, and where the player comes out from it is for the castle's map to say."""
         interiors = START_INTERIORS[self.is_inverted]
+        if self.settings["lobby_shuffle"]:
+            interiors -= {SANCTUARY_INTERIOR}
         return [entrance for entrance in self.entrances if self.leads_to(entrance) in interiors or entrance == self._starting_house_assumed()]
 
     def reached(self) -> overworld_reach.Reached:
@@ -758,6 +778,7 @@ class Overworld:
 
     def reset(self) -> None:
         self.found = {}
+        self.recorded_with = {}
         self.icons = {}
         self.player = None
 

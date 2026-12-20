@@ -95,6 +95,12 @@ def test_what_is_found_with_an_entrance_leaves_what_is_already_recorded():
     assert full.record("Kakariko Well Drop", "Bat Cave Drop") and full.record("Lumberjack Tree Tree", "North Fairy Cave Drop")
     assert full.found["Kakariko Well Cave"] == "Chicken House" and "Bat Cave Cave" not in full.found.values()
     assert full.found["Brewery"] == "North Fairy Cave" and "Lumberjack Tree Cave" not in full.found
+    # Correcting an entrance takes back what was found with its last interior, but for what was recorded since
+    simple = new_overworld("simple")
+    assert simple.record(CASTLE[0], DESERT[0]) and simple.record(CASTLE[1], "Fairy")
+    assert simple.record(CASTLE[0], "Turtle Rock")
+    assert simple.found[CASTLE[1]] == "Fairy" and not set(DESERT) & set(simple.found.values())
+    assert simple.found[CASTLE[3]] == "Dark Death Mountain Ledge (East)"
 
 
 def test_an_inverted_seed_has_the_interiors_of_the_two_towers_behind_each_others_entrances():
@@ -120,6 +126,8 @@ def test_a_house_is_drawn_by_each_entrance_that_leads_to_where_the_player_can_st
     vanilla = new_overworld("vanilla")
     assert set(vanilla.start_entrances()) == {"Links House", "Sanctuary", "Old Man House (Bottom)"}
     assert set(new_overworld("vanilla", "inverted").start_entrances()) == {"Big Bomb Shop", "Dark Sanctuary Hint", "Old Man House (Bottom)"}
+    # A seed that shuffles the lobbies has the sanctuary's room behind another entrance than the sanctuary's
+    assert set(new_overworld("vanilla", lobby_shuffle=True).start_entrances()) == {"Links House", "Old Man House (Bottom)"}
     # Each house is beside its entrance
     door_x, door_y = overworld.spot_picture_point(ENTRANCES["Links House"])
     (house,) = [house for house, entrance in zip(overworld.start_houses(vanilla), vanilla.start_entrances(), strict=True) if entrance == "Links House"]
