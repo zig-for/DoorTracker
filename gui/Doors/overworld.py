@@ -1023,10 +1023,10 @@ HOUSE_CORNERS: drawing.Corners = ((0.0, -1.4), (1.4, -0.1), (1.0, -0.1), (1.0, 1
 
 # The start menu's exit to the world the game does not start in, by the randomizer's name: the player with the mirror
 # who has beaten Agahnim can start on the pyramid, or on the castle in an inverted seed. That is by the pyramid's
-# hole, which an inverted seed has on the castle: this many picture pixels below it
+# hole, which an inverted seed has on the castle: this many picture pixels right of it
 OTHER_WORLD_START = "Other World S&Q"
 OTHER_WORLD_START_HOLE = "Pyramid Hole"
-OTHER_WORLD_START_BELOW_HOLE = 14.0
+OTHER_WORLD_START_RIGHT_OF_HOLE = 18.0
 
 
 @dataclass(frozen=True)
@@ -1139,7 +1139,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         # Not an entrance: the player starts outside. It is drawn like an entrance found to have nothing inside
         hole_x, hole_y = spot_picture_point(overworld.entrances[OTHER_WORLD_START_HOLE])
         house = dataclasses.replace(drawing.dot_look(DoorState.LINKED, False, HOUSE_CORNERS), radius=LARGE_MARKER_RADIUS)
-        drawn.append(Marker(OTHER_WORLD_START, hole_x, hole_y + OTHER_WORLD_START_BELOW_HOLE, house))
+        drawn.append(Marker(OTHER_WORLD_START, hole_x + OTHER_WORLD_START_RIGHT_OF_HOLE, hole_y, house))
     # The one the mouse is over is the last, over the others of its cave. A medallion's spot has the name of its
     # dungeon's entrance, and is not an entrance
     entrance_under_mouse = under_mouse.name if isinstance(under_mouse, Entrance) else None

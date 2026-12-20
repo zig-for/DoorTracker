@@ -146,7 +146,7 @@ def test_the_marker_of_an_entrance_that_leads_to_where_the_player_can_start_is_a
     crossed.progress = Progress(items=frozenset({"Magic Mirror", "Beat Agahnim 1"}))
     markers = {marker.entrance: marker for marker in overworld.markers(crossed, None)}
     house, hole = markers[overworld.OTHER_WORLD_START], markers["Pyramid Hole"]
-    assert house.look.corners == overworld.HOUSE_CORNERS and house.x == hole.x and 0 < house.y - hole.y < 20
+    assert house.look.corners == overworld.HOUSE_CORNERS and house.y == hole.y and 0 < house.x - hole.x < 20
 
 
 def test_coming_out_of_a_cave_records_nothing_in_a_type_whose_exits_lead_elsewhere():
