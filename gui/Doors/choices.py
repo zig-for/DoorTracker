@@ -31,6 +31,11 @@ def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> di
     return {**{name: column for column, name in enumerate(entrances)}, REACHABLE: MOST_ENTRANCES}
 
 
+# What the picker for what an entrance leads to, and the picker for its icon, give for their Clear button
+CLEAR = "Clear"
+assert CLEAR not in overworld.LEADS_TO_NAMES | overworld.ENTRANCE_ICONS, "Clear is the name of an interior, a kind or an icon"
+
+
 @dataclass(frozen=True)
 class InteriorChoice:
     """A button of the picker for what an overworld entrance leads to."""

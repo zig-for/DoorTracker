@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QLabel, QToolButton
 from data.doors_data import door_coordinates, doors_data
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, mouse, options, overworld, pictures, rooms, style
-from gui.Doors.choices import interior_choices
+from gui.Doors.choices import CLEAR, interior_choices
 from gui.Doors.graph_model import CheckCounts, CheckState
 from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors import logic
@@ -161,7 +161,7 @@ def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_wh
 
 
 def test_a_click_on_an_entrance_records_what_is_picked_for_it():
-    tracker = new_tracker(picks=["Dark room", None, "Dark room"])
+    tracker = new_tracker(picks=["Dark room", None, CLEAR])
     # Without entrance shuffle there is nothing to pick
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.ui.offered == []
@@ -171,7 +171,7 @@ def test_a_click_on_an_entrance_records_what_is_picked_for_it():
     # Closing the picker changes nothing
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.overworld.model.found == {SHOP: "Dark room"} and tracker.ui.offered == ["interior", "interior"]
-    # Picking what the entrance is recorded as leading to clears it
+    # The picker's Clear button clears what is recorded
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.overworld.model.found == {}
 
@@ -446,8 +446,8 @@ def test_a_file_naming_an_entrance_that_does_not_exist_is_not_loaded(tracker):
     assert tracker.overworld.model.found == {SHOP: WELL_CAVE}
 
 
-def test_a_right_click_on_an_entrance_picks_its_icon_and_another_takes_the_icon_off():
-    tracker = new_tracker(picks=["Hammer", None])
+def test_a_right_click_on_an_entrance_picks_its_icon_and_the_pickers_clear_button_takes_it_off():
+    tracker = new_tracker(picks=["Hammer", "Skull", CLEAR, None])
     model = tracker.overworld.model
     # Without entrance shuffle there is nothing to mark
     asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
@@ -456,9 +456,10 @@ def test_a_right_click_on_an_entrance_picks_its_icon_and_another_takes_the_icon_
     model.record(SHOP, WELL_CAVE)
     asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
     assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
-    # The picker is not opened for an entrance that has an icon
     asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
-    assert (model.found, model.icons, tracker.ui.offered) == ({SHOP: WELL_CAVE}, {}, ["entrance icon"])
+    assert model.icons == {SHOP: "Skull"}
+    asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
+    assert (model.found, model.icons, tracker.ui.offered) == ({SHOP: WELL_CAVE}, {}, ["entrance icon"] * 3)
     # Closing the picker changes nothing
     asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
     assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
@@ -587,7 +588,7 @@ def test_the_desktop_picker_has_a_button_for_each_choice(window):
         offered = interior_choices(ENTRANCES[entrance].is_hole)
         picker = InteriorPicker(window, window.assets, entrance)
         buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
-        assert set(buttons) == {choice.leads_to for choice in offered.all()}
+        assert set(buttons) == {choice.leads_to for choice in offered.all()} | {CLEAR}
         # A cave or a house has a picture, which its name is drawn on
         first_pictured = offered.pictured[0].choices[0].leads_to
         assert not buttons[first_pictured].text() and not buttons[first_pictured].icon().isNull()

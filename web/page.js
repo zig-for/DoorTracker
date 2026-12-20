@@ -47,7 +47,7 @@ globalThis.page = {
   // The ways in take at most half of the last row, which leaves the rest of it for Cancel
   pickIcon(waysIn) { return pickPicture("Annotate door", [{ groups: [contents.icons, JSON.parse(waysIn)] }], 40, { cancelInLastRow: true }); },
   // The last row of icons is not full either
-  pickEntranceIcon() { return pickPicture("Annotate entrance", [{ groups: [contents.icons] }], 40, { cancelInLastRow: true }); },
+  pickEntranceIcon(clear) { return pickPicture("Annotate entrance", [{ groups: [contents.icons] }], 40, { cancelInLastRow: true, clear }); },
   async pickTile(name, unavailableTiles) {
     const unavailable = new Set(JSON.parse(unavailableTiles).map(String));
     const pages = contents.tilePages.map(({ title, groups }) => ({
@@ -59,14 +59,14 @@ globalThis.page = {
     return tile && JSON.stringify(tile);
   },
   // groups: the ways into dungeons, the kinds, and then a {heading, choices} for each group of choices that have a
-  // picture. pictureSide: of the square that such a picture is fitted in
-  pickInterior(entrance, groups, pictureSide) {
+  // picture. pictureSide: of the square that such a picture is fitted in. clear: what the Clear button gives
+  pickInterior(entrance, groups, pictureSide, clear) {
     const [dungeons, kinds, ...pictured] = JSON.parse(groups);
     // A pictured choice has the picture, its padding and its border
     const pictureButton = pictureSide + 6;
     const pictureGroups = pictured.map((group) => ({ ...group, columnWidth: pictureButton, rowHeight: pictureButton, wrap: true }));
     const page = { groups: [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }, ...pictureGroups] };
-    return pickPicture(`${entrance} leads to`, [page], 40, { pixels: false });
+    return pickPicture(`${entrance} leads to`, [page], 40, { pixels: false, clear });
   },
   showMenu(entries, pictures) { return showContextMenu(...menuAt, JSON.parse(entries), JSON.parse(pictures)); },
   highlightDungeon(name) { for (const tab of $("tabs").children) tab.classList.toggle("player", tab.dataset.name === name); },

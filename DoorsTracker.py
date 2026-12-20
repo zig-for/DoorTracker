@@ -311,7 +311,7 @@ class MainWindow(QMainWindow):
         return dialog.choice if dialog.exec() else None
 
     async def pick_entrance_icon(self) -> str | None:
-        dialog = IconPicker(self, self.assets, title="Annotate entrance")
+        dialog = IconPicker(self, self.assets, title="Annotate entrance", has_clear_button=True)
         return dialog.choice if dialog.exec() else None
 
     async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:

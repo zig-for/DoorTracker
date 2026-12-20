@@ -19,7 +19,7 @@ from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
 from gui.Doors import drawing, overworld, seed_settings, spoiler, view
 from gui.Doors.checks import DROPS, Drop, checks
-from gui.Doors.choices import ways_in
+from gui.Doors.choices import CLEAR, ways_in
 from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
@@ -100,10 +100,11 @@ class UI(Protocol):
 
     async def pick_tile(self, dungeon: "DungeonMap") -> Tile | None: ...  # the supertile to add to this map
 
-    # What this entrance of the overworld leads to: an InteriorChoice.leads_to of choices.interior_choices
+    # What this entrance of the overworld leads to: an InteriorChoice.leads_to of choices.interior_choices, or
+    # choices.CLEAR for the picker's Clear button
     async def pick_interior(self, entrance: str) -> str | None: ...
 
-    # The icon to mark an entrance of the overworld with: one of overworld.ENTRANCE_ICONS
+    # The icon to mark an entrance of the overworld with: one of overworld.ENTRANCE_ICONS, or choices.CLEAR
     async def pick_entrance_icon(self) -> str | None: ...
 
     # Shows a context menu at the mouse position and returns the entry picked, or None if the menu was closed.
@@ -550,8 +551,8 @@ class OverworldMap:
     async def click(self, spot: overworld.Spot | None) -> None:
         """Handle a left click on a check's square, on a medallion's icon, on an entrance's marker, or on none of
         them (None). A check is marked as collected, as on a dungeon's map. A medallion's icon gets a menu of the
-        medallions. An entrance gets a picker for what it leads to, in a seed with entrance shuffle. Picking what it
-        is already recorded as leading to clears that."""
+        medallions. An entrance gets a picker for what it leads to, in a seed with entrance shuffle. The picker's
+        Clear button clears what is recorded."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, True)
         elif isinstance(spot, overworld.MedallionSpot):
@@ -564,25 +565,23 @@ class OverworldMap:
             leads_to = await self.tracker.ui.pick_interior(spot.name)
             if leads_to is None:
                 return
-            picked_again = self.model.leads_to(spot.name) == leads_to
-            if self.model.forget(spot.name) if picked_again else self.model.record(spot.name, leads_to):
+            if self.model.forget(spot.name) if leads_to == CLEAR else self.model.record(spot.name, leads_to):
                 self._changed()
 
     async def right_click(self, spot: overworld.Spot | None) -> None:
         """Handle a right click on a check's square, on a medallion's icon, on an entrance's marker, or on none
-        of them (None). A check is marked as not collected. A medallion is set back to unknown. An entrance is as a
-        door of a dungeon's map, in a seed with entrance shuffle: its icon is taken off, and one with no icon gets the
-        picker for an icon to mark it with."""
+        of them (None). A check is marked as not collected. A medallion is set back to unknown. An entrance gets a
+        picker for an icon to mark it with, as a door of a dungeon's map does, in a seed with entrance shuffle. The
+        picker's Clear button takes the icon off."""
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, False)
         elif isinstance(spot, overworld.MedallionSpot):
             self.tracker.set_option(spot.setting, UNKNOWN_MEDALLION)
         elif spot is not None and self.tracker.settings["entrance_shuffle"]:
-            if self.model.unmark(spot.name):
-                self._changed()
-                return
             icon = await self.tracker.ui.pick_entrance_icon()
-            if icon is not None and self.model.mark(spot.name, icon):
+            if icon is None:
+                return
+            if self.model.unmark(spot.name) if icon == CLEAR else self.model.mark(spot.name, icon):
                 self._changed()
 
     # ------------------------------------------------- called by sni_tracker.py

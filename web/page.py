@@ -19,7 +19,7 @@ from pyodide.ffi import JsException
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
+from gui.Doors.choices import CLEAR, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge, GraphModel
 from gui.Doors.kill_rooms import NA, PICKS
 from gui.Doors.mouse import Hit
@@ -187,10 +187,10 @@ class Page:
                 for grid in offered.pictured
             ),
         ]
-        return await js_page.pickInterior(entrance, json.dumps(groups), INTERIOR_PICTURE_SIDE) or None
+        return await js_page.pickInterior(entrance, json.dumps(groups), INTERIOR_PICTURE_SIDE, CLEAR) or None
 
     async def pick_entrance_icon(self) -> str | None:
-        return await js_page.pickEntranceIcon() or None
+        return await js_page.pickEntranceIcon(CLEAR) or None
 
     async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:
         picture_paths = {entry: item_path(name) for entry, name in (pictures or {}).items()}

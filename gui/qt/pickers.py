@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QTabWidget, QToolBut
 
 from gui.Doors import overworld, rooms
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, interior_choices, tile_pages
+from gui.Doors.choices import CLEAR, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, interior_choices, tile_pages
 from gui.Doors.kill_rooms import NA, PICKS
 
 
@@ -71,10 +71,22 @@ class IconPicker(Picker):
 
     SIDE = 32
 
-    def __init__(self, parent, assets, ways_in: Mapping[str, int] = MappingProxyType({}), taken: Container[str] = (), title: str = "Annotate door"):
+    def __init__(
+        self,
+        parent,
+        assets,
+        ways_in: Mapping[str, int] = MappingProxyType({}),
+        taken: Container[str] = (),
+        title: str = "Annotate door",
+        has_clear_button: bool = False,
+    ):
         """ways_in: the last row, as DungeonMap.ways_in gives it. An entrance of the overworld has none. taken:
-        entrances already on the map. Their buttons are disabled."""
+        entrances already on the map. Their buttons are disabled. has_clear_button: a Clear button, which gives
+        CLEAR, is at the right end of the last row of icons, which is not full."""
         super().__init__(parent, title)
+        if has_clear_button:
+            last_column = max(len(names) for names in ICON_ROWS) - 1
+            self.grid.addWidget(self._button(CLEAR, None, 0), len(ICON_ROWS) - 1, last_column - 1, 1, 2, Qt.AlignmentFlag.AlignRight)
         picture_button_size = QSize()
         for row, names in enumerate(ICON_ROWS):
             for column, name in enumerate(names):
@@ -132,6 +144,8 @@ class InteriorPicker(Picker):
             grid.setSpacing(2)
             self.grid.addLayout(grid, next_row, 0, Qt.AlignmentFlag.AlignLeft)
             next_row += 1
+        # Below the grids, a button that gives CLEAR
+        self.grid.addWidget(self._button(CLEAR, None, 0), next_row, 0, Qt.AlignmentFlag.AlignRight)
 
     def _with_text(self, picture: QPixmap, text: str) -> QPixmap:
         """A square of INTERIOR_PICTURE_SIDE with picture at the top of it, so that the text covers less of it, and
