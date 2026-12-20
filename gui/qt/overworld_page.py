@@ -6,7 +6,7 @@ from __future__ import annotations
 from functools import cache
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import QWidget
 
@@ -112,7 +112,10 @@ class OverworldPage(QWidget):
                     colour = QColor(line.edge if is_edge else line.colour)
                     width, arrowhead_outline = (line.edge_width, line.edge_width - line.width) if is_edge else (line.width, 0)
                     painter.setPen(QPen(colour, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                    painter.drawLine(QLineF(line.x, line.y, line.other_x, line.other_y))
+                    curve = QPainterPath(QPointF(line.x, line.y))
+                    curve.quadTo(line.control_x, line.control_y, line.other_x, line.other_y)
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.drawPath(curve)
                     # A pen of width 0 would still draw a line one pixel wide
                     painter.setPen(QPen(colour, arrowhead_outline) if arrowhead_outline else Qt.PenStyle.NoPen)
                     painter.setBrush(colour)

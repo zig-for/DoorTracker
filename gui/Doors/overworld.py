@@ -80,6 +80,9 @@ CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 DOOR_PREVIEW_SIDE = 48
 # The length of each side of the arrowhead on the line of a cave that can only be walked through one way
 CAVE_ARROWHEAD_SIDE = 14
+# The line between the two entrances of a cave is curved if it is shorter than this, to show beside their markers. The shorter it is,
+# the further its middle is from the straight line: by this share of how much shorter it is
+CAVE_LINE_CURVED_BELOW, CAVE_LINE_CURVE = 48, 1.0
 
 # The parts of the game's save data that hold the flags of the checks on the overworld itself. Table -> (offset in
 # the save data, length in bytes). sni_tracker.py reads them along with the dungeon checks' tables. One of those, the
@@ -973,6 +976,9 @@ class CaveLine:
     y: float
     other_x: float  # the other end
     other_y: float
+    # The line is a quadratic curve with this control point. It is straight if the point is halfway between the ends
+    control_x: float
+    control_y: float
     colour: str
     # The corners of an arrowhead at the middle of the line, if the player can only walk along it from the first end
     # to the other. Empty if they can walk both ways
@@ -1034,10 +1040,18 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
     caves = [*CAVES_WITH_SEVERAL_INTERIORS, *_dungeons_as_caves(overworld)]
     lines = []
 
-    def add_line(start: drawing.Vector, end: drawing.Vector, one_way: bool, colour: str) -> None:
-        middle = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
-        arrowhead = drawing.arrowhead(middle, start, CAVE_ARROWHEAD_SIDE) if one_way else ()
-        lines.append(CaveLine(*start, *end, colour, arrowhead))
+    def add_line(start: drawing.Vector, end: drawing.Vector, one_way: bool, colour: str, curved_below: float = 0.0) -> None:
+        (x, y), (other_x, other_y) = start, end
+        along_x, along_y = other_x - x, other_y - y
+        length = math.hypot(along_x, along_y)
+        # How far the middle of the line is moved off the straight line, and which way: at a right angle to it
+        moved = max(0.0, curved_below - length) * CAVE_LINE_CURVE
+        aside_x, aside_y = (along_y / length, -along_x / length) if length else (0.0, -1.0)
+        middle = ((x + other_x) / 2 + aside_x * moved, (y + other_y) / 2 + aside_y * moved)
+        # A quadratic curve goes half as far aside as its control point, and is along the straight line at its middle
+        control = ((x + other_x) / 2 + aside_x * moved * 2, (y + other_y) / 2 + aside_y * moved * 2)
+        arrowhead = drawing.arrowhead(middle, (middle[0] - along_x, middle[1] - along_y), CAVE_ARROWHEAD_SIDE) if one_way and length else ()
+        lines.append(CaveLine(x, y, other_x, other_y, *control, colour, arrowhead))
 
     for walked_to, colour in zip(caves, style.link_colours(len(caves)), strict=True):
         if when_drawn == CAVE_LINES_ON_HOVER and interior_under_mouse not in walked_to:
@@ -1049,7 +1063,7 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
                 interior, other = group
                 walked_there, walked_back = other in walked_to[interior], interior in walked_to[other]
                 walked_from, walked_into = (interior, other) if walked_there else (other, interior)
-                add_line(marker[walked_from], marker[walked_into], not (walked_there and walked_back), colour)
+                add_line(marker[walked_from], marker[walked_into], not (walked_there and walked_back), colour, CAVE_LINE_CURVED_BELOW)
                 continue
             middle = (sum(x for x, _y in marker.values()) / len(group), sum(y for _x, y in marker.values()) / len(group))
             for interior in group:
