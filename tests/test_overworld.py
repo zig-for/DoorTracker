@@ -16,7 +16,7 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, mouse, options, overworld, pictures, rooms, style
 from gui.Doors.choices import CLEAR, interior_choices
 from gui.Doors.graph_model import CheckCounts, CheckState
-from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, picture_file
+from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors import logic
 from gui.Doors.logic import BEAT_AGAHNIM, ITEMS_AT, ITEMS_LENGTH, MIRROR_SCROLL, READABLE, STARTING_ITEMS, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
@@ -806,7 +806,11 @@ def test_an_entrance_found_to_lead_to_checks_has_a_chest_until_they_are_collecte
     for entrance, interior in ((SHOP, "Chicken House"), ("Library", "Fairy Fountain"), ("Sanctuary", "Eastern Palace")):
         model.record(entrance, interior)
     # Not one with no checks, nor a dungeon, which has its abbreviation
-    assert (icon_at(SHOP), icon_at("Library"), icon_at("Sanctuary")) == (drawing.Picture("item", CHEST_PICTURE), None, None)
+    assert (icon_at("Library"), icon_at("Sanctuary")) == (None, None)
+    # The chest is red where the player can have none of the checks: this one is behind a wall that takes a bomb
+    assert icon_at(SHOP) == drawing.Picture("item", BLOCKED_CHEST_PICTURE)
+    model.record("Bush Covered House", "Blinds Hideout")
+    assert icon_at("Bush Covered House") == drawing.Picture("item", CHEST_PICTURE)
     # The icon the entrance is marked with is drawn in place of the chest
     model.mark(SHOP, "Hammer")
     assert icon_at(SHOP) == drawing.Picture("entrance_icon", "Hammer")

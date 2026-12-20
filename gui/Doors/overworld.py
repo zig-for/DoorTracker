@@ -28,7 +28,7 @@ from gui.Doors.door_icons import ICON_ROWS
 from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, STARTING_HOUSE, UNSHUFFLED_TARGETS
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
-from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
+from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
@@ -1051,7 +1051,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     colours, which holds the icon as Marker.icon: over the abbreviation if it has one, and in place of a dark room's
     lamp. One with no
     icon that is found to lead to checks not all collected has a chest there instead, unless it leads into a
-    dungeon."""
+    dungeon: a red chest if the player can have none of those checks."""
     reached = overworld.reached()
     interiors_with_lines_under_mouse = _interiors_with_lines_under_mouse(overworld, under_mouse)
     drawn = []
@@ -1075,11 +1075,12 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         icon_name = overworld.icon_at(entrance.name)
         icon = None
         icon_side = ENTRANCE_ICON_SIDE + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
-        has_checks_left = not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected
+        checks_left = CHECKS_BY_INTERIOR.get(interior, frozenset()) - overworld.progress.collected
         if icon_name is not None:
             icon = MapIcon(*point, icon_side, drawing.Picture("entrance_icon", icon_name), is_under_mouse=entrance == under_mouse)
-        elif has_checks_left and interior not in WAY_IN_LABELS:
-            icon = MapIcon(*point, icon_side, drawing.Picture("item", CHEST_PICTURE), is_under_mouse=entrance == under_mouse)
+        elif checks_left and interior not in WAY_IN_LABELS:
+            chest = CHEST_PICTURE if checks_left & reached.locations else BLOCKED_CHEST_PICTURE
+            icon = MapIcon(*point, icon_side, drawing.Picture("item", chest), is_under_mouse=entrance == under_mouse)
         if interior in WAY_IN_LABELS:
             texts = _way_in_label_lines(entrance, interior, under_mouse)
             drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, texts, icon))

@@ -88,7 +88,7 @@ def build_pictures() -> None:
     names = {items.PICTURE_NAMES.get(item, item) for slot in slots for item in slot.items}
     names |= {name for slot in slots for name in (slot.start, slot.empty) if name}
     names |= {items.SMALL_KEY_PICTURE, items.BIG_KEY_PICTURE, items.HEART_PICTURE, items.UNKNOWN_MEDALLION_PICTURE}
-    for name in names | {items.CHEST_PICTURE, items.DOOR_PICTURE}:
+    for name in names | set(items.COUNT_PICTURES):
         pictures.item(name).save(DIST / item_path(name))
     (DIST / "numbers").mkdir()
     for number in range(10):

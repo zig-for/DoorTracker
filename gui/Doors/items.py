@@ -20,7 +20,9 @@ MIRROR_PICTURES = {"Magic Mirror": "magic-mirror", MIRROR_SCROLL: "mirror-scroll
 OWN_PICTURES |= {picture_name: _DATA / "mirror" / f"{picture_name}.png" for picture_name in MIRROR_PICTURES.values()}
 # The pictures beside a dungeon's counts on the overworld, made by tools/make_count_pictures.py
 CHEST_PICTURE, DOOR_PICTURE = "chest", "door"
-OWN_PICTURES |= {picture_name: _DATA / "counts" / f"{picture_name}.png" for picture_name in (CHEST_PICTURE, DOOR_PICTURE)}
+BLOCKED_CHEST_PICTURE = "chest-blocked"  # the chest in red, from the same tool: on an entrance whose checks cannot be had
+COUNT_PICTURES = (CHEST_PICTURE, BLOCKED_CHEST_PICTURE, DOOR_PICTURE)
+OWN_PICTURES |= {picture_name: _DATA / "counts" / f"{picture_name}.png" for picture_name in COUNT_PICTURES}
 NUMBERS = _DATA / "numbers"  # the pictures made by tools/make_numbers.py
 RED_CRYSTALS = ("Crystal 5", "Crystal 6")  # the two that the bomb shop asks for
 # item -> picture name, for the items whose picture is not named after the item
