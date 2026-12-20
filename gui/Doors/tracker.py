@@ -1299,7 +1299,7 @@ class Tracker:
         """Ask for confirmation, then set cheat_wanted. The reveal happens in seed_map_read."""
         if not self.connected:
             self.ui.warn("Reveal All", "SNI connection required to cheat.")
-        elif await self.ui.ask("Reveal All", "This will spoil the dungeon layouts and the entrances. Are you sure?", YES, NO, warning=True) == YES:
+        elif await self.ui.ask("Reveal All", "This will spoil the dungeon layouts, the entrances and the medallions. Are you sure?", YES, NO, warning=True) == YES:
             self.cheat_wanted = True
 
     # ------------------------------------------------- called by sni_tracker.py
@@ -1424,10 +1424,12 @@ class Tracker:
 
     def seed_map_read(self, seed: SeedMap) -> None:
         """Reveal the rooms and bosses that are waiting, from the seed's layout, and for the cheat what every entrance
-        outside leads to. See seed_map_wanted."""
+        outside leads to and which medallions open dungeons. See seed_map_wanted."""
         self._show_rooms(self._rooms_for(), seed)
         if self.cheat_wanted:
             self.overworld.show_seed(seed.outside_interiors)
+            for setting, medallion in seed.medallions.items():
+                self.set_option(setting, medallion)
         # After the rooms, because revealing rooms can add a boss room
         for dungeon in self._bosses_for():
             dungeon.reveal_bosses(seed.bosses)

@@ -147,7 +147,7 @@ class Image:
         self.data[at : at + len(values)] = bytes(values)
 
 
-def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None, sanctuary_start=None, outside=None):
+def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None, sanctuary_start=None, outside=None, medallions=("Ether", "Quake")):
     """What the tracker reads of a ROM whose doors are joined in these pairs: written as the randomizer's Rom.py
     writes it. Every dungeon entrance is at its own door, but for those in moved: entrance -> the door it is at.
     sanctuary_start: the entrance a start in the sanctuary comes in by. With none, the ROM names no entrance for it.
@@ -155,7 +155,8 @@ def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None, sa
     Every fall has its landing written, as in a seed that shuffles them. It is the fall's own, but for those in
     falls and drops: hole that is a door, or drop from outside -> the door it lands at.
     Every door and hole outside leads to its own interior, but for those in outside: entrance -> the entrance whose
-    interior it leads to."""
+    interior it leads to.
+    medallions: the one that opens Misery Mire, and the one that opens Turtle Rock."""
     doors, portals = doors_and_portals()
     named = {door.name: door for door in doors}
     rom = Image()
@@ -198,6 +199,8 @@ def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None, sa
             rom.write_byte(seed_map.OUTSIDE_DOOR_INTERIORS + seed_map.OUTSIDE_DOOR_NUMBERS[entrance], interior)
         else:
             rom.write_byte(seed_map.OUTSIDE_HOLE_ADDRESSES[entrance], interior)
+    for address, medallion in zip(seed_map.MEDALLION_ADDRESSES.values(), medallions, strict=True):
+        rom.write_byte(address, seed_settings.MEDALLIONS.index(medallion))
     # Read as the tracker reads it: what is read first says where some of the rest is
     memory, reads = {}, seed_map.READS
     while reads:

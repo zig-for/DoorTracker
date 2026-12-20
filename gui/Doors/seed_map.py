@@ -1,6 +1,6 @@
 """What a seed did with the doors, the falls and the bosses, read out of its ROM: which door leads to which, which
 door each dungeon entrance comes in by, where each hole and each drop from outside lands, which boss is in each
-boss room, and which interior each door and hole outside leads to.
+boss room, which interior each door and hole outside leads to, and which medallion opens each dungeon that takes one.
 
 The randomizer writes, for every door a seed can move, where it leads (Rom.py: door.getAddress() gets
 door.dest.getTarget(door)), and for every dungeon entrance the room and door it comes in by. This reads those back
@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import MANUAL_DROPS, tile_of
+from gui.Doors.seed_settings import MEDALLIONS
 
 # After gui.Doors.randomizer, which makes the randomizer importable
 from ALttPDoorRandomizer.BaseClasses import Direction, DoorType  # noqa: E402
@@ -96,6 +97,9 @@ FIRST_DROP_ENTRANCE = min(number for number, _landing in DROP_LANDINGS.values())
 # One byte for each door outside, by its number in the randomizer's door_addresses: the number of the interior it
 # leads to. Rom.py writes each where it patches the door table
 OUTSIDE_DOOR_INTERIORS = 0xDBB73
+# One byte for each dungeon a medallion opens: the medallion's place in MEDALLIONS. Rom.py writes them where it
+# patches the medallion requirements. Setting -> the byte's address
+MEDALLION_ADDRESSES = {"mire_medallion": 0x180022, "turtle_rock_medallion": 0x180023}
 # Door outside -> its number, and hole outside -> the first of the addresses its interior's number is written at
 OUTSIDE_DOOR_NUMBERS = {name: place for name, (place, *_rest) in door_addresses.items() if not isinstance(place, list)}
 OUTSIDE_HOLE_ADDRESSES = {name: place[0] for name, (place, *_rest) in door_addresses.items() if isinstance(place, list)}
@@ -117,6 +121,7 @@ def _reads() -> dict[str, tuple[int, int]]:
         "sprite_table_at": (snes_to_pc(SPRITE_TABLE_AT), 2),
         "landings": (snes_to_pc(LANDING_ROWS_AT), rows * LANDING_ROW_SIZE),
         **{name: (table + FIRST_DROP_ENTRANCE * 2, drop_entrances) for name, table in DROP_READS.items()},
+        **{setting: (address, 1) for setting, address in MEDALLION_ADDRESSES.items()},
         "outside_door_interiors": (OUTSIDE_DOOR_INTERIORS, max(OUTSIDE_DOOR_NUMBERS.values()) + 1),
         "outside_hole_interiors": (min(OUTSIDE_HOLE_ADDRESSES.values()), max(OUTSIDE_HOLE_ADDRESSES.values()) + 1 - min(OUTSIDE_HOLE_ADDRESSES.values())),
     }
@@ -186,6 +191,9 @@ class SeedMap:
     # Door or hole outside, as the randomizer's door_addresses names it -> the number of the interior it leads to.
     # Empty where the seed was not read from a ROM
     outside_interiors: dict[str, int] = field(default_factory=dict)
+    # The medallion that opens each of the two dungeons one opens, by the dungeon's setting. Empty where the seed was
+    # not read from a ROM
+    medallions: dict[str, str] = field(default_factory=dict)
 
     def links(self, decoupled: bool) -> list[tuple[str, str]]:
         """The doors the seed joined, as (door, the door it leads to).
@@ -290,4 +298,5 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
     first_hole_address = READS["outside_hole_interiors"][0]
     outside_interiors = {name: memory["outside_door_interiors"][number] for name, number in OUTSIDE_DOOR_NUMBERS.items()}
     outside_interiors |= {name: memory["outside_hole_interiors"][address - first_hole_address] for name, address in OUTSIDE_HOLE_ADDRESSES.items()}
-    return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory), outside_interiors)
+    medallions = {setting: MEDALLIONS[memory[setting][0]] for setting in MEDALLION_ADDRESSES if memory[setting][0] < len(MEDALLIONS)}
+    return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory), outside_interiors, medallions)
