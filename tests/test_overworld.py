@@ -801,12 +801,12 @@ def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keep
     assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
     assert shop_icon().picture == "Hammer"
     assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: leads to {WELL_CAVE}, marked Hammer"
-    # Beside a dungeon's abbreviation or a dark room's lamp, the icon's circle is to the right of that one
+    # It is on the entrance's one circle whatever the entrance leads to: over a dungeon's abbreviation, and in place
+    # of a dark room's lamp
     for leads_to in ("Eastern Palace", overworld.DARK_ROOM):
         model.record(SHOP, leads_to)
-        icon = shop_icon()
-        assert icon.x > shop_point[0] and icon.y == shop_point[1] and (icon.x, icon.y) in marker_points()
-    assert len(shop_markers()) == 1  # a dark room has no other marker
+        assert marker_points() == [shop_point] and shop_icon().picture == "Hammer"
+    assert "Lamp" not in {icon.picture for icon in overworld.map_icons(model, None)}
     model.record(SHOP, WELL_CAVE)
     restored = new_overworld()
     restored.load(model.save())

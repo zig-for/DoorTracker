@@ -940,7 +940,7 @@ class Marker:
     # on top of everything else on the map, over the cave's lines
     is_under_mouse: bool = False
     # What the dot holds, drawn on it before any other marker is drawn, so that a marker over this one covers all of
-    # it: the lines of a dungeon's abbreviation, or the icon the entrance is marked with
+    # it: the lines of a dungeon's abbreviation, and over them the icon the entrance is marked with
     texts: "tuple[MapText, ...]" = ()
     icon: "MapIcon | None" = None
 
@@ -985,7 +985,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     go in by, one their items do not let them go in by, or one nothing found so far leads to. One found to be a
     dark room has no marker: map_icons has a lamp there. One found to lead into a dungeon has a larger circle, which
     holds the dungeon's abbreviation as Marker.texts. One marked with an icon has a circle as large in the same
-    colours, which holds the icon: see entrance_icon_point for where it is."""
+    colours, which holds the icon as Marker.icon, over the abbreviation if it has one and in place of the lamp."""
     reached = overworld.reached()
     interiors_with_lines_under_mouse = _interiors_with_lines_under_mouse(overworld, under_mouse)
     drawn = []
@@ -1004,30 +1004,21 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             look = drawing.under_mouse(look)
         large_circle = dataclasses.replace(look, radius=large_marker_radius(entrance, under_mouse), corners=())
         is_on_top = entrance == under_mouse or interior in interiors_with_lines_under_mouse
+        point = spot_picture_point(entrance)
         icon_name = overworld.icon_at(entrance.name)
-        has_icon = icon_name is not None
+        icon = None
         if icon_name is not None:
-            icon_point = entrance_icon_point(overworld, entrance, under_mouse)
             icon_side = ENTRANCE_ICON_SIDE + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
-            icon = MapIcon(*icon_point, icon_side, icon_name, is_under_mouse=entrance == under_mouse, is_entrance_icon=True)
-            drawn.append(Marker(entrance.name, *icon_point, large_circle, is_on_top, icon=icon))
+            icon = MapIcon(*point, icon_side, icon_name, is_under_mouse=entrance == under_mouse, is_entrance_icon=True)
         if interior in WAY_IN_LABELS:
             texts = _way_in_label_lines(entrance, interior, under_mouse)
-            drawn.append(Marker(entrance.name, *spot_picture_point(entrance), large_circle, is_on_top, texts))
-        elif interior != DARK_ROOM and not has_icon:
-            drawn.append(Marker(entrance.name, *spot_picture_point(entrance), look, is_on_top))
+            drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, texts, icon))
+        elif icon is not None:
+            drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, icon=icon))
+        elif interior != DARK_ROOM:
+            drawn.append(Marker(entrance.name, *point, look, is_on_top))
     # The one the mouse is over is the last, over the others of its cave
     return sorted(drawn, key=lambda marker: under_mouse is not None and marker.entrance == under_mouse.name)
-
-
-def entrance_icon_point(overworld: Overworld, entrance: Entrance, under_mouse: Spot | None) -> tuple[float, float]:
-    """The centre of the icon an entrance is marked with, and of the circle behind it: the entrance's position. If
-    the entrance has a lamp or a dungeon's abbreviation there, the icon's circle is to the right of that one and
-    touches it."""
-    x, y = spot_picture_point(entrance)
-    leads_to = overworld.leads_to(entrance.name)
-    beside = leads_to == DARK_ROOM or leads_to in WAY_IN_LABELS
-    return x + (2 * large_marker_radius(entrance, under_mouse) if beside else 0), y
 
 
 @dataclass(frozen=True)
@@ -1508,9 +1499,14 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
 
     Each of MEDALLION_SPOTS has the medallion its seed setting holds. Each entrance found to be a dark room has a
     lamp in place of its marker, in a circle whose outline says whether the player has the lamp to go and look. The
-    icon an entrance is marked with is not among them: it is its Marker's."""
+    icon an entrance is marked with is not among them: it is its Marker's, and a dark room marked with one has no
+    lamp."""
     lamp_circle_outline = style.DOOR_OPEN if "Lamp" in overworld.progress.items else style.BLOCKED
-    dark_rooms = [entrance for entrance in entrances_drawn(overworld) if overworld.leads_to(entrance.name) == DARK_ROOM]
+    dark_rooms = [
+        entrance
+        for entrance in entrances_drawn(overworld)
+        if overworld.leads_to(entrance.name) == DARK_ROOM and overworld.icon_at(entrance.name) is None
+    ]
 
     def growth(spot: Spot) -> float:
         return HOT_CHECK_GROWTH if spot == under_mouse else 0
