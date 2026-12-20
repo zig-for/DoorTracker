@@ -254,9 +254,11 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     assert lines.keys() == {(SHOP, "Library"), ("Bat Cave Drop", "Sanctuary")}
     assert lines[SHOP, "Library"].colour != lines["Bat Cave Drop", "Sanctuary"].colour
     for line in lines.values():
-        # The arrowhead is at the middle of the line and points at the end the player comes out by
+        # The arrowhead has its middle at the middle of the line and points at the end the player comes out by
         point, *back_corners = line.arrowhead
-        assert point == pytest.approx(((line.x + 2 * line.control_x + line.other_x) / 4, (line.y + 2 * line.control_y + line.other_y) / 4))
+        arrowhead_middle = tuple(sum(corner[axis] for corner in line.arrowhead) / 3 for axis in (0, 1))
+        assert arrowhead_middle == pytest.approx(((line.x + 2 * line.control_x + line.other_x) / 4, (line.y + 2 * line.control_y + line.other_y) / 4))
+        assert math.dist(point, (line.x, line.y)) > math.dist(point, (line.other_x, line.other_y))
         for corner in back_corners:
             assert math.dist(corner, (line.x, line.y)) < math.dist(corner, (line.other_x, line.other_y))
     # A cave with three entrances that can be walked through every way has a line from each to the point in the

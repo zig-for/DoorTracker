@@ -80,6 +80,7 @@ CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 DOOR_PREVIEW_SIDE = 48
 # The length of each side of the arrowhead on the line of a cave that can only be walked through one way
 CAVE_ARROWHEAD_SIDE = 14
+CAVE_ARROWHEAD_SMALLEST = 0.4  # the share of that size that the arrowhead of the shortest curved line has
 # The line between the two entrances of a cave is curved if it is shorter than this, to show beside their markers. The shorter it is,
 # the further its middle is from the straight line: by this share of how much shorter it is
 CAVE_LINE_CURVED_BELOW, CAVE_LINE_CURVE = 48, 1.0
@@ -980,7 +981,7 @@ class CaveLine:
     control_x: float
     control_y: float
     colour: str
-    # The corners of an arrowhead at the middle of the line, if the player can only walk along it from the first end
+    # The corners of an arrowhead that has its middle at the middle of the line, if the player can only walk along it from the first end
     # to the other. Empty if they can walk both ways
     arrowhead: tuple[drawing.Vector, ...] = ()
     width: float = CAVE_LINE_WIDTH
@@ -1050,7 +1051,15 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
         middle = ((x + other_x) / 2 + aside_x * moved, (y + other_y) / 2 + aside_y * moved)
         # A quadratic curve goes half as far aside as its control point, and is along the straight line at its middle
         control = ((x + other_x) / 2 + aside_x * moved * 2, (y + other_y) / 2 + aside_y * moved * 2)
-        arrowhead = drawing.arrowhead(middle, (middle[0] - along_x, middle[1] - along_y), CAVE_ARROWHEAD_SIDE) if one_way and length else ()
+        # The arrowhead of a curved line is smaller the shorter the line is, down to CAVE_ARROWHEAD_SMALLEST of its size
+        share_of_curved_below = min(1.0, length / curved_below) if curved_below else 1.0
+        arrowhead_side = CAVE_ARROWHEAD_SIDE * (CAVE_ARROWHEAD_SMALLEST + (1 - CAVE_ARROWHEAD_SMALLEST) * share_of_curved_below)
+        arrowhead = ()
+        if one_way and length:
+            # Drawn with its point at the middle of the line, and then moved along to have its own middle there
+            corners = drawing.arrowhead(middle, (middle[0] - along_x, middle[1] - along_y), arrowhead_side)
+            corners_middle_x, corners_middle_y = (sum(corner[axis] for corner in corners) / len(corners) for axis in (0, 1))
+            arrowhead = tuple((corner_x + middle[0] - corners_middle_x, corner_y + middle[1] - corners_middle_y) for corner_x, corner_y in corners)
         lines.append(CaveLine(x, y, other_x, other_y, *control, colour, arrowhead))
 
     for walked_to, colour in zip(caves, style.link_colours(len(caves)), strict=True):
