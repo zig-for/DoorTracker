@@ -126,26 +126,35 @@ class OverworldPage(QWidget):
         squares = overworld.check_squares(model, self._spot_under_mouse)
         markers = overworld.markers(model, self._spot_under_mouse)
         icons = overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
+
+        def draw_icon(icon: overworld.MapIcon) -> None:
+            if icon.disc is not None:
+                draw_dot(painter, icon.x, icon.y, icon.disc)
+            item = self.top.assets.pixmap_of(drawing.Picture("entrance_icon", icon.picture)) if icon.is_entrance_icon else picture(icon.picture)
+            assert item is not None
+            # As large as fits in the square with the picture's own proportions
+            scale = icon.side / max(item.width(), item.height())
+            width, height = item.width() * scale, item.height() * scale
+            painter.drawPixmap(QRectF(icon.x - width / 2, icon.y - height / 2, width, height), item, QRectF(item.rect()))
+
         # The one the mouse is over is drawn after all the others, on top of them
         for is_under_mouse in (False, True):
             for square in squares:
                 if square.is_under_mouse == is_under_mouse:
                     draw_square(painter, square.x, square.y, square.side, square.colours.fill, square.colours.outline, square.outline)
             for marker in markers:
-                if marker.is_under_mouse == is_under_mouse:
-                    draw_dot(painter, marker.x, marker.y, marker.look)
-            for icon in icons:
-                if icon.is_under_mouse != is_under_mouse:
+                if marker.is_under_mouse != is_under_mouse:
                     continue
-                if icon.disc is not None:
-                    draw_dot(painter, icon.x, icon.y, icon.disc)
-                item = self.top.assets.pixmap_of(drawing.Picture("entrance_icon", icon.picture)) if icon.is_entrance_icon else picture(icon.picture)
-                assert item is not None
-                # As large as fits in the square with the picture's own proportions
-                scale = icon.side / max(item.width(), item.height())
-                width, height = item.width() * scale, item.height() * scale
-                painter.drawPixmap(QRectF(icon.x - width / 2, icon.y - height / 2, width, height), item, QRectF(item.rect()))
-        for text in overworld.dungeon_counts(model) + overworld.way_in_labels(model, self._spot_under_mouse):
+                # What a marker holds is drawn with it, so that a marker over it covers both
+                draw_dot(painter, marker.x, marker.y, marker.look)
+                for text in marker.texts:
+                    draw_map_text(painter, text)
+                if marker.icon is not None:
+                    draw_icon(marker.icon)
+            for icon in icons:
+                if icon.is_under_mouse == is_under_mouse:
+                    draw_icon(icon)
+        for text in overworld.dungeon_counts(model):
             draw_map_text(painter, text)
         player = overworld.player_on_picture(model)
         if player is not None:

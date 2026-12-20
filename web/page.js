@@ -657,6 +657,16 @@ function drawPastOverworldPicture(image, [left, top, width], fills) {
 
 let mapTextFontAsked = false; // whether the font of the overworld's text has been asked for
 
+// A picture on the overworld, on its circle if it has one
+function drawMapIcon(icon) {
+  if (icon.disc) drawDot(icon.x, icon.y, icon.disc, icon.disc.radius, icon.disc.outline);
+  const item = picture(icon.picture);
+  if (!item) return;
+  // As large as fits in the square with the picture's own proportions
+  const scale = icon.side / Math.max(item.width, item.height);
+  context.drawImage(item, icon.x - item.width * scale / 2, icon.y - item.height * scale / 2, item.width * scale, item.height * scale);
+}
+
 // A line of text on the overworld, with an outline, centred on its x with its baseline on its y
 function drawMapText(text) {
   context.textAlign = "center";
@@ -724,17 +734,15 @@ function drawOverworld() {
   for (const isUnderMouse of [false, true]) {
     const drawnNow = (drawn) => drawn.is_under_mouse === isUnderMouse;
     for (const check of view.checks.filter(drawnNow)) drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
-    for (const dot of view.dots.filter(drawnNow)) drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
-    for (const icon of view.icons.filter(drawnNow)) {
-      if (icon.disc) drawDot(icon.x, icon.y, icon.disc, icon.disc.radius, icon.disc.outline);
-      const item = picture(icon.picture);
-      if (!item) continue;
-      // As large as fits in the square with the picture's own proportions
-      const scale = icon.side / Math.max(item.width, item.height);
-      context.drawImage(item, icon.x - item.width * scale / 2, icon.y - item.height * scale / 2, item.width * scale, item.height * scale);
+    for (const dot of view.dots.filter(drawnNow)) {
+      // What a marker holds is drawn with it, so that a marker over it covers both
+      drawDot(dot.x, dot.y, dot, dot.radius, dot.outline);
+      dot.texts.forEach(drawMapText);
+      if (dot.icon) drawMapIcon(dot.icon);
     }
+    view.icons.filter(drawnNow).forEach(drawMapIcon);
   }
-  view.mapTexts.forEach(drawMapText);
+  view.dungeonCounts.forEach(drawMapText);
   drawPlayer(view.player, view.playerHead);
   // What the entrance under the mouse leads to, on top of everything else
   const preview = view.interiorPreview;

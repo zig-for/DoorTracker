@@ -658,6 +658,7 @@ class Tracker:
         self.game_seed: str | None = None  # seed hash of the connected game, once read
         # None until a game has been read for the map. Otherwise Drop.kind -> the ROM's table of which drops of that
         # kind are checks: see drops_left. Kept with the map: saved in its tracker file, and gone when it is cleared
+        # or when Pottery or Enemy Drops is set by hand with no game connected
         self.game_drops: dict[str, bytes] | None = None
         self._player_heads: list[bytes] = []  # empty, or the player's head sprite for green, blue and red mail
         self._player_dungeon: str | None = None
@@ -765,6 +766,9 @@ class Tracker:
                 self.ui.warn("Settings not saved", f"{self.storage.location(SETTINGS)}\n\n{error!r}\n\nSettings changed from now on are not kept.")
 
     def set_option(self, name: str, value: bool | float | str) -> None:
+        if name in COUNTED.values() and not self.connected:
+            # Set by hand with no game connected: the setting takes over from the tables kept from the game
+            self._set_game_drops(None)
         self.set_setting(name, value)
         self.ui.option_changed(name)
         with self.several_maps_changing():
@@ -1226,8 +1230,9 @@ class Tracker:
         return [drop for drop in DROPS.get(tile, ()) if is_check(drop)]
 
     def can_set(self, option: str) -> bool:
-        """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while game_drops is set."""
-        return self.game_drops is None or option not in COUNTED.values()
+        """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while a connected game's
+        tables say which drops are checks. With no game connected, setting one drops the tables kept from the game."""
+        return not (self.connected and self.game_drops is not None and option in COUNTED.values())
 
     def _set_game_drops(self, tables: dict[str, bytes] | None) -> None:
         if tables != self.game_drops:
@@ -1328,6 +1333,8 @@ class Tracker:
     def connected(self, connected: bool) -> None:
         self._connected = connected
         self.ui.tracking_changed()
+        for name in COUNTED.values():
+            self.ui.option_changed(name)  # can_set(name) may have changed
         if not connected:
             self.game_seed = None  # the next connection may be to a different game
 

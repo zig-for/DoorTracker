@@ -735,11 +735,15 @@ def test_hide_cleared_icons_leaves_out_collected_checks_and_found_entrances_with
 
 def test_an_entrance_found_to_lead_into_a_dungeon_has_the_dungeons_abbreviation_in_a_larger_marker():
     model = new_overworld()
-    assert overworld.way_in_labels(model, None) == []
+
+    def way_in_labels(under_mouse):
+        return [text for marker in overworld.markers(model, under_mouse) for text in marker.texts]
+
+    assert way_in_labels(None) == []
     model.record(SHOP, "Eastern Palace")
     model.record("Library", "Desert Palace Entrance (West)")
     model.record("Sanctuary", WELL_CAVE)
-    labels = overworld.way_in_labels(model, None)
+    labels = way_in_labels(None)
     shop_x, shop_y = overworld.spot_picture_point(ENTRANCES[SHOP])
     library_x, library_y = overworld.spot_picture_point(ENTRANCES["Library"])
     assert sorted((label.x, label.text) for label in labels) == sorted([(shop_x, "EP"), (library_x, "DP"), (library_x, "W")])
@@ -757,7 +761,7 @@ def test_an_entrance_found_to_lead_into_a_dungeon_has_the_dungeons_abbreviation_
             for corner_y in (top, line.y):
                 assert math.hypot(half_width, corner_y - y) <= looks[SHOP].radius
     # Under the mouse the circle and its text are larger
-    hot_label = next(label for label in overworld.way_in_labels(model, ENTRANCES[SHOP]) if label.text == "EP")
+    hot_label = next(label for label in way_in_labels(ENTRANCES[SHOP]) if label.text == "EP")
     hot_look = next(marker.look for marker in overworld.markers(model, ENTRANCES[SHOP]) if marker.entrance == SHOP)
     assert hot_label.height > labels[[label.text for label in labels].index("EP")].height and hot_look.radius > looks[SHOP].radius
 
@@ -770,8 +774,10 @@ def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keep
         return [marker for marker in overworld.markers(model, None) if marker.entrance == SHOP]
 
     def shop_icon():
-        (icon,) = [icon for icon in overworld.map_icons(model, None) if icon.picture in ("Skull", "Hammer")]
-        return icon
+        # The icon is its circle's, so that the two are drawn together
+        (marker,) = [marker for marker in shop_markers() if marker.icon is not None]
+        assert (marker.icon.x, marker.icon.y) == (marker.x, marker.y)
+        return marker.icon
 
     def marker_points():
         return [(marker.x, marker.y) for marker in shop_markers()]

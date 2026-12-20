@@ -808,13 +808,16 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     assert tracker.drops_left(room) == chosen
     # The table is kept with the map once the game is no longer read: saved in its file, and loaded from it
     tracker.connected = False
-    assert tracker.drops_left(room) == chosen
+    assert tracker.drops_left(room) == chosen and window.panels.controls["pottery_mode"].isEnabled()
     saved = tracker.tracker_file()
     tracker._clear_map()
     # A map with no table goes by Pottery again
-    assert tracker.drops_left(room) == pots and window.panels.controls["pottery_mode"].isEnabled()
+    assert tracker.drops_left(room) == pots
     tracker.load_data(yaml.safe_load(saved))
-    assert tracker.drops_left(room) == chosen and not window.panels.controls["pottery_mode"].isEnabled()
+    assert tracker.drops_left(room) == chosen
+    # So does one whose Pottery is set by hand with no game connected
+    tracker.set_option("pottery_mode", "dungeon")
+    assert tracker.drops_left(room) == pots
 
 
 def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker):
