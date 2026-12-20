@@ -589,6 +589,79 @@ def test_a_check_the_map_does_not_lead_to_that_takes_an_item_not_held_is_both():
     assert model.check_state(name) is CheckState.UNROUTED_BLOCKED
 
 
+def no_drops(tile):
+    """For check_counts, in a seed where no pot or enemy is a check."""
+    return []
+
+
+def check_numbers(model, drop_checks=no_drops):
+    """A map's counts of checks: (collected, in logic, out of logic)."""
+    counts = model.check_counts(drop_checks)
+    return counts.collected, counts.in_logic, counts.out_of_logic
+
+
+def test_a_dungeons_counts_have_each_check_as_collected_in_logic_or_out_of_logic():
+    # The big chest's room, and the lobby that every map of Thieves' Town starts with, which has one chest
+    big_chest = "Thieves' Town - Big Chest"
+    model = model_leading_to(big_chest, "Thieves_Town")
+    assert check_numbers(model) == (0, 1, 1)
+    for_the_big_chest = frozenset({"Big Key (Thieves Town)", "Hammer"})
+    hold(model, for_the_big_chest)
+    assert check_numbers(model) == (0, 2, 0)
+    model.progress.collected.add(big_chest)
+    assert check_numbers(model) == (1, 1, 0)
+    # A collected check is counted as collected whether or not the player could collect it now
+    hold(model, frozenset())
+    assert check_numbers(model) == (1, 1, 0)
+
+
+def test_a_dungeons_counts_have_the_pots_and_enemies_that_are_checks():
+    model = model_leading_to("Thieves' Town - Big Chest", "Thieves_Town")
+    drops_on_the_map = [drop for tile in model.tiles for drop in DROPS.get(tile, ())]
+    assert drops_on_the_map
+
+    def every_drop(tile):
+        return DROPS.get(tile, ())
+
+    without_drops, with_drops = check_numbers(model), check_numbers(model, every_drop)
+    assert sum(with_drops) == sum(without_drops) + len(drops_on_the_map)
+    # One the player can walk to is in logic, and is counted as collected once it is
+    in_the_room = next(drop for drop in drops_on_the_map if drop.region == "Thieves Conveyor Bridge")
+    model.progress.collected.add(in_the_room.name)
+    collected, in_logic, out_of_logic = with_drops
+    assert check_numbers(model, every_drop) == (collected + 1, in_logic - 1, out_of_logic)
+
+
+def test_a_check_the_map_does_not_lead_to_is_not_counted():
+    name = "Ganons Tower - Validation Chest"
+    model = new_model("Ganons_Tower")
+    model.update()
+    without_the_room = check_numbers(model)
+    # The chest's room, with nothing leading to it
+    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.update()
+    assert check_numbers(model) == without_the_room
+    # Nor does an entrance on the way out of the room lead across the gap to the chest
+    model.add_lobby_door("GT Validation WS", "Ganons_Tower")
+    model.update()
+    assert check_numbers(model) == without_the_room
+    model.progress.collected.add(name)
+    assert check_numbers(model) == without_the_room
+
+
+def test_a_dungeons_counts_have_the_unlinked_doors_the_player_can_go_out_by():
+    # Every way out of the hub is by the cane's platform
+    model = new_model("Turtle_Rock")
+    model.add_tile(DOORS["TR Hub NE"].tile, has_been_lit=True)
+    model.add_lobby_door("TR Hub SW", "Turtle_Rock")
+    model.update()
+    without_the_cane = model.check_counts(no_drops).open_doors
+    hold(model, frozenset({"Cane of Somaria"}))
+    ways_out_of_the_hub = {"TR Hub SE", "TR Hub ES", "TR Hub EN", "TR Hub NW", "TR Hub NE"}
+    assert all(model.door_state(door) is DoorState.OPEN for door in ways_out_of_the_hub)
+    assert model.check_counts(no_drops).open_doors >= without_the_cane + len(ways_out_of_the_hub)
+
+
 def test_a_fall_is_not_a_way_back_up():
     # The chest is in the room with the hole; the entrance is in the room the hole lands in
     name = "Ice Palace - Freezor Chest"

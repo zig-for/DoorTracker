@@ -14,8 +14,8 @@ from data.doors_data import door_coordinates, doors_data
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, mouse, options, overworld, pictures, rooms, style
 from gui.Doors.choices import interior_choices
-from gui.Doors.graph_model import CheckState
-from gui.Doors.items import UNKNOWN_MEDALLION_PICTURE, picture_file
+from gui.Doors.graph_model import CheckCounts, CheckState
+from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors import logic
 from gui.Doors.logic import BEAT_AGAHNIM, ITEMS_AT, ITEMS_LENGTH, MIRROR_SCROLL, READABLE, STARTING_ITEMS, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
@@ -622,6 +622,40 @@ def test_what_is_done_in_a_dungeon_counts_outside_it(tracker):
     tower.add_lobby_door("Tower Agahnim 1 SW", REACHABLE)
     tower.update()
     assert "Pyramid" in tracker.overworld.model.reached().locations
+
+
+def count_lines(model):
+    """The lines of the dungeons' counts as drawn: (the text, its picture) of each."""
+    texts, pictures = overworld.dungeon_counts(model), overworld.dungeon_count_pictures(model)
+    return [(count.text, icon.picture) for count, icon in zip(texts, pictures, strict=True)]
+
+
+def test_a_dungeons_counts_are_drawn_as_a_line_for_its_checks_and_one_for_its_open_doors():
+    model = new_overworld()
+    model.dungeon_check_counts = lambda: {"Desert_Palace": CheckCounts(1, 2, 3, 4), "Eastern_Palace": CheckCounts(0, 1, 0, 0)}
+    # The palace with no open door has no second line
+    assert count_lines(model) == [("1/2/3", CHEST_PICTURE), ("4", DOOR_PICTURE), ("0/1/0", CHEST_PICTURE)]
+    model.settings["show_checks"] = False
+    assert count_lines(model) == []
+
+
+def test_a_line_of_counts_is_centred_with_its_picture_and_level_with_it():
+    model = new_overworld()
+    model.dungeon_check_counts = lambda: {"Desert_Palace": CheckCounts(1, 2, 13, 4), "Castle_Tower": CheckCounts(0, 0, 5, 6)}
+    counts, icons = overworld.dungeon_counts(model), overworld.dungeon_count_pictures(model)
+    dungeon_of_each_line = ["Desert_Palace", "Desert_Palace", "Castle_Tower", "Castle_Tower"]
+    for count, icon, dungeon in zip(counts, icons, dungeon_of_each_line, strict=True):
+        text_width = count.height * overworld.CHARACTER_WIDTH * len(count.text)
+        digits_middle = count.y - count.height * overworld.DIGIT_HEIGHT / 2
+        assert digits_middle == pytest.approx(icon.y), count.text
+        left, right = icon.x - icon.side / 2, count.x + text_width / 2
+        entrance, right_of_entrance, _below_entrance = overworld.DUNGEON_COUNT_PLACES[dungeon]
+        assert (left + right) / 2 == pytest.approx(overworld.spot_picture_point(ENTRANCES[entrance])[0] + right_of_entrance), count.text
+    # The lines go down from the position below an entrance, and up from the one above the tower's
+    desert_y = overworld.spot_picture_point(ENTRANCES["Desert Palace Entrance (South)"])[1]
+    tower_y = overworld.spot_picture_point(ENTRANCES["Agahnims Tower"])[1]
+    assert desert_y < icons[0].y < icons[1].y
+    assert icons[2].y < icons[3].y < tower_y
 
 
 def test_a_bunny_walks_about_the_dark_world_and_lifts_no_rock():
