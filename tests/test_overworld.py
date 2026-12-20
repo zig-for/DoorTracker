@@ -740,10 +740,17 @@ def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():
     model.record(SHOP, WELL_CAVE)
     preview = overworld.interior_preview(model, shop)
     assert preview is not None
-    # The name is wrapped to lines no wider than the picture can be
+    # A name wider than the picture can be is split in two lines
     name_top, name_bottom = preview.name_lines
     assert (name_top.text, name_bottom.text) == ("Kakariko", "Well Cave") and preview.pictured_interior == WELL_CAVE
     assert preview.width == overworld.INTERIOR_PREVIEW_SIDE + 2 * overworld.INTERIOR_PREVIEW_PADDING
+    # A longer one is split only once, where its two lines are most even, and the box is as wide as they need
+    model.record(SHOP, "Hyrule Castle Secret Entrance Stairs")
+    long_preview = overworld.interior_preview(model, shop)
+    assert long_preview is not None
+    assert [line.text for line in long_preview.name_lines] == ["Hyrule Castle Secret", "Entrance Stairs"]
+    assert long_preview.width > preview.width
+    model.record(SHOP, WELL_CAVE)
     # The box is above the marker and within the map's picture, with the room's picture in it and the name under that
     marker_x, marker_y = overworld.spot_picture_point(shop)
     assert 0 <= preview.top < preview.picture_top < preview.picture_top + preview.picture_height < name_top.y < name_bottom.y < preview.top + preview.height < marker_y

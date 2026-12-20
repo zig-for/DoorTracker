@@ -15,7 +15,6 @@ it is drawn PICTURE_WIDTH by PICTURE_HEIGHT whatever its size (gui/Doors/picture
 import dataclasses
 import itertools
 import math
-import textwrap
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -1344,10 +1343,14 @@ def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> Interior
         _room, (room_left, room_top, room_right, room_bottom) = INTERIOR_ROOMS[leads_to]
         shrink = INTERIOR_PREVIEW_SIDE / max(room_right - room_left, room_bottom - room_top)
         picture_width, picture_height = (room_right - room_left) * shrink, (room_bottom - room_top) * shrink
-    # The name is wrapped at spaces, to lines no wider than a picture can be. A single word that is wider has its own
-    # line, and the box is as wide as it
+    # A name wider than a picture can be is split in two lines, at the space that leaves the longer line shortest.
+    # The box is as wide as the name's lines need
     character_width = DUNGEON_COUNT_HEIGHT * CHARACTER_WIDTH
-    name_lines = textwrap.wrap(leads_to, int(INTERIOR_PREVIEW_SIDE / character_width), break_long_words=False, break_on_hyphens=False)
+    name_lines = [leads_to]
+    words = leads_to.split(" ")
+    if character_width * len(leads_to) > INTERIOR_PREVIEW_SIDE and len(words) > 1:
+        ways_to_split = [[" ".join(words[:first_of_second_line]), " ".join(words[first_of_second_line:])] for first_of_second_line in range(1, len(words))]
+        name_lines = min(ways_to_split, key=lambda lines: max(len(line) for line in lines))
     name_width = character_width * max(len(line) for line in name_lines)
     width = max(picture_width, name_width) + 2 * INTERIOR_PREVIEW_PADDING
     name_height = DUNGEON_COUNT_HEIGHT * len(name_lines)
