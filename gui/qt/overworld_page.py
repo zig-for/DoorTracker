@@ -10,7 +10,7 @@ from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QWidget
 
-from gui.Doors import overworld
+from gui.Doors import drawing, overworld
 from gui.Doors.choices import INTERIOR_PICTURE_SIDE
 from gui.Doors.style import BACKGROUND
 from gui.qt.graph_page import draw_dot, draw_player, draw_square
@@ -139,10 +139,12 @@ class OverworldPage(QWidget):
                     continue
                 if icon.disc is not None:
                     draw_dot(painter, icon.x, icon.y, icon.disc)
-                item = self.top.assets.icon(icon.picture) if icon.is_door_icon else picture(icon.picture)
-                if item is None:
-                    continue
-                painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
+                item = self.top.assets.pixmap_of(drawing.Picture("entrance_icon", icon.picture)) if icon.is_entrance_icon else picture(icon.picture)
+                assert item is not None
+                # As large as fits in the square with the picture's own proportions
+                scale = icon.side / max(item.width(), item.height())
+                width, height = item.width() * scale, item.height() * scale
+                painter.drawPixmap(QRectF(icon.x - width / 2, icon.y - height / 2, width, height), item, QRectF(item.rect()))
         for text in overworld.dungeon_counts(model) + overworld.way_in_labels(model, self._spot_under_mouse):
             draw_map_text(painter, text)
         player = overworld.player_on_picture(model)

@@ -22,12 +22,11 @@ from typing import Any
 
 from data.interior_rooms import interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
-from data.doors_sprite_data import CHICKEN
 from gui.Doors import drawing, hover, overworld_reach, seed_settings, style
 from gui.Doors.door_icons import ICON_ROWS
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
-from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, ITEMS, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
+from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
@@ -586,11 +585,11 @@ class Overworld:
         return self.settings["entrance_shuffle"] and (entrance in self.found or entrance in self.icons)
 
     def forget(self, entrance: str) -> bool:
-        """Clear what is recorded for an entrance: what it leads to, and its icon. Returns True if anything changed."""
+        """Clear what is recorded for an entrance: its icon if it has one, and otherwise what it leads to. Returns
+        True if anything changed."""
         if not self.can_forget(entrance):
             return False
-        self.found.pop(entrance, None)
-        self.icons.pop(entrance, None)
+        del (self.icons if entrance in self.icons else self.found)[entrance]
         return True
 
     def entered(self, came_from: PlayerOutside, interior: int) -> bool:
@@ -1223,11 +1222,13 @@ class MapIcon:
 
     x: float  # the icon's centre
     y: float
-    side: float  # of the picture, which is square
-    picture: str  # the picture's name: an item's (gui/Doors/items.py), or with is_door_icon an icon's (pictures.icon)
+    side: float  # of the square the picture is drawn in, as large as fits with its own proportions, in the middle
+    # The picture's name: an item's (gui/Doors/items.py), or with is_entrance_icon one of ENTRANCE_ICONS
+    # (pictures.entrance_icon)
+    picture: str
     disc: DoorLook | None = None  # a circle drawn behind the picture, with the same centre. None: there is none
     is_under_mouse: bool = False  # as Marker's
-    is_door_icon: bool = False
+    is_entrance_icon: bool = False
 
 
 # Where each dungeon's counts of checks are drawn: dungeon -> (an entrance of it in the original game, how far the
@@ -1501,16 +1502,12 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
         return MapIcon(*spot_picture_point(spot), MEDALLION_SIDE + growth(spot), picture, is_under_mouse=spot == under_mouse)
 
     def entrance_icon(entrance: Entrance) -> MapIcon:
-        # An item has its picture from the items panel, which has no background. Any other is a door icon, which is
-        # a square with its own background
-        icon = overworld.icons[entrance.name]
-        is_item = icon in ITEMS or icon == CHICKEN
         return MapIcon(
             *entrance_icon_point(overworld, entrance, under_mouse),
             ENTRANCE_ICON_SIDE + growth(entrance),
-            PICTURE_NAMES.get(icon, icon) if is_item else icon,
+            overworld.icons[entrance.name],
             is_under_mouse=entrance == under_mouse,
-            is_door_icon=not is_item,
+            is_entrance_icon=True,
         )
 
     return [*map(lamp, dark_rooms), *map(entrance_icon, marked), *map(medallion, MEDALLION_SPOTS)]

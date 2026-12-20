@@ -5,6 +5,7 @@ import asyncio
 import functools
 
 import grpc
+import yaml
 from PySide6.QtCore import QPointF
 
 import sni_tracker
@@ -805,9 +806,15 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     assert pots[0].name in tracker.tracker_data()["collected"]
     tracker._clear_map()
     assert tracker.drops_left(room) == chosen
-    # Once the game is no longer read, it goes by Pottery again
+    # The table is kept with the map once the game is no longer read: saved in its file, and loaded from it
     tracker.connected = False
+    assert tracker.drops_left(room) == chosen
+    saved = tracker.tracker_file()
+    tracker._clear_map()
+    # A map with no table goes by Pottery again
     assert tracker.drops_left(room) == pots and window.panels.controls["pottery_mode"].isEnabled()
+    tracker.load_data(yaml.safe_load(saved))
+    assert tracker.drops_left(room) == chosen and not window.panels.controls["pottery_mode"].isEnabled()
 
 
 def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker):

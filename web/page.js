@@ -728,7 +728,10 @@ function drawOverworld() {
     for (const icon of view.icons.filter(drawnNow)) {
       if (icon.disc) drawDot(icon.x, icon.y, icon.disc, icon.disc.radius, icon.disc.outline);
       const item = picture(icon.picture);
-      if (item) context.drawImage(item, icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side);
+      if (!item) continue;
+      // As large as fits in the square with the picture's own proportions
+      const scale = icon.side / Math.max(item.width, item.height);
+      context.drawImage(item, icon.x - item.width * scale / 2, icon.y - item.height * scale / 2, item.width * scale, item.height * scale);
     }
   }
   view.mapTexts.forEach(drawMapText);

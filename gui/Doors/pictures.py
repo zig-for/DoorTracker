@@ -111,6 +111,22 @@ def icon(name: str) -> Image.Image | None:
     return None
 
 
+def entrance_icon(name: str) -> Image.Image:
+    """The picture of an icon that an entrance of the overworld is marked with, one of overworld.ENTRANCE_ICONS, with
+    no background: it is drawn on the entrance's marker. An item has its picture from the items panel, which is not
+    always square. Any other has its door icon, without the black around what it shows."""
+    if name in items.ITEMS or name == CHICKEN:
+        return item(items.PICTURE_NAMES.get(name, name))
+    picture = icon(name)
+    assert picture is not None, name
+    picture = picture.convert("RGBA")
+    # The background is the black that reaches a corner. Black inside what the icon shows is kept
+    for corner in ((0, 0), (ICON - 1, 0), (0, ICON - 1), (ICON - 1, ICON - 1)):
+        if picture.getpixel(corner) == (0, 0, 0, 255):
+            ImageDraw.floodfill(picture, corner, (0, 0, 0, 0))
+    return picture
+
+
 def boss(name: str) -> Image.Image:
     place = bosses.BOSSES.index(name)
     return _read(bosses.SHEET_PATH).crop((place * bosses.ICON, 0, (place + 1) * bosses.ICON, bosses.ICON))

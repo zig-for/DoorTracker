@@ -783,11 +783,10 @@ def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keep
     (icon_circle,) = shop_markers()
     assert (icon_circle.look.fill, icon_circle.look.edge) == (plain_marker.look.fill, plain_marker.look.edge)
     assert icon_circle.look.radius > plain_marker.look.radius and marker_points() == [shop_point]
-    assert (shop_icon().x, shop_icon().y, shop_icon().picture, shop_icon().is_door_icon) == (*shop_point, "Skull", True)
-    # An item has its picture from the items panel
+    assert (shop_icon().x, shop_icon().y, shop_icon().picture, shop_icon().is_entrance_icon) == (*shop_point, "Skull", True)
     assert model.record(SHOP, WELL_CAVE) and model.record(SHOP, "Hammer")
     assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
-    assert (shop_icon().picture, shop_icon().is_door_icon) == ("Hammer", False)
+    assert shop_icon().picture == "Hammer"
     assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: leads to {WELL_CAVE}, marked Hammer"
     # Beside a dungeon's abbreviation or a dark room's lamp, the icon's circle is to the right of that one
     for leads_to in ("Eastern Palace", overworld.DARK_ROOM):
@@ -799,10 +798,10 @@ def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keep
     restored = new_overworld()
     restored.load(model.save())
     assert (restored.found, restored.icons) == (model.found, model.icons)
-    # Picking the icon again takes it off. Clearing an entrance clears both
+    # Picking the icon again takes it off. Clearing an entrance clears its icon first, then what it leads to
     assert model.record(SHOP, "Hammer") and (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
-    assert model.record(SHOP, "Hammer") and model.forget(SHOP) and not model.found and not model.icons
-    assert model.record(SHOP, "Hammer") and model.forget(SHOP) and not model.icons
+    assert model.record(SHOP, "Hammer") and model.forget(SHOP) and (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
+    assert model.forget(SHOP) and not model.found and not model.forget(SHOP)
 
 
 def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():

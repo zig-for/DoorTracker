@@ -27,7 +27,7 @@ from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
-from pictures import boss_path, enemy_path, icon_path, interior_path, item_path, number_path, room_path, world_paths
+from pictures import boss_path, enemy_path, entrance_icon_path, icon_path, interior_path, item_path, number_path, room_path, world_paths
 
 SNI_PORT = 8190  # SNI's gRPC-web port
 LEFT_BUTTON, MIDDLE_BUTTON, RIGHT_BUTTON = 0, 1, 2  # MouseEvent.button values
@@ -601,7 +601,7 @@ class Page:
                 "checks": checks,
                 "dots": dots,
                 "icons": [
-                    {**dataclasses.asdict(icon), "picture": icon_path(icon.picture) if icon.is_door_icon else item_path(icon.picture)}
+                    {**dataclasses.asdict(icon), "picture": entrance_icon_path(icon.picture) if icon.is_entrance_icon else item_path(icon.picture)}
                     for icon in overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
                 ],
                 "mapTexts": [

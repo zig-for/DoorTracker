@@ -656,8 +656,8 @@ class Tracker:
         self._connected = False
         self._lost = False
         self.game_seed: str | None = None  # seed hash of the connected game, once read
-        # None while no game is connected. Otherwise Drop.kind -> the ROM's table of which drops of that kind are
-        # checks: see drops_left
+        # None until a game has been read for the map. Otherwise Drop.kind -> the ROM's table of which drops of that
+        # kind are checks: see drops_left. Kept with the map: saved in its tracker file, and gone when it is cleared
         self.game_drops: dict[str, bytes] | None = None
         self._player_heads: list[bytes] = []  # empty, or the player's head sprite for green, blue and red mail
         self._player_dungeon: str | None = None
@@ -793,6 +793,8 @@ class Tracker:
         data["collected"] = sorted(self.progress.collected)
         data["items"], data["small_keys"] = sorted(self.progress.items), dict(self.progress.small_keys)
         data["seed"] = {name: self.settings[name] for name in seed_settings.DEFAULTS}
+        if self.game_drops is not None:
+            data["drop_checks"] = {kind: bytes(table) for kind, table in self.game_drops.items()}
         return data
 
     def tracker_file(self) -> str:
@@ -826,12 +828,19 @@ class Tracker:
         if items is not None and SWORDLESS in items:
             # Old files saved swordless in the items list
             seed.setdefault("swordless", True)
+        drop_checks = data.get("drop_checks")
+        is_tables = isinstance(drop_checks, dict) and drop_checks.keys() == COUNTED.keys() and all(isinstance(table, bytes) for table in drop_checks.values())
+        if drop_checks is not None and not is_tables:
+            raise ValueError(f"drop_checks: {drop_checks!r}")
         blank = Progress()
 
         self.seed_hash, self.progress.collected = data.get("seed_hash"), set(data.get("collected") or [])
         self.progress.items = blank.items if items is None else frozenset(items) - OLD_ITEMS
         self.progress.small_keys = blank.small_keys if items is None else dict(keys or {})
         self._adopt_seed = self.cheat_wanted = False
+        if not self.connected:
+            # While a game is connected, its own tables stay
+            self._set_game_drops(drop_checks)
         for name, value in seed.items():
             if self.settings[name] != value:
                 self.set_setting(name, value)
@@ -851,6 +860,8 @@ class Tracker:
     def _clear_map(self) -> None:
         self.progress.collected = set()
         self._forget_game()
+        if not self.connected:
+            self._set_game_drops(None)  # a connected game's tables are the new map's too
         with self.several_maps_changing():
             for dungeon in self.maps.values():
                 dungeon.clear()
@@ -1198,7 +1209,8 @@ class Tracker:
     def drops_left(self, tile: Tile) -> list[Drop]:
         """The pots and enemies of a supertile that are checks and not collected.
 
-        While a game is connected, game_drops says which are checks. Otherwise the Pottery and Enemy Drops settings do.
+        Once a game has been read for the map, game_drops says which are checks. Otherwise the Pottery and Enemy Drops
+        settings do.
         """
         return [drop for drop in self.drop_checks(tile) if drop.name not in self.progress.collected]
 
@@ -1318,7 +1330,6 @@ class Tracker:
         self.ui.tracking_changed()
         if not connected:
             self.game_seed = None  # the next connection may be to a different game
-            self._set_game_drops(None)
 
     @property
     def lost(self) -> bool:
@@ -1375,7 +1386,7 @@ class Tracker:
 
     def drop_checks_read(self, tables: Mapping[str, bytes]) -> None:
         """tables: the ROM's tables of which pots and enemies are checks, keyed as in seed_map.DROP_CHECK_READS.
-        Stored in game_drops until the game disconnects."""
+        Stored in game_drops, with the map."""
         self._set_game_drops(dict(tables))
 
     def checks_read(self, memory: Mapping[str, bytes]) -> None:

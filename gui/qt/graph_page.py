@@ -251,7 +251,8 @@ class Assets:
             if wanted.name == REACHABLE:
                 self._pixmaps[wanted] = question_mark()
             else:
-                cut = {"icon": pictures.icon, "boss": pictures.boss, "enemy": pictures.enemy}[wanted.kind](wanted.name)
+                cutters = {"icon": pictures.icon, "boss": pictures.boss, "enemy": pictures.enemy, "entrance_icon": pictures.entrance_icon}
+                cut = cutters[wanted.kind](wanted.name)
                 self._pixmaps[wanted] = None if cut is None else pixmap(cut)
         return self._pixmaps[wanted]
 
