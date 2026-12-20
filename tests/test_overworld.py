@@ -254,23 +254,21 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     assert lines.keys() == {(SHOP, "Library"), ("Bat Cave Drop", "Sanctuary")}
     assert lines[SHOP, "Library"].colour != lines["Bat Cave Drop", "Sanctuary"].colour
     for line in lines.values():
-        # The arrowhead has its middle at the middle of the line and points at the end the player comes out by
-        point, *back_corners = line.arrowhead
-        arrowhead_middle = tuple(sum(corner[axis] for corner in line.arrowhead) / 3 for axis in (0, 1))
-        curve_middle_x = (line.x + 3 * line.control_x + 3 * line.other_control_x + line.other_x) / 8
-        curve_middle_y = (line.y + 3 * line.control_y + 3 * line.other_control_y + line.other_y) / 8
-        assert arrowhead_middle == pytest.approx((curve_middle_x, curve_middle_y))
-        assert math.dist(point, (line.x, line.y)) > math.dist(point, (line.other_x, line.other_y))
-        for corner in back_corners:
-            assert math.dist(corner, (line.x, line.y)) < math.dist(corner, (line.other_x, line.other_y))
+        # The chevrons along the line point at the end the player comes out by, and each is further along than the last
+        assert line.chevrons
+        for back_corner, point, other_back_corner in line.chevrons:
+            for corner in (back_corner, other_back_corner):
+                assert math.dist(corner, (line.other_x, line.other_y)) > math.dist(point, (line.other_x, line.other_y))
+        distances_left = [math.dist(point, (line.other_x, line.other_y)) for _back_corner, point, _other_back_corner in line.chevrons]
+        assert distances_left == sorted(distances_left, reverse=True)
     # A cave with three entrances that can be walked through every way has a line from each to the point in the
-    # middle of them, and no arrowheads
+    # middle of them, and no chevrons
     paradox_entrances = ("Chicken House", "Bush Covered House", "Light World Bomb Hut")
     for entrance, end in zip(paradox_entrances, ("Top", "Middle", "Bottom")):
         shuffled.record(entrance, f"Paradox Cave ({end})")
     paradox_lines = {ends: line for ends, line in lines_by_ends().items() if ends not in lines}
     assert paradox_lines.keys() == {(entrance, MIDDLE) for entrance in paradox_entrances}
-    assert not any(line.arrowhead for line in paradox_lines.values())
+    assert not any(line.chevrons for line in paradox_lines.values())
     markers = [overworld.spot_picture_point(ENTRANCES[entrance]) for entrance in paradox_entrances]
     middle = (sum(x for x, _y in markers) / 3, sum(y for _x, y in markers) / 3)
     assert all((line.other_x, line.other_y) == pytest.approx(middle) for line in paradox_lines.values())
@@ -283,7 +281,7 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     shuffled.record("Snitch Lady (West)", "Spectacle Rock Cave (Bottom)")
     spectacle_lines = {ends: line for ends, line in lines_by_ends().items() if ends not in lines and ends not in paradox_lines}
     assert spectacle_lines.keys() == {("Tavern North", MIDDLE), ("Snitch Lady (East)", MIDDLE), (MIDDLE, "Snitch Lady (West)")}
-    assert all(line.arrowhead for line in spectacle_lines.values())
+    assert all(line.chevrons for line in spectacle_lines.values())
 
 
 def test_the_entrances_a_dungeons_map_joins_have_lines_between_them(tracker):

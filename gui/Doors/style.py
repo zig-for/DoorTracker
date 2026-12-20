@@ -42,6 +42,7 @@ INTERIOR_COLOUR = "#222"  # line colour of a connection inside a supertile
 ENTRANCE_WITH_SOMETHING_INSIDE = "#2979ff"
 INTERIOR_PREVIEW_FILL, INTERIOR_PREVIEW_EDGE = "#1c1c1c", "white"  # the box of what the entrance under the mouse leads to
 CAVE_LINE_EDGE = "white"  # along each side of the line between two entrances of a cave, on the overworld's picture
+CAVE_CHEVRON = "#1c1c1c"  # the chevrons along such a line that can only be walked one way
 OUTLINE = "#111"  # outline colour of door dots, checks and plates
 
 

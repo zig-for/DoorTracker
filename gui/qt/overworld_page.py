@@ -7,7 +7,7 @@ from functools import cache
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen, QPolygonF, QTransform
+from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QWidget
 
 from gui.Doors import overworld
@@ -105,21 +105,24 @@ class OverworldPage(QWidget):
             painter.fillRect(QRectF(*fill.filled), brush)
         painter.drawPixmap(QRectF(*overworld.PICTURE_WITH_BORDER), world_picture, QRectF(world_picture.rect()))
         for group in overworld.cave_line_groups(overworld.cave_lines(model, self._spot_under_mouse)):
-            # The group's lines and their arrowheads in the colour of their edge, wider, and then all of them in
-            # their own colour on top: lines that meet have no edge between them
+            # The group's lines in the colour of their edge, wider, and then all of them in their own colour on top:
+            # lines that meet have no edge between them. Their chevrons are drawn over them
+            painter.setBrush(Qt.BrushStyle.NoBrush)
             for is_edge in (True, False):
                 for line in group:
-                    colour = QColor(line.edge if is_edge else line.colour)
-                    width, arrowhead_outline = (line.edge_width, line.edge_width - line.width) if is_edge else (line.width, 0)
-                    painter.setPen(QPen(colour, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                    curve = QPainterPath(QPointF(line.x, line.y))
-                    curve.cubicTo(line.control_x, line.control_y, line.other_control_x, line.other_control_y, line.other_x, line.other_y)
-                    painter.setBrush(Qt.BrushStyle.NoBrush)
-                    painter.drawPath(curve)
-                    # A pen of width 0 would still draw a line one pixel wide
-                    painter.setPen(QPen(colour, arrowhead_outline) if arrowhead_outline else Qt.PenStyle.NoPen)
-                    painter.setBrush(colour)
-                    painter.drawPolygon(QPolygonF([QPointF(*corner) for corner in line.arrowhead]))
+                    colour, width = (line.edge, line.edge_width) if is_edge else (line.colour, line.width)
+                    painter.setPen(QPen(QColor(colour), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                    path = QPainterPath(QPointF(line.x, line.y))
+                    path.cubicTo(line.control_x, line.control_y, line.other_control_x, line.other_control_y, line.other_x, line.other_y)
+                    painter.drawPath(path)
+            for line in group:
+                painter.setPen(QPen(QColor(line.chevron_colour), line.chevron_width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                chevrons = QPainterPath()
+                for back_corner, point, other_back_corner in line.chevrons:
+                    chevrons.moveTo(*back_corner)
+                    chevrons.lineTo(*point)
+                    chevrons.lineTo(*other_back_corner)
+                painter.drawPath(chevrons)
         squares = overworld.check_squares(model, self._spot_under_mouse)
         markers = overworld.markers(model, self._spot_under_mouse)
         icons = overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)

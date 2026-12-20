@@ -78,9 +78,11 @@ CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
 # The side of the square around an entrance's door that a dungeon's map shows: see door_outside_preview. A screen of
 # the game is 64 picture pixels wide
 DOOR_PREVIEW_SIDE = 48
-# The length of each side of the arrowhead on the line of a cave that can only be walked through one way
-CAVE_ARROWHEAD_SIDE = 14
-CAVE_ARROWHEAD_SMALLEST = 0.4  # the share of that size that the arrowhead of the shortest curved line has
+# The line of a cave that can only be walked through one way has chevrons along it that point the way. The length of
+# each side of one, how far apart they are along the line, and how many straight pieces a curved line is measured in
+CAVE_CHEVRON_SIDE, CAVE_CHEVRON_SPACING, CAVE_CHEVRON_CURVE_PIECES = 3, 6, 32
+CAVE_CHEVRON_WIDTH = 1.25  # of a chevron's strokes
+CAVE_CHEVRON_HALF_ANGLE = 0.9  # between the way a chevron points and each of its two sides, in radians
 # The line between the two entrances of a cave is curved if it is shorter than this, to show beside their markers. The shorter it is,
 # the further its middle is from the straight line: by this share of how much shorter it is
 CAVE_LINE_CURVED_BELOW, CAVE_LINE_CURVE = 48, 1.0
@@ -985,11 +987,14 @@ class CaveLine:
     other_control_x: float
     other_control_y: float
     colour: str
-    # The corners of an arrowhead that has its middle at the middle of the line, if the player can only walk along it from the first end
-    # to the other. Empty if they can walk both ways
-    arrowhead: tuple[drawing.Vector, ...] = ()
+    # The chevrons along the line, if the player can only walk along it from the first end to the other: each is one
+    # back corner, the point and the other back corner, drawn over the line as two thin strokes. Empty if they can
+    # walk both ways
+    chevrons: tuple[tuple[drawing.Vector, drawing.Vector, drawing.Vector], ...] = ()
+    chevron_colour: str = style.CAVE_CHEVRON
+    chevron_width: float = CAVE_CHEVRON_WIDTH
     width: float = CAVE_LINE_WIDTH
-    # The line and its arrowhead are drawn on wider ones of this colour, so that they show on any part of the picture
+    # The line is drawn on a wider one of this colour, so that it shows on any part of the picture
     edge: str = style.CAVE_LINE_EDGE
     edge_width: float = CAVE_LINE_WIDTH + 2 * CAVE_LINE_EDGE
 
@@ -998,6 +1003,43 @@ def cave_line_groups(lines: Sequence[CaveLine]) -> list[list[CaveLine]]:
     """cave_lines' lines, each cave's or dungeon's together. A UI draws the edges of all of a group's lines and then
     the lines themselves, so that lines that meet have one edge around them and none between them."""
     return [list(group) for _colour, group in itertools.groupby(lines, key=lambda line: line.colour)]
+
+
+def _chevrons_along(
+    curve: tuple[drawing.Vector, drawing.Vector, drawing.Vector, drawing.Vector],
+) -> tuple[tuple[drawing.Vector, drawing.Vector, drawing.Vector], ...]:
+    """The chevrons along a cubic curve, given as its start, its two control points and its end. They point from the
+    start to the end, are CAVE_CHEVRON_SPACING apart along the curve, and are the same distance from each end. There
+    is at least one."""
+    (start_x, start_y), (control_x, control_y), (other_control_x, other_control_y), (end_x, end_y) = curve
+
+    def point_at(share: float) -> drawing.Vector:
+        rest = 1 - share
+        weights = (rest**3, 3 * rest**2 * share, 3 * rest * share**2, share**3)
+        xs, ys = (start_x, control_x, other_control_x, end_x), (start_y, control_y, other_control_y, end_y)
+        return sum(weight * x for weight, x in zip(weights, xs)), sum(weight * y for weight, y in zip(weights, ys))
+
+    # The curve as short straight pieces, to measure along
+    points = [point_at(piece / CAVE_CHEVRON_CURVE_PIECES) for piece in range(CAVE_CHEVRON_CURVE_PIECES + 1)]
+    lengths_to = [0.0, *itertools.accumulate(math.dist(point, following) for point, following in itertools.pairwise(points))]
+    count = max(1, int(lengths_to[-1] // CAVE_CHEVRON_SPACING))
+    first_at = (lengths_to[-1] - (count - 1) * CAVE_CHEVRON_SPACING) / 2
+    chevrons = []
+    piece = 0
+    for number in range(count):
+        length_to_chevron = first_at + number * CAVE_CHEVRON_SPACING
+        while lengths_to[piece + 1] < length_to_chevron:
+            piece += 1
+        (piece_x, piece_y), (piece_end_x, piece_end_y) = points[piece], points[piece + 1]
+        piece_length = lengths_to[piece + 1] - lengths_to[piece]
+        along_x, along_y = (piece_end_x - piece_x) / piece_length, (piece_end_y - piece_y) / piece_length
+        # The chevron's point is ahead of its place on the curve by half its length, so that its middle is there
+        back, aside = CAVE_CHEVRON_SIDE * math.cos(CAVE_CHEVRON_HALF_ANGLE), CAVE_CHEVRON_SIDE * math.sin(CAVE_CHEVRON_HALF_ANGLE)
+        ahead = (length_to_chevron - lengths_to[piece]) + back / 2
+        point_x, point_y = piece_x + along_x * ahead, piece_y + along_y * ahead
+        back_x, back_y = point_x - along_x * back, point_y - along_y * back
+        chevrons.append(((back_x - along_y * aside, back_y + along_x * aside), (point_x, point_y), (back_x + along_y * aside, back_y - along_x * aside)))
+    return tuple(chevrons)
 
 
 def _dungeons_as_caves(overworld: Overworld) -> list[dict[str, frozenset[str]]]:
@@ -1052,7 +1094,6 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
         # How far the middle of the line is moved off the straight line, and which way: at a right angle to it
         moved = max(0.0, curved_below - length) * CAVE_LINE_CURVE
         aside_x, aside_y = (along_y / length, -along_x / length) if length else (0.0, -1.0)
-        middle = ((x + other_x) / 2 + aside_x * moved, (y + other_y) / 2 + aside_y * moved)
         # Each end's control point is aside from it, and outwards from the other end by CAVE_LINE_WIDENED of that: the
         # curve is wider than the ends are apart, and is along the straight line around its middle. Its middle is
         # three quarters as far aside as the control points
@@ -1064,16 +1105,8 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
             other_x + control_aside_x + outwards_x,
             other_y + control_aside_y + outwards_y,
         )
-        # The arrowhead of a curved line is smaller the shorter the line is, down to CAVE_ARROWHEAD_SMALLEST of its size
-        share_of_curved_below = min(1.0, length / curved_below) if curved_below else 1.0
-        arrowhead_side = CAVE_ARROWHEAD_SIDE * (CAVE_ARROWHEAD_SMALLEST + (1 - CAVE_ARROWHEAD_SMALLEST) * share_of_curved_below)
-        arrowhead = ()
-        if one_way and length:
-            # Drawn with its point at the middle of the line, and then moved along to have its own middle there
-            corners = drawing.arrowhead(middle, (middle[0] - along_x, middle[1] - along_y), arrowhead_side)
-            corners_middle_x, corners_middle_y = (sum(corner[axis] for corner in corners) / len(corners) for axis in (0, 1))
-            arrowhead = tuple((corner_x + middle[0] - corners_middle_x, corner_y + middle[1] - corners_middle_y) for corner_x, corner_y in corners)
-        lines.append(CaveLine(x, y, other_x, other_y, *controls, colour, arrowhead))
+        chevrons = _chevrons_along((start, controls[:2], controls[2:], end)) if one_way and length else ()
+        lines.append(CaveLine(x, y, other_x, other_y, *controls, colour, chevrons))
 
     for walked_to, colour in zip(caves, style.link_colours(len(caves)), strict=True):
         if when_drawn == CAVE_LINES_ON_HOVER and interior_under_mouse not in walked_to:
