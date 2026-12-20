@@ -429,9 +429,10 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
             corners = drawing.LANDING_CORNERS if ENTRANCES[door.entrance].is_hole else ()
             if entrance is None:
                 look = drawing.dot_look(DoorState.UNROUTED, False, corners)
+            elif entrance.name in reached.exits:
+                look = dataclasses.replace(drawing.dot_look(DoorState.OPEN, False, corners), fill=style.ENTRANCE_WITH_SOMETHING_INSIDE)
             else:
-                fill = style.ENTRANCE_WITH_SOMETHING_INSIDE if entrance.name in reached.exits else style.BLOCKED
-                look = dataclasses.replace(drawing.dot_look(DoorState.LINKED, False, corners), fill=fill)
+                look = drawing.dot_look(DoorState.BLOCKED, False, corners)
             door_x, door_y = placed.view_point(door)
             if door == under_mouse:
                 look = drawing.under_mouse(look)
