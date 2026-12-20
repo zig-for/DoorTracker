@@ -605,25 +605,32 @@ class Overworld:
         """Record what an entrance leads to: the name of an interior, or one of KINDS. Its icon is left as it is.
         Does nothing for an entrance that the seed does not shuffle. What the seed's type of entrance shuffle places
         along with the entrance is recorded too, where nothing recorded already says otherwise: see
-        entrance_shuffle.Rules.found_with. What was recorded along with the entrance's last interior is cleared, unless
-        it has been recorded for itself since. If only one entrance can lead to the interior, any other entrance recorded as
-        leading to it is cleared. Returns True if anything changed."""
+        entrance_shuffle.Rules.found_with. If only one entrance can lead to the interior, any other entrance recorded
+        as leading to it is cleared. What was recorded along with an entrance is cleared with it, here and in forget,
+        unless it has been recorded for itself since. Returns True if anything changed."""
         if leads_to not in LEADS_TO_NAMES:
             raise ValueError(f"{entrance!r} leads to {leads_to!r}")
         if not self.is_shuffled(entrance) or self.found.get(entrance) == leads_to:
             return False
-        for other in [other for other, recorded_with in self.recorded_with.items() if recorded_with == entrance]:
-            del self.recorded_with[other]
-            self.found.pop(other, None)
-        self.recorded_with.pop(entrance, None)
+        self._clear(entrance)
         if leads_to in SINGLE_INTERIORS:
-            self.found = {other: behind for other, behind in self.found.items() if behind != leads_to}
+            for other in [other for other, behind in self.found.items() if behind == leads_to]:
+                self._clear(other)
         self.found[entrance] = leads_to
         for other, interior in self._found_with(entrance, leads_to).items():
             if other not in self.found and interior not in self.found.values():
                 self.found[other] = interior
                 self.recorded_with[other] = entrance
         return True
+
+    def _clear(self, entrance: str) -> None:
+        """Clear what an entrance is recorded as leading to, and what was recorded along with it, unless that has
+        been recorded for itself since."""
+        self.found.pop(entrance, None)
+        self.recorded_with.pop(entrance, None)
+        for other in [other for other, recorded_with in self.recorded_with.items() if recorded_with == entrance]:
+            del self.recorded_with[other]
+            self.found.pop(other, None)
 
     def _found_with(self, entrance: str, leads_to: str) -> dict[str, str]:
         """What the seed's type of entrance shuffle places along with an entrance that leads to an interior or one
@@ -635,12 +642,11 @@ class Overworld:
         return {other: INTERIOR_NAMES[ENTRANCES[interior].own_interior] for other, interior in found_with.items()}
 
     def forget(self, entrance: str) -> bool:
-        """Clear what an entrance is recorded as leading to. Its icon is left as it is. Returns True if anything
-        changed."""
+        """Clear what an entrance is recorded as leading to, and what was recorded along with it: see record. Its
+        icon is left as it is. Returns True if anything changed."""
         if not self.is_shuffled(entrance) or entrance not in self.found:
             return False
-        del self.found[entrance]
-        self.recorded_with.pop(entrance, None)
+        self._clear(entrance)
         return True
 
     def mark(self, entrance: str, icon: str) -> bool:
@@ -1017,7 +1023,7 @@ HOUSE_CORNERS: drawing.Corners = ((0.0, -1.4), (1.4, -0.1), (1.0, -0.1), (1.0, 1
 # hole, which an inverted seed has on the castle: this many picture pixels right of it
 OTHER_WORLD_START = "Other World S&Q"
 OTHER_WORLD_START_HOLE = "Pyramid Hole"
-OTHER_WORLD_START_RIGHT_OF_HOLE = 18.0
+OTHER_WORLD_START_RIGHT_OF_HOLE = {False: 18.0, True: -18.0}  # by whether the seed is inverted: left of it, clear of the castle's markers
 
 
 @dataclass(frozen=True)
@@ -1052,12 +1058,14 @@ def is_cleared(overworld: Overworld, entrance: Entrance) -> bool:
 
 def entrances_drawn(overworld: Overworld) -> list[Entrance]:
     """The entrances that have a marker: those the seed shuffles, but for the cleared ones with the Hide Cleared Icons
-    setting on. One the seed does not shuffle leads to its own interior, and has none."""
+    setting on. One the seed does not shuffle leads to its own interior, and has none. One the player can start
+    from is never hidden: it is of use with nothing left inside."""
     hide_cleared = overworld.settings["hide_cleared"]
+    start_entrances = set(overworld.start_entrances())
     return [
         entrance
         for entrance in overworld.entrances.values()
-        if overworld.is_shuffled(entrance.name) and not (hide_cleared and is_cleared(overworld, entrance))
+        if overworld.is_shuffled(entrance.name) and not (hide_cleared and entrance.name not in start_entrances and is_cleared(overworld, entrance))
     ]
 
 
@@ -1134,7 +1142,7 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         hole_x, hole_y = spot_picture_point(overworld.entrances[OTHER_WORLD_START_HOLE])
         found = drawing.dot_look(DoorState.LINKED, False, HOUSE_CORNERS)
         house = dataclasses.replace(found, fill=style.ENTRANCE_WITH_SOMETHING_INSIDE, radius=LARGE_MARKER_RADIUS)
-        drawn.append(Marker(OTHER_WORLD_START, hole_x + OTHER_WORLD_START_RIGHT_OF_HOLE, hole_y, house))
+        drawn.append(Marker(OTHER_WORLD_START, hole_x + OTHER_WORLD_START_RIGHT_OF_HOLE[overworld.is_inverted], hole_y, house))
     # The one the mouse is over is the last, over the others of its cave. A medallion's spot has the name of its
     # dungeon's entrance, and is not an entrance
     entrance_under_mouse = under_mouse.name if isinstance(under_mouse, Entrance) else None

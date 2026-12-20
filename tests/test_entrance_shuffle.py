@@ -101,6 +101,17 @@ def test_what_is_found_with_an_entrance_leaves_what_is_already_recorded():
     assert simple.record(CASTLE[0], "Turtle Rock")
     assert simple.found[CASTLE[1]] == "Fairy" and not set(DESERT) & set(simple.found.values())
     assert simple.found[CASTLE[3]] == "Dark Death Mountain Ledge (East)"
+    # So does finding its interior behind another entrance, or clearing it
+    simple = new_overworld("simple")
+    assert simple.record(CASTLE[0], DESERT[0]) and simple.record(DESERT[0], DESERT[0])
+    assert simple.found == {entrance: entrance for entrance in DESERT}
+    assert simple.forget(DESERT[0]) and simple.found == {}
+    # A house the player can start from keeps its marker with Hide Cleared Icons on and nothing left inside
+    crossed = new_overworld("crossed", shuffle_links_house=True, hide_cleared=True)
+    assert crossed.record("Chicken House", "Links House") and crossed.record("Brewery", "Chicken House")
+    crossed.progress.collected |= {"Link's House", "Chicken House"}
+    drawn = {entrance.name for entrance in overworld.entrances_drawn(crossed)}
+    assert "Chicken House" in drawn and "Brewery" not in drawn
 
 
 def test_an_inverted_seed_has_the_interiors_of_the_two_towers_behind_each_others_entrances():
