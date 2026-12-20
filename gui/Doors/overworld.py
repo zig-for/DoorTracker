@@ -958,9 +958,11 @@ def has_something_inside(overworld: Overworld, interior: str | None) -> bool:
 
 def is_cleared(overworld: Overworld, entrance: Entrance) -> bool:
     """Whether an entrance has been found and has nothing left inside. One found to be a dark room is not: what is
-    in it is not known."""
+    in it is not known. Nor is one marked with an icon, which is a note for later."""
     interior = overworld.leads_to(entrance.name)
-    return interior is not None and interior != DARK_ROOM and not has_something_inside(overworld, interior)
+    if interior is None or interior == DARK_ROOM or overworld.icon_at(entrance.name) is not None:
+        return False
+    return not has_something_inside(overworld, interior)
 
 
 def entrances_drawn(overworld: Overworld) -> list[Entrance]:

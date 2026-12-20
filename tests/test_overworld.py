@@ -750,6 +750,9 @@ def test_hide_cleared_icons_leaves_out_collected_checks_and_found_entrances_with
     # The entrance to the chicken house is cleared once its check is collected
     model.progress.collected |= overworld.CHECKS_BY_INTERIOR["Chicken House"]
     assert WELL_CAVE not in drawn()[0]
+    # One marked with an icon stays
+    model.mark(SHOP, "Hammer")
+    assert SHOP in drawn()[0]
 
 
 def test_an_entrance_found_to_lead_into_a_dungeon_has_the_dungeons_abbreviation_in_a_larger_marker():
@@ -804,7 +807,7 @@ def test_an_entrance_found_to_lead_to_checks_has_a_chest_until_they_are_collecte
     assert icon_at(SHOP) is None
 
 
-def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keeps_what_it_leads_to():
+def test_an_entrance_marked_with_an_icon_has_the_icon_on_its_marker_and_keeps_what_it_leads_to():
     model = new_overworld()
     shop_point = overworld.spot_picture_point(ENTRANCES[SHOP])
 

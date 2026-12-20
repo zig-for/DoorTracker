@@ -818,6 +818,11 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     # So does one whose Pottery is set by hand with no game connected
     tracker.set_option("pottery_mode", "dungeon")
     assert tracker.drops_left(room) == pots
+    # A device that is connected with no game read yet has given no table: a file's is loaded, and Pottery can be set
+    tracker.connected = True
+    tracker.load_data(yaml.safe_load(saved))
+    assert tracker.drops_left(room) == chosen and window.panels.controls["pottery_mode"].isEnabled()
+    tracker.connected = False
 
 
 def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker):
