@@ -73,6 +73,8 @@ CHECK_GROUP_OFFSETS = {
     "Paradox Cave (Bottom)": (CHECK_SIDE, 0),
     # Its back entrance's marker is at the left of its lowest row
     "Hookshot Cave": (-5, -12),
+    # In the moat right of the hole, clear of the castle's east door above the stairs
+    "Hyrule Castle Secret Entrance Stairs": (64, CHECK_ROW_ABOVE_ENTRANCE),
 }
 MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see MapIcon
 ENTRANCE_ICON_SIDE = 11  # of the icon an entrance is marked with, or of its chest
