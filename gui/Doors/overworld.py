@@ -175,7 +175,7 @@ INTERIOR_NAMES = _interior_names()
 # that the entrance picker shows by a picture
 INTERIOR_ROOMS = {INTERIOR_NAMES[interior]: place for interior, place in interior_rooms.items()}
 # The names of the interiors that only one entrance leads to, in any seed
-SINGLE_INTERIORS = {name for name in INTERIOR_NAMES.values() if name in ENTRANCES}
+SINGLE_INTERIORS = set(INTERIOR_NAMES.values()) - set(SHARED_INTERIOR_NAMES.values())
 # What the user can record an entrance as leading to without saying which interior it is
 DARK_ROOM = "Dark room"  # an interior the player could not see without the lamp
 KINDS = ("Fairy", "Shop", "Nothing", DARK_ROOM)

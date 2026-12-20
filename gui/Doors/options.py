@@ -131,7 +131,7 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     Option("track_entrances", "Autotrack Entrances", "With Entrance Shuffle: an entrance is recorded when the player goes in or comes out by it"),
                     Option("map_reveals", "Map Reveals Rooms", "Once a dungeon's map is held, its tab gets its rooms, links and entrances from the game"),
                     Option("compass_reveals", "Compass Reveals Bosses", "Once a dungeon's compass is held, each boss room on its tab shows its boss"),
-                    Buttons((("reveal_all", "Cheat: Reveal All Tiles"),)),
+                    Buttons((("reveal_all", "Cheat: Reveal All"),)),
                 ],
             ),
             (

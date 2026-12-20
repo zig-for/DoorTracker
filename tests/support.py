@@ -13,6 +13,7 @@ from gui.Doors import seed_map, seed_settings
 from gui.Doors.checks import checks
 from gui.Doors.graph_model import GraphModel
 from gui.Doors.logic import Progress
+from gui.Doors.overworld import ENTRANCES
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, INTERIOR_DOORS, SPLIT, SUPERTILES, supertile
 from gui.Doors.rules import check_regions
@@ -146,13 +147,15 @@ class Image:
         self.data[at : at + len(values)] = bytes(values)
 
 
-def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None, sanctuary_start=None):
+def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None, sanctuary_start=None, outside=None):
     """What the tracker reads of a ROM whose doors are joined in these pairs: written as the randomizer's Rom.py
     writes it. Every dungeon entrance is at its own door, but for those in moved: entrance -> the door it is at.
     sanctuary_start: the entrance a start in the sanctuary comes in by. With none, the ROM names no entrance for it.
     Every boss room has its own boss, but for those in bosses: room -> the boss the seed put there.
     Every fall has its landing written, as in a seed that shuffles them. It is the fall's own, but for those in
-    falls and drops: hole that is a door, or drop from outside -> the door it lands at."""
+    falls and drops: hole that is a door, or drop from outside -> the door it lands at.
+    Every door and hole outside leads to its own interior, but for those in outside: entrance -> the entrance whose
+    interior it leads to."""
     doors, portals = doors_and_portals()
     named = {door.name: door for door in doors}
     rom = Image()
@@ -189,6 +192,12 @@ def a_rom(pairs, one_way=(), moved=None, bosses=None, falls=None, drops=None, sa
         landing = landing_at[drops[drop]] if drops and drop in drops else own_landing
         for table, word in zip(seed_map.DROP_READS.values(), landing):
             rom.write_bytes(table + number * 2, word.to_bytes(2, "little"))
+    for entrance in ENTRANCES:
+        interior = ENTRANCES[(outside or {}).get(entrance, entrance)].own_interior
+        if entrance in seed_map.OUTSIDE_DOOR_NUMBERS:
+            rom.write_byte(seed_map.OUTSIDE_DOOR_INTERIORS + seed_map.OUTSIDE_DOOR_NUMBERS[entrance], interior)
+        else:
+            rom.write_byte(seed_map.OUTSIDE_HOLE_ADDRESSES[entrance], interior)
     # Read as the tracker reads it: what is read first says where some of the rest is
     memory, reads = {}, seed_map.READS
     while reads:

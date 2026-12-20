@@ -1,6 +1,6 @@
 """What a seed did with the doors, the falls and the bosses, read out of its ROM: which door leads to which, which
-door each dungeon entrance comes in by, where each hole and each drop from outside lands, and which boss is in each
-boss room.
+door each dungeon entrance comes in by, where each hole and each drop from outside lands, which boss is in each
+boss room, and which interior each door and hole outside leads to.
 
 The randomizer writes, for every door a seed can move, where it leads (Rom.py: door.getAddress() gets
 door.dest.getTarget(door)), and for every dungeon entrance the room and door it comes in by. This reads those back
@@ -20,6 +20,7 @@ from ALttPDoorRandomizer.DoorShuffle import default_one_way_connections  # noqa:
 from ALttPDoorRandomizer.source.dungeon.EnemyList import SpriteType  # noqa: E402
 from ALttPDoorRandomizer.source.dungeon.RoomList import boss_rooms, gt_boss_room  # noqa: E402
 from ALttPDoorRandomizer.source.enemizer import Bossmizer  # noqa: E402
+from ALttPDoorRandomizer.source.overworld.EntranceData import door_addresses  # noqa: E402
 from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa: E402
 from ALttPDoorRandomizer.Utils import snes_to_pc  # noqa: E402
 
@@ -92,6 +93,12 @@ ENTRANCE_YS, ENTRANCE_XS = 0x14CBD, 0x14DC7
 # What is read of the entrances that drops come in by, by name in READS: the table each is read from
 DROP_READS = {"drop_rooms": ENTRANCE_ROOMS, "drop_ys": ENTRANCE_YS, "drop_xs": ENTRANCE_XS}
 FIRST_DROP_ENTRANCE = min(number for number, _landing in DROP_LANDINGS.values())
+# One byte for each door outside, by its number in the randomizer's door_addresses: the number of the interior it
+# leads to. Rom.py writes each where it patches the door table
+OUTSIDE_DOOR_INTERIORS = 0xDBB73
+# Door outside -> its number, and hole outside -> the first of the addresses its interior's number is written at
+OUTSIDE_DOOR_NUMBERS = {name: place for name, (place, *_rest) in door_addresses.items() if not isinstance(place, list)}
+OUTSIDE_HOLE_ADDRESSES = {name: place[0] for name, (place, *_rest) in door_addresses.items() if isinstance(place, list)}
 
 
 def _reads() -> dict[str, tuple[int, int]]:
@@ -110,6 +117,8 @@ def _reads() -> dict[str, tuple[int, int]]:
         "sprite_table_at": (snes_to_pc(SPRITE_TABLE_AT), 2),
         "landings": (snes_to_pc(LANDING_ROWS_AT), rows * LANDING_ROW_SIZE),
         **{name: (table + FIRST_DROP_ENTRANCE * 2, drop_entrances) for name, table in DROP_READS.items()},
+        "outside_door_interiors": (OUTSIDE_DOOR_INTERIORS, max(OUTSIDE_DOOR_NUMBERS.values()) + 1),
+        "outside_hole_interiors": (min(OUTSIDE_HOLE_ADDRESSES.values()), max(OUTSIDE_HOLE_ADDRESSES.values()) + 1 - min(OUTSIDE_HOLE_ADDRESSES.values())),
     }
 
 
@@ -174,6 +183,9 @@ class SeedMap:
     # The dungeon entrance a start in the sanctuary comes in by: see sanctuary_start_entrance. None where the seed was
     # not read from a ROM
     sanctuary_start_entrance: str | None = None
+    # Door or hole outside, as the randomizer's door_addresses names it -> the number of the interior it leads to.
+    # Empty where the seed was not read from a ROM
+    outside_interiors: dict[str, int] = field(default_factory=dict)
 
     def links(self, decoupled: bool) -> list[tuple[str, str]]:
         """The doors the seed joined, as (door, the door it leads to).
@@ -275,4 +287,7 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
         door = LANDING_DOORS.get((word(memory["drop_rooms"], at), word(memory["drop_ys"], at), word(memory["drop_xs"], at)))
         if door is not None:
             drops[drop] = door
-    return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory))
+    first_hole_address = READS["outside_hole_interiors"][0]
+    outside_interiors = {name: memory["outside_door_interiors"][number] for name, number in OUTSIDE_DOOR_NUMBERS.items()}
+    outside_interiors |= {name: memory["outside_hole_interiors"][address - first_hole_address] for name, address in OUTSIDE_HOLE_ADDRESSES.items()}
+    return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory), outside_interiors)

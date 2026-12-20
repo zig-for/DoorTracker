@@ -586,6 +586,17 @@ class OverworldMap:
             self.model.player = None
             self.tracker.ui.overworld_changed()
 
+    def show_seed(self, outside_interiors: Mapping[str, int]) -> None:
+        """Record what every entrance leads to, from the seed: entrance -> the number of its interior. Nothing is
+        recorded for a seed without entrance shuffle."""
+        changed = False
+        for entrance in overworld.ENTRANCES:
+            interior = overworld.INTERIOR_NAMES.get(outside_interiors.get(entrance, -1))
+            if interior is not None and self.model.record(entrance, interior):
+                changed = True
+        if changed:
+            self._changed()
+
     def auto_entered(self, in_dark_world: bool, x: int, y: int, interior: int) -> None:
         """The player went inside at (x, y) of a world, and the game gives this number for the interior."""
         if self.model.entered(overworld.PlayerOutside(in_dark_world, x, y), interior):
@@ -650,7 +661,7 @@ class Tracker:
         self.game_drops: dict[str, bytes] | None = None
         self._player_heads: list[bytes] = []  # empty, or the player's head sprite for green, blue and red mail
         self._player_dungeon: str | None = None
-        self.cheat_wanted = False  # Reveal All Tiles was confirmed and has not been applied yet
+        self.cheat_wanted = False  # Reveal All was confirmed and has not been applied yet
 
         self.shown: str | None = None  # the tab on screen, a dungeon's name or overworld.TAB; see show
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
@@ -1287,8 +1298,8 @@ class Tracker:
     async def reveal_all(self) -> None:
         """Ask for confirmation, then set cheat_wanted. The reveal happens in seed_map_read."""
         if not self.connected:
-            self.ui.warn("Reveal All Tiles", "SNI connection required to cheat.")
-        elif await self.ui.ask("Reveal All Tiles", "This will spoil the dungeon layouts. Are you sure?", YES, NO, warning=True) == YES:
+            self.ui.warn("Reveal All", "SNI connection required to cheat.")
+        elif await self.ui.ask("Reveal All", "This will spoil the dungeon layouts and the entrances. Are you sure?", YES, NO, warning=True) == YES:
             self.cheat_wanted = True
 
     # ------------------------------------------------- called by sni_tracker.py
@@ -1412,8 +1423,11 @@ class Tracker:
         return bool(self._rooms_for() or self._bosses_for())
 
     def seed_map_read(self, seed: SeedMap) -> None:
-        """Reveal the rooms and bosses that are waiting, from the seed's layout. See seed_map_wanted."""
+        """Reveal the rooms and bosses that are waiting, from the seed's layout, and for the cheat what every entrance
+        outside leads to. See seed_map_wanted."""
         self._show_rooms(self._rooms_for(), seed)
+        if self.cheat_wanted:
+            self.overworld.show_seed(seed.outside_interiors)
         # After the rooms, because revealing rooms can add a boss room
         for dungeon in self._bosses_for():
             dungeon.reveal_bosses(seed.bosses)

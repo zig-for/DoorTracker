@@ -15,6 +15,7 @@ from gui.Doors import link_sprite, seed_map
 from gui.Doors.checks import DROPS
 from gui.Doors.graph_model import THUMB
 from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, STARTING_ITEMS
+from gui.Doors.overworld import ENTRANCES, INTERIOR_NAMES
 from gui.Doors.overworld import TAB as OVERWORLD_TAB
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, SUPERTILES
@@ -728,6 +729,21 @@ def test_the_cheat_reads_the_seeds_map_out_of_the_rom(tracker, monkeypatch):
     # The ROM has the doors as in the original game: a tab the player has not been in has its dungeon's rooms
     assert set(tracker.maps["Eastern_Palace"].model.tiles) == {tile for tile, record in SUPERTILES.items() if record.dungeon == "Eastern_Palace"}
     assert ("Eastern Cannonball S", "Eastern Lobby Bridge N") in [(link.door, link.linked_door) for link in tracker.maps["Eastern_Palace"].model.door_links]
+
+
+def test_the_cheat_reads_what_every_entrance_outside_leads_to(tracker, monkeypatch):
+    tracker.set_option("entrance_shuffle", True)
+    tile, door = door_facing("No")
+    here = (tile, door["x"], door["y"])
+    tracker.cheat_wanted = True
+    # A seed that swapped two houses and two holes
+    swapped = {"Kakariko Shop": "Blinds Hideout", "Blinds Hideout": "Kakariko Shop", "Kakariko Well Drop": "Bat Cave Drop", "Bat Cave Drop": "Kakariko Well Drop"}
+    rom = a_rom(VANILLA, default_one_way_connections, outside=swapped)
+    play(tracker, monkeypatch, [("in a room", reading(*here)), ("still there", reading(*here))], rom=rom)
+
+    found = tracker.overworld.model.found
+    assert set(found) == set(ENTRANCES)
+    assert all(found[entrance] == INTERIOR_NAMES[ENTRANCES[swapped.get(entrance, entrance)].own_interior] for entrance in ENTRANCES)
 
 
 def test_a_race_seed_gets_its_own_map_and_nothing_more_is_read_of_it(tracker, monkeypatch):
