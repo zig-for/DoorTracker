@@ -19,6 +19,7 @@ from data.doors_data import (
     logical_connections,
     regions_to_doors,
 )
+from data.doors_sprite_data import REACHABLE
 from data.room_bounds import room_bounds
 from gui.Doors.randomizer import doors_and_portals
 
@@ -128,6 +129,43 @@ DEAD_END_LOBBY_DOORS = frozenset(door.name for door in doors_and_portals()[0] if
 # Dungeon entrance that is walked in by, as the randomizer names it -> the door it comes in by in the original game.
 # A seed that does not shuffle the lobbies leaves each there
 ORIGINAL_LOBBIES = {portal.name: portal.door.name for portal in doors_and_portals()[1]}
+# The text for each way into a dungeon, on its button in a picker and on the overworld's map. An entrance has what its
+# picture on the icon sheet says, which is how players name it: its dungeon's initials and, on a second line in a
+# dungeon that has several, a compass letter. A drop from outside has a hole's triangle on its second line and, for
+# Skull Woods, the first letter of where the drop is
+WAY_IN_TEXTS = {
+    "Hyrule Castle East": "HC\nE",
+    "Hyrule Castle South": "HC\nS",
+    "Hyrule Castle West": "HC\nW",
+    "Sanctuary": "HC\nSNC",
+    "Eastern": "EP",
+    "Desert Back": "DP\nN",
+    "Desert East": "DP\nE",
+    "Desert South": "DP\nS",
+    "Desert West": "DP\nW",
+    "Hera": "TOH",
+    "Agahnims Tower": "AT",
+    "Palace of Darkness": "POD",
+    "Swamp": "SP",
+    "Skull 3": "SW\nN",
+    "Skull 2 East": "SW\nE",
+    "Skull 1": "SW\nS",
+    "Skull 2 West": "SW\nW",
+    "Thieves Town": "TT",
+    "Ice": "IP",
+    "Mire": "MM",
+    "Turtle Rock Main": "TR\nN",
+    "Turtle Rock Chest": "TR\nE",
+    "Turtle Rock Eye Bridge": "TR\nS",
+    "Turtle Rock Lazy Eyes": "TR\nW",
+    "Ganons Tower": "GT",
+    REACHABLE: "?",
+    "Sewer Drop": "HC\n▼",
+    "Skull Drop Entrance Top": "SW\n▼T",
+    "Skull Drop Entrance Right": "SW\n▼R",
+    "Skull Drop Entrance Left": "SW\n▼L",
+    "Skull Drop Entrance Back": "SW\n▼B",
+}
 SANCTUARY_ENTRANCE = "Sanctuary"  # the randomizer's name for the sanctuary's entrance, which is one of the castle's
 # A way out of the sanctuary's room that is no door. A map has it as an entrance with no dot: the player can start
 # the game in the room. In a seed that shuffles the lobbies, the mirror takes them from there to an entrance of the

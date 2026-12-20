@@ -9,7 +9,7 @@ from data.doors_sprite_data import CHICKEN, REACHABLE, dungeon_lobbies
 from data.vanilla_data import vanilla_layout_optimized
 from data.worlds_data import World
 from gui.Doors import overworld
-from gui.Doors.rooms import SUPERTILES, Tile
+from gui.Doors.rooms import SUPERTILES, WAY_IN_TEXTS, Tile
 
 from ALttPDoorRandomizer.source.dungeon.RoomHeader import vanilla_headers  # noqa: E402
 
@@ -28,44 +28,6 @@ ICON_ROWS = (
 # The most entrances that are walked in by any dungeon has, and the most drops from outside. ways_in puts REACHABLE in
 # this column, after them
 MOST_ENTRANCES = 4
-# The text on the picker's button for each way in. An entrance has what its picture
-# on the icon sheet says, which is how players name it: its dungeon's initials and, on a second line in a dungeon that
-# has several, a compass letter. A drop from outside has a hole's triangle on its second line and, for Skull
-# Woods, the first letter of where the drop is
-WAY_IN_TEXTS = {
-    "Hyrule Castle East": "HC\nE",
-    "Hyrule Castle South": "HC\nS",
-    "Hyrule Castle West": "HC\nW",
-    "Sanctuary": "HC\nSNC",
-    "Eastern": "EP",
-    "Desert Back": "DP\nN",
-    "Desert East": "DP\nE",
-    "Desert South": "DP\nS",
-    "Desert West": "DP\nW",
-    "Hera": "TOH",
-    "Agahnims Tower": "AT",
-    "Palace of Darkness": "POD",
-    "Swamp": "SP",
-    "Skull 3": "SW\nN",
-    "Skull 2 East": "SW\nE",
-    "Skull 1": "SW\nS",
-    "Skull 2 West": "SW\nW",
-    "Thieves Town": "TT",
-    "Ice": "IP",
-    "Mire": "MM",
-    "Turtle Rock Main": "TR\nN",
-    "Turtle Rock Chest": "TR\nE",
-    "Turtle Rock Eye Bridge": "TR\nS",
-    "Turtle Rock Lazy Eyes": "TR\nW",
-    "Ganons Tower": "GT",
-    REACHABLE: "?",
-    "Sewer Drop": "HC\n▼",
-    "Skull Drop Entrance Top": "SW\n▼T",
-    "Skull Drop Entrance Right": "SW\n▼R",
-    "Skull Drop Entrance Left": "SW\n▼L",
-    "Skull Drop Entrance Back": "SW\n▼B",
-}
-
 
 def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> dict[str, int]:
     """The last row of the door icon picker, below ICON_ROWS, as icon name -> column. The entrances offered take the

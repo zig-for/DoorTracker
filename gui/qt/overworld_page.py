@@ -141,8 +141,8 @@ class OverworldPage(QWidget):
                     draw_dot(painter, icon.x, icon.y, icon.disc)
                 item = picture(icon.picture)
                 painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), item, QRectF(item.rect()))
-        for count in overworld.dungeon_counts(model):
-            draw_map_text(painter, count)
+        for text in overworld.dungeon_counts(model) + overworld.way_in_labels(model, self._spot_under_mouse):
+            draw_map_text(painter, text)
         player = overworld.player_on_picture(model)
         if player is not None:
             draw_player(painter, *player, self.top.player_head())

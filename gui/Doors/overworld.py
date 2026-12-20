@@ -29,7 +29,7 @@ from gui.Doors.items import CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_
 from gui.Doors.logic import Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
-from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE
+from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE, WAY_IN_TEXTS
 from gui.Doors.seed_map import DROP_LANDINGS
 from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
 
@@ -952,12 +952,13 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     door, in another colour if there is something inside: a dungeon, a cave with another entrance, or a check
     that is not collected. Any other is drawn like a door of a dungeon that is not linked yet: one the player can
     go in by, one their items do not let them go in by, or one nothing found so far leads to. One found to be a
-    dark room has no marker: map_icons has a lamp there."""
+    dark room has no marker: map_icons has a lamp there. Nor has one found to lead into a dungeon: way_in_labels has
+    the dungeon's abbreviation there."""
     reached = overworld.reached()
     drawn = []
     for entrance in entrances_drawn(overworld):
         interior = overworld.leads_to(entrance.name)
-        if interior == DARK_ROOM:
+        if interior == DARK_ROOM or interior in WAY_IN_LABELS:
             continue
         if interior is not None:
             state = DoorState.LINKED
@@ -1223,6 +1224,27 @@ class MapText:
     font: str = DUNGEON_COUNT_FONT  # drawn bold. The UIs load it from DUNGEON_COUNT_FONT_FILE
     colour: str = "white"
     edge: str = "black"  # the text is outlined in it, so that it shows on any part of the picture
+
+
+# Interior that is a way into a dungeon -> what the map has at an entrance found to lead to it: the way in's
+# WAY_IN_TEXTS text on one line, as "HC E"
+WAY_IN_LABELS = {interior: WAY_IN_TEXTS[way_in].replace("\n", " ") for way_in, interior in DUNGEON_WAYS_IN.items() if way_in in WAY_IN_TEXTS}
+WAY_IN_LABEL_HEIGHT = 8  # of the label's text, in picture pixels
+
+
+def way_in_labels(overworld: Overworld, under_mouse: Spot | None) -> list[MapText]:
+    """The abbreviation of the way into a dungeon, at each entrance in entrances_drawn that is found to lead to one,
+    in place of its marker. The one under the mouse is larger."""
+    labels = []
+    for entrance in entrances_drawn(overworld):
+        label = WAY_IN_LABELS.get(overworld.leads_to(entrance.name) or "")
+        if label is None:
+            continue
+        height = WAY_IN_LABEL_HEIGHT + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
+        x, y = spot_picture_point(entrance)
+        # The capitals are as tall as the digits, and are centred on the entrance
+        labels.append(MapText(x, y + height * DIGIT_HEIGHT / 2, label, height))
+    return labels
 
 
 DUNGEON_COUNT_PICTURE_SIDE = 9  # of the picture before a line of counts, in picture pixels

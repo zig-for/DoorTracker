@@ -603,7 +603,10 @@ class Page:
                     {**dataclasses.asdict(icon), "picture": item_path(icon.picture)}
                     for icon in overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
                 ],
-                "dungeonCounts": [dataclasses.asdict(count) for count in overworld.dungeon_counts(model)],
+                "mapTexts": [
+                    dataclasses.asdict(text)
+                    for text in overworld.dungeon_counts(model) + overworld.way_in_labels(model, self._spot_under_mouse)
+                ],
                 "player": overworld.player_on_picture(model),
                 "playerHead": None if head is None else base64.b64encode(head).decode(),
                 "status": overworld.status_text(model, self._spot_under_mouse),

@@ -334,15 +334,15 @@ def test_the_connector_lines_setting_says_which_caves_lines_are_drawn():
 
 def test_an_entrance_found_has_another_colour_while_there_is_something_inside():
     shuffled = shuffled_overworld()
-    # A fairy, a house with one check, a dungeon, and one end of a cave
-    for entrance, interior in ((SHOP, "Fairy Fountain"), ("Library", "Chicken House"), ("Blinds Hideout", "Eastern Palace"), ("Sanctuary", "Elder House (East)")):
+    # A fairy, a house with one check, and one end of a cave
+    for entrance, interior in ((SHOP, "Fairy Fountain"), ("Library", "Chicken House"), ("Sanctuary", "Elder House (East)")):
         shuffled.record(entrance, interior)
 
     def fill(entrance):
         return next(marker.look.fill for marker in overworld.markers(shuffled, None) if marker.entrance == entrance)
 
     assert fill(SHOP) == style.DOOR_LINKED
-    assert fill("Library") == fill("Blinds Hideout") == fill("Sanctuary") == style.ENTRANCE_WITH_SOMETHING_INSIDE
+    assert fill("Library") == fill("Sanctuary") == style.ENTRANCE_WITH_SOMETHING_INSIDE
     # An entrance that is not found keeps its own colour
     assert fill("Kings Grave") not in (style.DOOR_LINKED, style.ENTRANCE_WITH_SOMETHING_INSIDE)
     shuffled.progress.collected.add("Chicken House")
@@ -729,6 +729,24 @@ def test_hide_cleared_icons_leaves_out_collected_checks_and_found_entrances_with
     # The entrance to the chicken house is cleared once its check is collected
     model.progress.collected |= overworld.CHECKS_BY_INTERIOR["Chicken House"]
     assert WELL_CAVE not in drawn()[0]
+
+
+def test_an_entrance_found_to_lead_into_a_dungeon_has_the_dungeons_abbreviation_in_place_of_its_marker():
+    model = new_overworld()
+    assert overworld.way_in_labels(model, None) == []
+    model.record(SHOP, "Eastern Palace")
+    model.record("Library", "Desert Palace Entrance (West)")
+    model.record("Sanctuary", WELL_CAVE)
+    labels = {(label.x, label.text): label for label in overworld.way_in_labels(model, ENTRANCES[SHOP])}
+    shop_x, shop_y = overworld.spot_picture_point(ENTRANCES[SHOP])
+    library_x, _library_y = overworld.spot_picture_point(ENTRANCES["Library"])
+    assert labels.keys() == {(shop_x, "EP"), (library_x, "DP W")}
+    # The text is centred on the entrance, and the one under the mouse is larger
+    shop_label = labels[shop_x, "EP"]
+    assert shop_label.y - shop_label.height * overworld.DIGIT_HEIGHT / 2 == pytest.approx(shop_y)
+    assert shop_label.height > labels[library_x, "DP W"].height
+    marked = {marker.entrance for marker in overworld.markers(model, None)}
+    assert "Sanctuary" in marked and not {SHOP, "Library"} & marked
 
 
 def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():
