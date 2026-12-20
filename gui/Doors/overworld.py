@@ -985,7 +985,9 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     go in by, one their items do not let them go in by, or one nothing found so far leads to. One found to be a
     dark room has no marker: map_icons has a lamp there. One found to lead into a dungeon has a larger circle, which
     holds the dungeon's abbreviation as Marker.texts. One marked with an icon has a circle as large in the same
-    colours, which holds the icon as Marker.icon, over the abbreviation if it has one and in place of the lamp."""
+    colours, which holds the icon as Marker.icon, over the abbreviation if it has one and in place of the lamp. One
+    with no icon that is found to lead to checks not all collected has a chest there instead, unless it leads into a
+    dungeon."""
     reached = overworld.reached()
     interiors_with_lines_under_mouse = _interiors_with_lines_under_mouse(overworld, under_mouse)
     drawn = []
@@ -1007,9 +1009,12 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         point = spot_picture_point(entrance)
         icon_name = overworld.icon_at(entrance.name)
         icon = None
+        icon_side = ENTRANCE_ICON_SIDE + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
+        has_checks_left = not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected
         if icon_name is not None:
-            icon_side = ENTRANCE_ICON_SIDE + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
             icon = MapIcon(*point, icon_side, icon_name, is_under_mouse=entrance == under_mouse, is_entrance_icon=True)
+        elif has_checks_left and interior not in WAY_IN_LABELS:
+            icon = MapIcon(*point, icon_side, CHEST_PICTURE, is_under_mouse=entrance == under_mouse)
         if interior in WAY_IN_LABELS:
             texts = _way_in_label_lines(entrance, interior, under_mouse)
             drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, texts, icon))

@@ -773,6 +773,25 @@ def test_an_entrance_found_to_lead_into_a_dungeon_has_the_dungeons_abbreviation_
     assert hot_label.height > labels[[label.text for label in labels].index("EP")].height and hot_look.radius > looks[SHOP].radius
 
 
+def test_an_entrance_found_to_lead_to_checks_has_a_chest_until_they_are_collected():
+    model = new_overworld()
+
+    def icon_at(entrance):
+        (marker,) = [marker for marker in overworld.markers(model, None) if marker.entrance == entrance]
+        return marker.icon and (marker.icon.picture, marker.icon.is_entrance_icon)
+
+    for entrance, interior in ((SHOP, "Chicken House"), ("Library", "Fairy Fountain"), ("Sanctuary", "Eastern Palace")):
+        model.record(entrance, interior)
+    # Not one with no checks, nor a dungeon, which has its abbreviation
+    assert (icon_at(SHOP), icon_at("Library"), icon_at("Sanctuary")) == ((CHEST_PICTURE, False), None, None)
+    # The icon the entrance is marked with is drawn in place of the chest
+    model.record(SHOP, "Hammer")
+    assert icon_at(SHOP) == ("Hammer", True)
+    model.forget(SHOP)
+    model.progress.collected.add("Chicken House")
+    assert icon_at(SHOP) is None
+
+
 def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keeps_what_it_leads_to():
     model = new_overworld()
     shop_point = overworld.spot_picture_point(ENTRANCES[SHOP])
