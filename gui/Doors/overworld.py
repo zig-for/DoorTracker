@@ -1018,6 +1018,7 @@ def spot_picture_point(spot: Spot) -> tuple[float, float]:
 
 # The outline of a house, for a radius of 1: the marker of an entrance the player comes out of after starting the
 # game inside. It covers about what a circle of that radius does
+HOUSE_ICON_DROP = 0.3  # how far below the house's centre its icon is drawn, for a radius of 1: in its walls, under the roof
 HOUSE_CORNERS: drawing.Corners = ((0.0, -1.4), (1.4, -0.1), (1.0, -0.1), (1.0, 1.1), (-1.0, 1.1), (-1.0, -0.1), (-1.4, -0.1))
 
 
@@ -1118,13 +1119,14 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         point = spot_picture_point(entrance)
         icon_name = overworld.icon_at(entrance.name)
         icon = None
+        icon_point = (point[0], point[1] + HOUSE_ICON_DROP * large_circle.radius) if house_corners else point
         icon_side = ENTRANCE_ICON_SIDE + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
         checks_left = CHECKS_BY_INTERIOR.get(interior, frozenset()) - overworld.progress.collected
         if icon_name is not None:
-            icon = MapIcon(*point, icon_side, drawing.Picture("entrance_icon", icon_name), is_under_mouse=entrance == under_mouse)
+            icon = MapIcon(*icon_point, icon_side, drawing.Picture("entrance_icon", icon_name), is_under_mouse=entrance == under_mouse)
         elif checks_left and interior not in WAY_IN_LABELS:
             chest = CHEST_PICTURE if checks_left & reached.locations else BLOCKED_CHEST_PICTURE
-            icon = MapIcon(*point, icon_side, drawing.Picture("item", chest), is_under_mouse=entrance == under_mouse)
+            icon = MapIcon(*icon_point, icon_side, drawing.Picture("item", chest), is_under_mouse=entrance == under_mouse)
         if interior in WAY_IN_LABELS:
             texts = _way_in_label_lines(entrance, interior, under_mouse)
             drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, texts, icon))
