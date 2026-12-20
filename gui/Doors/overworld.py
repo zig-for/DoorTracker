@@ -1138,9 +1138,11 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
     # A map of Castle Tower that leads to Agahnim counts him as beaten for what can be reached, and the player cannot
     # start here until he is
     if OTHER_WORLD_START in reached.exits and BEAT_AGAHNIM in overworld.progress.items:
-        # Not an entrance: the player starts outside. It is drawn in the green of an entrance the player can get to
+        # Not an entrance: the player starts outside. It is drawn in the blue of a found entrance that is of use, as a
+        # cave with another entrance is
         hole_x, hole_y = spot_picture_point(overworld.entrances[OTHER_WORLD_START_HOLE])
-        house = dataclasses.replace(drawing.dot_look(DoorState.OPEN, False, HOUSE_CORNERS), radius=LARGE_MARKER_RADIUS)
+        found = drawing.dot_look(DoorState.LINKED, False, HOUSE_CORNERS)
+        house = dataclasses.replace(found, fill=style.ENTRANCE_WITH_SOMETHING_INSIDE, radius=LARGE_MARKER_RADIUS)
         drawn.append(Marker(OTHER_WORLD_START, hole_x + OTHER_WORLD_START_RIGHT_OF_HOLE, hole_y, house))
     # The one the mouse is over is the last, over the others of its cave. A medallion's spot has the name of its
     # dungeon's entrance, and is not an entrance
