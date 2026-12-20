@@ -371,6 +371,13 @@ def _entrances_of_cave_regions() -> dict[str, str]:
 ENTRANCES_OF_CAVE_REGIONS = _entrances_of_cave_regions()
 
 
+def regions_of_cave(entrance: str) -> frozenset[str]:
+    """The regions of the cave or house that an entrance leads into in the original game: all that the player can
+    walk to from it. Empty for an entrance of a dungeon."""
+    first_region = _cave_region_entered(entrance)
+    return frozenset() if first_region is None else frozenset(_cave_regions_walked_to(first_region))
+
+
 def _locations_by_entrance() -> dict[str, list[str]]:
     """Entrance -> the locations in the cave or house it leads to in the original game, by the randomizer's names:
     those of the regions that ENTRANCES_OF_CAVE_REGIONS has at the entrance. The dungeons' entrances are not

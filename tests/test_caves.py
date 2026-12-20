@@ -3,7 +3,7 @@
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 
-from gui.Doors import caves
+from gui.Doors import caves, drawing, style
 from gui.Doors.overworld import View
 
 # A view with a panel over each of its right corners
@@ -35,7 +35,7 @@ def test_the_rooms_are_drawn_in_the_view_clear_of_each_other_and_of_the_panels(t
         assert not any(overlap(box, other) for other in (*boxes[:number], *panels))
 
 
-def test_a_pot_or_enemy_is_drawn_where_a_click_finds_it_and_as_a_square_once_collected(tracker):
+def test_a_pot_or_enemy_is_a_check_square_where_a_click_finds_it_and_grey_once_collected(tracker):
     tracker.set_option("enemy_drop_mode", "underworld")
     model = tracker.overworld.model
     placed = caves.placed_rooms(caves.rooms_shown(model), VIEW)[0]
@@ -43,13 +43,15 @@ def test_a_pot_or_enemy_is_drawn_where_a_click_finds_it_and_as_a_square_once_col
     point = placed.view_point(enemy)
     assert caves.drop_at(model, *point, VIEW) == enemy
     assert placed.x <= point[0] <= placed.x + placed.width and placed.y <= point[1] <= placed.y + placed.height
-    scene = caves.scene(model, VIEW, enemy)
-    assert [(icon.x, icon.y) for icon in scene.pictures if icon.is_under_mouse] == [point]
-    assert scene.collected == () and enemy.name in caves.status_text(model, enemy)
+    def square_of_the_enemy(under_mouse):
+        (square,) = [check for check in caves.scene(model, VIEW, under_mouse).checks if (check.x, check.y) == point]
+        return square
+
+    square = square_of_the_enemy(None)
+    assert square.fill != style.CHECK_COLLECTED.fill and square.picture == drawing.SKULL_ICON
+    assert square_of_the_enemy(enemy).side > square.side and enemy.name in caves.status_text(model, enemy)
     tracker.set_collected(enemy.name, True)
-    scene = caves.scene(model, VIEW, None)
-    assert [(square.x, square.y) for square in scene.collected] == [point]
-    assert point not in [(icon.x, icon.y) for icon in scene.pictures]
+    assert square_of_the_enemy(None).fill == style.CHECK_COLLECTED.fill
 
 
 def test_the_desktop_tab_marks_the_enemy_clicked_collected_and_a_right_click_takes_that_back(window, app):

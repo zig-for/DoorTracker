@@ -796,8 +796,16 @@ function drawCaves() {
     if (supertile) context.drawImage(supertile, ...room.part, room.x, room.y, room.width, room.height);
   }
   view.names.forEach(drawMapText);
-  for (const square of view.collected) drawSquare(square.x, square.y, square.side, square.fill, square.edge, square.outline);
-  view.pictures.forEach(drawMapIcon);
+  context.imageSmoothingEnabled = false;
+  for (const check of view.checks) {
+    drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
+    const image = picture(check.picture);
+    if (!image) continue;
+    const tall = check.picture_height, wide = tall * image.naturalWidth / image.naturalHeight;
+    context.globalAlpha = check.picture_opacity;
+    context.drawImage(image, check.x - wide / 2, check.y - tall / 2, wide, tall);
+    context.globalAlpha = 1;
+  }
   $("hover").textContent = view.status;
 }
 

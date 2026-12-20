@@ -11,8 +11,7 @@ from PySide6.QtWidgets import QWidget
 from gui.Doors import caves, overworld
 from gui.Doors.checks import Drop
 from gui.Doors.rooms import SUPERTILE
-from gui.Doors.style import BACKGROUND
-from gui.qt.graph_page import draw_square
+from gui.qt.graph_page import draw_pixel_art, draw_square
 from gui.qt.overworld_page import draw_map_text
 
 if TYPE_CHECKING:
@@ -56,7 +55,7 @@ class CavesPage(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(BACKGROUND))
+        painter.fillRect(self.rect(), QColor(caves.BACKGROUND))
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         scene = caves.scene(self.tracker.overworld.model, self.view(), self._drop_under_mouse)
         for room in scene.rooms:
@@ -67,12 +66,15 @@ class CavesPage(QWidget):
             painter.drawPixmap(QRectF(room.x, room.y, room.width, room.height), supertile, part)
         for name in scene.names:
             draw_map_text(painter, name)
-        for square in scene.collected:
-            draw_square(painter, square.x, square.y, square.side, square.fill, square.edge, square.outline)
-        for icon in scene.pictures:
-            pixmap = self.top.assets.pixmap_of(icon.picture)
+        for check in scene.checks:
+            draw_square(painter, check.x, check.y, check.side, check.fill, check.edge, check.outline)
+            pixmap = self.top.assets.pixmap_of(check.picture)
             assert pixmap is not None
-            painter.drawPixmap(QRectF(icon.x - icon.side / 2, icon.y - icon.side / 2, icon.side, icon.side), pixmap, QRectF(pixmap.rect()))
+            tall = check.picture_height
+            wide = tall * pixmap.width() / pixmap.height()
+            painter.setOpacity(check.picture_opacity)
+            draw_pixel_art(painter, QRectF(check.x - wide / 2, check.y - tall / 2, wide, tall), pixmap)
+            painter.setOpacity(1.0)
 
     def showEvent(self, event):
         super().showEvent(event)

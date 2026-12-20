@@ -657,11 +657,10 @@ class Page:
         scene = caves.scene(model, overworld.View(*view), self._cave_drop_under_mouse)
         return json.dumps(
             {
-                "background": style.BACKGROUND,
+                "background": caves.BACKGROUND,
                 "rooms": [{**dataclasses.asdict(room), "picture": room_path(room.tile)} for room in scene.rooms],
                 "names": [dataclasses.asdict(name) for name in scene.names],
-                "collected": [dataclasses.asdict(square) for square in scene.collected],
-                "pictures": [{**dataclasses.asdict(icon), "picture": picture_path(icon.picture)} for icon in scene.pictures],
+                "checks": [{**dataclasses.asdict(check), "picture": picture_path(check.picture)} for check in scene.checks],
                 "status": caves.status_text(model, self._cave_drop_under_mouse),
             }
         )
