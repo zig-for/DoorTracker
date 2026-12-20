@@ -230,9 +230,11 @@ assert {STARTING_HOUSE, INVERTED_STARTING_HOUSE} <= SINGLE_INTERIORS
 # Whether the seed is inverted -> the interiors the game lets the player start in: the house, the sanctuary and the
 # old man's house on the mountain
 SANCTUARY_INTERIOR = DUNGEON_WAYS_IN[SANCTUARY_ENTRANCE]
+OLD_MAN_START_INTERIOR = "Old Man House (Bottom)"
+OLD_MAN_CHECK = "Old Man"  # the check the old man gives when the player brings him to his house
 START_INTERIORS = {
-    False: frozenset({STARTING_HOUSE, SANCTUARY_INTERIOR, "Old Man House (Bottom)"}),
-    True: frozenset({INVERTED_STARTING_HOUSE, "Dark Sanctuary Hint", "Old Man House (Bottom)"}),
+    False: frozenset({STARTING_HOUSE, SANCTUARY_INTERIOR, OLD_MAN_START_INTERIOR}),
+    True: frozenset({INVERTED_STARTING_HOUSE, "Dark Sanctuary Hint", OLD_MAN_START_INTERIOR}),
 }
 assert all(interiors <= SINGLE_INTERIORS for interiors in START_INTERIORS.values())
 INVERTED_TARGETS = UNSHUFFLED_TARGETS | dict(zip(INVERTED_SWAP, (UNSHUFFLED_TARGETS[entrance] for entrance in reversed(INVERTED_SWAP)), strict=True))
@@ -409,6 +411,7 @@ def _checks() -> dict[str, Check]:
 
 
 CHECKS = _checks()
+assert OLD_MAN_CHECK in CHECKS
 
 
 def _caves_with_several_interiors() -> list[dict[str, frozenset[str]]]:
@@ -691,11 +694,14 @@ class Overworld:
 
     def start_entrances(self) -> list[str]:
         """The entrances the player comes out of after starting the game inside: those that lead to one of
-        START_INTERIORS. In a seed that shuffles the lobbies, the sanctuary's room is not behind the sanctuary's
+        START_INTERIORS. The old man's house is one only once the old man is returned to it, which the player is
+        given OLD_MAN_CHECK for. In a seed that shuffles the lobbies, the sanctuary's room is not behind the sanctuary's
         entrance, and where the player comes out from it is for the castle's map to say."""
         interiors = START_INTERIORS[self.is_inverted]
         if self.settings["lobby_shuffle"]:
             interiors -= {SANCTUARY_INTERIOR}
+        if OLD_MAN_CHECK not in self.progress.collected:
+            interiors -= {OLD_MAN_START_INTERIOR}
         return [entrance for entrance in self.entrances if self.leads_to(entrance) in interiors or entrance == self._starting_house_assumed()]
 
     def reached(self) -> overworld_reach.Reached:

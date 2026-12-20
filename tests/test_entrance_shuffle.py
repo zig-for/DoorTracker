@@ -124,10 +124,13 @@ def test_an_entrance_of_a_dungeon_that_the_type_places_on_its_own_can_be_in_the_
 
 def test_the_marker_of_an_entrance_that_leads_to_where_the_player_can_start_is_a_house():
     vanilla = new_overworld("vanilla")
+    assert set(vanilla.start_entrances()) == {"Links House", "Sanctuary"}
+    assert set(new_overworld("vanilla", "inverted").start_entrances()) == {"Big Bomb Shop", "Dark Sanctuary Hint"}
+    # The old man's house, once the player has what he gives for being brought to it
+    vanilla.progress.collected.add("Old Man")
     assert set(vanilla.start_entrances()) == {"Links House", "Sanctuary", "Old Man House (Bottom)"}
-    assert set(new_overworld("vanilla", "inverted").start_entrances()) == {"Big Bomb Shop", "Dark Sanctuary Hint", "Old Man House (Bottom)"}
     # A seed that shuffles the lobbies has the sanctuary's room behind another entrance than the sanctuary's
-    assert set(new_overworld("vanilla", lobby_shuffle=True).start_entrances()) == {"Links House", "Old Man House (Bottom)"}
+    assert set(new_overworld("vanilla", lobby_shuffle=True).start_entrances()) == {"Links House"}
     # With the entrances shuffled, it is the entrance found to lead there. The house the player starts in is taken
     # to be behind its own entrance until it is found
     crossed = new_overworld("crossed", shuffle_links_house=True)
