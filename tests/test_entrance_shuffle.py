@@ -105,7 +105,9 @@ def test_what_is_found_with_an_entrance_leaves_what_is_already_recorded():
     simple = new_overworld("simple")
     assert simple.record(CASTLE[0], DESERT[0]) and simple.record(DESERT[0], DESERT[0])
     assert simple.found == {entrance: entrance for entrance in DESERT}
-    assert simple.forget(DESERT[0]) and simple.found == {}
+    # What was found with it and has been recorded for itself since is left
+    assert not simple.record(DESERT[1], DESERT[1])
+    assert simple.forget(DESERT[0]) and simple.found == {DESERT[1]: DESERT[1]}
     # A house the player can start from keeps its marker with Hide Cleared Icons on and nothing left inside
     crossed = new_overworld("crossed", shuffle_links_house=True, hide_cleared=True)
     assert crossed.record("Chicken House", "Links House") and crossed.record("Brewery", "Chicken House")

@@ -610,7 +610,11 @@ class Overworld:
         unless it has been recorded for itself since. Returns True if anything changed."""
         if leads_to not in LEADS_TO_NAMES:
             raise ValueError(f"{entrance!r} leads to {leads_to!r}")
-        if not self.is_shuffled(entrance) or self.found.get(entrance) == leads_to:
+        if not self.is_shuffled(entrance):
+            return False
+        if self.found.get(entrance) == leads_to:
+            # What was recorded along with another entrance is now recorded for itself
+            self.recorded_with.pop(entrance, None)
             return False
         self._clear(entrance)
         if leads_to in SINGLE_INTERIORS:
