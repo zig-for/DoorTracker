@@ -1,8 +1,9 @@
 """The Caves tab: the rooms of the caves and houses that hold a pot or an enemy that a seed can make a check of, side
 by side, with each of those pots and enemies drawn where it is in its room.
 
-A room is shown while a setting, or the game read, makes a check of something in it. The rooms are drawn as large as
-all of them fit the tab, in rows, clear of the panels over the tab's corners. Everything drawn is in view pixels.
+A room is shown while a setting, or the game read, makes a check of something in it. The rooms of one cave are drawn
+together, and the caves as large as all of them fit the tab, in rows, clear of the panels over the tab's corners.
+Everything drawn is in view pixels.
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ from gui.Doors.rooms import SUPERTILE, Tile, tile_of
 
 TAB = "Caves"  # the name of the tab
 QUARTER = SUPERTILE // 2  # the side of a quarter of a supertile: the smallest room the game has
-MARGIN, ROOM_GAP = 6, 6  # around all the rooms, and between two of them
+MARGIN, CAVE_GAP = 6, 10  # around all the caves, and between two of them, in view pixels
+CAVE_ROOM_GAP = 8  # between two rooms of one cave, in the game's pixels
 LARGEST_SCALE = 3.0  # view pixels per pixel of the game, at most
 NAME_HEIGHT = 10  # of a line of a room's names, at most
 BACKGROUND = "#282020"  # of the tab: the colour around most of the caves' rooms in their pictures
@@ -61,8 +63,7 @@ def _name(entrances: list[str]) -> str:
 
 
 def _rooms() -> tuple[Room, ...]:
-    """Each cave's part of each room with a pot or an enemy, the tallest first: the rows they are drawn in are then
-    of rooms of one height.
+    """Each cave's part of each room with a pot or an enemy.
 
     DROPS_BY_ENTRANCE has a cave's drops under one or more of its entrances. In a room, the drops of two entrances
     are one part if the entrances are of one cave: one can be walked to from the other, or their drops are in the
@@ -88,7 +89,7 @@ def _rooms() -> tuple[Room, ...]:
             # Named after every entrance of the cave, not only those its drops are listed under
             of_cave = [entrance for entrance in ENTRANCES if entrance in entrances or regions_by_entrance[entrance] & regions]
             rooms.append(Room(number, left, top, width, height, _name(of_cave), tuple(drops)))
-    return tuple(sorted(rooms, key=lambda room: -room.height))
+    return tuple(rooms)
 
 
 ROOMS = _rooms()
@@ -123,50 +124,116 @@ class PlacedRoom:
         return self.x + (drop.x - self.room.left) * self.scale, self.y + (drop.y - self.room.top) * self.scale
 
 
-def _rows(rooms: tuple[Room, ...], view: View, scale: float) -> tuple[PlacedRoom, ...] | None:
-    """The rooms in rows from the top, each row filled from the left, at a scale. A room that would be under a panel
+@dataclass(frozen=True)
+class Cave:
+    """The rooms of one cave that are shown, laid out together as one block. Sizes are in the game's pixels."""
+
+    name: str
+    width: int
+    height: int
+    rooms: tuple[tuple[Room, int, int], ...]  # each room, and where its top left corner is in the block
+
+
+def _cave(name: str, rooms: list[Room]) -> Cave:
+    """A cave's rooms side by side, the tallest first. A room shorter than the tallest is under the short room
+    before it, where the two are no taller than the block."""
+    tallest_first = sorted(rooms, key=lambda room: -room.height)
+    block_height = tallest_first[0].height + CAVE_ROOM_GAP
+    placed: list[tuple[Room, int, int]] = []
+    x = 0
+    place_under: tuple[int, int] | None = None  # under the room placed last, while there is space for a room there
+    for room in tallest_first:
+        if place_under is not None and place_under[1] + room.height <= block_height:
+            placed.append((room, *place_under))
+            x, place_under = max(x, place_under[0] + room.width + CAVE_ROOM_GAP), None
+        else:
+            placed.append((room, x, 0))
+            place_under = (x, room.height + CAVE_ROOM_GAP) if room.height < tallest_first[0].height else None
+            x += room.width + CAVE_ROOM_GAP
+    return Cave(name, x - CAVE_ROOM_GAP, max(top + room.height for room, _left, top in placed), tuple(placed))
+
+
+def caves_of(rooms: tuple[Room, ...]) -> tuple[Cave, ...]:
+    """The caves that rooms are of, those with a tall room first: the rows they are drawn in are then mostly of
+    caves of one height."""
+    rooms_by_cave: dict[str, list[Room]] = {}
+    for room in rooms:
+        rooms_by_cave.setdefault(room.name, []).append(room)
+    return tuple(sorted((_cave(name, of_cave) for name, of_cave in rooms_by_cave.items()), key=lambda cave: -cave.height))
+
+
+@dataclass(frozen=True)
+class PlacedCave:
+    """Where a cave's block is drawn."""
+
+    cave: Cave
+    x: float
+    y: float
+    scale: float  # view pixels per pixel of the game
+
+    @property
+    def width(self) -> float:
+        return self.cave.width * self.scale
+
+    @property
+    def rooms(self) -> tuple[PlacedRoom, ...]:
+        return tuple(PlacedRoom(room, self.x + left * self.scale, self.y + top * self.scale, self.scale) for room, left, top in self.cave.rooms)
+
+
+def _rows(caves: tuple[Cave, ...], view: View, scale: float) -> tuple[PlacedCave, ...] | None:
+    """The caves in rows from the top, each row filled from the left, at a scale. A cave that would be under a panel
     starts the next row. None if they do not all fit the view."""
     panels = (
         (view.width - view.top_panel_width, 0.0, view.top_panel_height),
         (view.width - view.bottom_panel_width, view.height - view.bottom_panel_height, view.height),
     )
-    placed = []
+
+    def panels_over(x: float, y: float, width: float, height: float) -> list[float]:
+        """The bottoms of the panels that a cave at a place would be under."""
+        return [bottom for left, top, bottom in panels if x + width > left and y < bottom and y + height > top and bottom > top]
+
+    placed: list[PlacedCave] = []
     x, y, row_height = float(MARGIN), float(MARGIN), 0.0
-    for room in rooms:
-        width, height = room.width * scale, room.height * scale
+    for cave in caves:
+        width, height = cave.width * scale, cave.height * scale
         if width > view.width - 2 * MARGIN:
             return None
         while True:
-            # The bottoms of the panels the room would be under
-            under = [bottom for left, top, bottom in panels if x + width > left and y < bottom and y + height > top and bottom > top]
-            if x > MARGIN and (under or x + width > view.width - MARGIN):
-                x, y, row_height = float(MARGIN), y + row_height + ROOM_GAP, 0.0
-            elif under:
-                y = max(under) + ROOM_GAP
+            under_panels = panels_over(x, y, width, height)
+            if x > MARGIN and (under_panels or x + width > view.width - MARGIN):
+                x, y, row_height = float(MARGIN), y + row_height + CAVE_GAP, 0.0
+            elif under_panels:
+                y = max(under_panels) + CAVE_GAP
             else:
                 break
         if y + height > view.height - MARGIN:
             return None
-        placed.append(PlacedRoom(room, x, y, scale))
-        x, row_height = x + width + ROOM_GAP, max(row_height, height)
+        placed.append(PlacedCave(cave, x, y, scale))
+        x, row_height = x + width + CAVE_GAP, max(row_height, height)
     return tuple(placed)
 
 
 @functools.lru_cache(maxsize=4)
-def placed_rooms(rooms: tuple[Room, ...], view: View) -> tuple[PlacedRoom, ...]:
-    """Where each room is drawn in a view: at the largest scale that all of them fit at. Empty if the view is too
-    small for them."""
-    fits: tuple[PlacedRoom, ...] = ()
+def placed_caves(rooms: tuple[Room, ...], view: View) -> tuple[PlacedCave, ...]:
+    """Where the cave of each of rooms is drawn in a view: at the largest scale that all of them fit at. Empty if
+    the view is too small for them."""
+    caves = caves_of(rooms)
+    fits: tuple[PlacedCave, ...] = ()
     too_small, too_large = 0.0, LARGEST_SCALE
     # The scale is halved in on: 20 steps find it to a millionth
     for _step in range(20):
         scale = (too_small + too_large) / 2
-        rows = _rows(rooms, view, scale)
+        rows = _rows(caves, view, scale)
         if rows is None:
             too_large = scale
         else:
             fits, too_small = rows, scale
     return fits
+
+
+def placed_rooms(rooms: tuple[Room, ...], view: View) -> tuple[PlacedRoom, ...]:
+    """Where each of rooms is drawn in a view."""
+    return tuple(room for cave in placed_caves(rooms, view) for room in cave.rooms)
 
 
 def _check_side(scale: float) -> float:
@@ -220,19 +287,20 @@ class Scene:
     """Everything drawn in the tab, in the order it is drawn."""
 
     rooms: tuple[RoomPicture, ...]
-    names: tuple[MapText, ...]  # each room's cave, at the top of the room
+    names: tuple[MapText, ...]  # each cave's, at the top of its rooms
     checks: tuple[CheckSquare, ...]
 
 
 def scene(overworld: Overworld, view: View, under_mouse: Drop | None) -> Scene:
     rooms, names, checks = [], [], []
     regions_reached = overworld.reached().regions
+    for cave in placed_caves(rooms_shown(overworld), view):
+        # A name wider than the cave is drawn smaller
+        name_height = min(NAME_HEIGHT, cave.width / (CHARACTER_WIDTH * (len(cave.cave.name) + 1)))
+        names.append(MapText(cave.x + cave.width / 2, cave.y + 2 + NAME_HEIGHT * (1 + DIGIT_HEIGHT) / 2, cave.cave.name, name_height))
     for placed in placed_rooms(rooms_shown(overworld), view):
         room = placed.room
         rooms.append(RoomPicture(room.tile, (room.left, room.top, room.width, room.height), placed.x, placed.y, placed.width, placed.height))
-        # A name wider than the room is drawn smaller
-        name_height = min(NAME_HEIGHT, placed.width / (CHARACTER_WIDTH * (len(room.name) + 1)))
-        names.append(MapText(placed.x + placed.width / 2, placed.y + 2 + NAME_HEIGHT * (1 + DIGIT_HEIGHT) / 2, room.name, name_height))
         for drop in drop_checks(overworld, room):
             is_collected = drop.name in overworld.progress.collected
             state = CheckState.OPEN if drop.region in regions_reached else CheckState.BLOCKED
