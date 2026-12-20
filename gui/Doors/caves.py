@@ -290,6 +290,12 @@ def _check_side(scale: float) -> float:
     return max(CHECK_SIDE * scale, LEAST_CHECK_SIDE)
 
 
+def _door_radius(scale: float) -> float:
+    """Of a door's dot: as large in its room as a door's dot is in a dungeon's room, and no smaller than one is
+    there."""
+    return max(style.DOOR_RADIUS * SUPERTILE / THUMB * scale, style.DOOR_RADIUS)
+
+
 Spot = Drop | Door  # what the mouse can be over
 
 
@@ -299,7 +305,7 @@ def spot_at(overworld: Overworld, x: float, y: float, view: View) -> Spot | None
     closest: tuple[float, Spot] | None = None
     for placed in placed_rooms(rooms_shown(overworld), view):
         spots: list[tuple[Spot, float]] = [(drop, _check_side(placed.scale) / 2) for drop in drop_checks(overworld, placed.room)]
-        spots += [(door, style.DOOR_RADIUS) for door in placed.room.doors]
+        spots += [(door, _door_radius(placed.scale)) for door in placed.room.doors]
         for spot, half_side in spots:
             spot_x, spot_y = placed.view_point(spot)
             distance = max(abs(x - spot_x), abs(y - spot_y))
@@ -434,8 +440,9 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
             else:
                 look = drawing.dot_look(DoorState.BLOCKED, False, corners)
             door_x, door_y = placed.view_point(door)
+            look = dataclasses.replace(look, radius=_door_radius(placed.scale))
             if door == under_mouse:
-                look = drawing.under_mouse(look)
+                look = dataclasses.replace(look, radius=look.radius + HOT_CHECK_GROWTH / 2, outline=style.HOT_DOT_OUTLINE)
                 outside_preview = _outside_preview(overworld, view, door, door_x, door_y)
             doors.append(DoorDot(door_x, door_y, look))
     return Scene(tuple(rooms), tuple(names), tuple(checks), tuple(doors), outside_preview)
