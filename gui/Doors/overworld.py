@@ -944,7 +944,7 @@ class Marker:
     # True for the one the mouse is over, and for those of the other entrances of its cave or dungeon. They are drawn
     # on top of everything else on the map, over the cave's lines
     is_under_mouse: bool = False
-    # What the dot holds, drawn on it before any other marker is drawn, so that a marker over this one covers all of
+    # What the dot holds, drawn on it before the next marker is drawn, so that a marker over this one covers all of
     # it: the lines of a dungeon's abbreviation, and over them the icon the entrance is marked with
     texts: "tuple[MapText, ...]" = ()
     icon: "MapIcon | None" = None
@@ -1028,8 +1028,10 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
             drawn.append(Marker(entrance.name, *point, large_circle, is_on_top, icon=icon))
         elif interior != DARK_ROOM:
             drawn.append(Marker(entrance.name, *point, look, is_on_top))
-    # The one the mouse is over is the last, over the others of its cave
-    return sorted(drawn, key=lambda marker: under_mouse is not None and marker.entrance == under_mouse.name)
+    # The one the mouse is over is the last, over the others of its cave. A medallion's spot has the name of its
+    # dungeon's entrance, and is not an entrance
+    entrance_under_mouse = under_mouse.name if isinstance(under_mouse, Entrance) else None
+    return sorted(drawn, key=lambda marker: marker.entrance == entrance_under_mouse)
 
 
 @dataclass(frozen=True)
