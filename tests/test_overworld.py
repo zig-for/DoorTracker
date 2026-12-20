@@ -269,9 +269,6 @@ def test_a_line_joins_the_entrances_found_to_lead_into_the_same_cave():
     markers = [overworld.spot_picture_point(ENTRANCES[entrance]) for entrance in paradox_entrances]
     middle = (sum(x for x, _y in markers) / 3, sum(y for _x, y in markers) / 3)
     assert all((line.other_x, line.other_y) == pytest.approx(middle) for line in paradox_lines.values())
-    # The middle point has a circle in the lines' colour
-    (circle,) = overworld.cave_lines_and_middles(shuffled, None)[1]
-    assert (circle.x, circle.y) == pytest.approx(middle) and {circle.colour} == {line.colour for line in paradox_lines.values()}
     # Two entrances of a cave have no line if the player cannot walk from either to the other: both of these drop
     # down to a third
     shuffled.record("Tavern North", "Spectacle Rock Cave Peak")

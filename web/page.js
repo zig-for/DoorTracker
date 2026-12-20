@@ -713,16 +713,6 @@ function drawOverworld() {
     }
   }
   context.lineCap = "butt";
-  // The circle where the lines of three or more entrances meet
-  for (const middle of view.caveMiddles) {
-    context.beginPath();
-    context.arc(middle.x, middle.y, middle.radius, 0, 2 * Math.PI);
-    context.fillStyle = middle.colour;
-    context.strokeStyle = middle.edge;
-    context.lineWidth = middle.edge_width;
-    context.fill();
-    context.stroke();
-  }
   // The one the mouse is over is drawn after all the others, on top of them
   for (const isUnderMouse of [false, true]) {
     const drawnNow = (drawn) => drawn.is_under_mouse === isUnderMouse;

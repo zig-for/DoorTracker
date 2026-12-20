@@ -575,7 +575,6 @@ class Page:
             {"x": marker.x, "y": marker.y, "is_under_mouse": marker.is_under_mouse, **dataclasses.asdict(marker.look)}
             for marker in overworld.markers(model, self._spot_under_mouse)
         ]
-        cave_lines, cave_middles = overworld.cave_lines_and_middles(model, self._spot_under_mouse)
         preview = overworld.interior_preview(model, self._spot_under_mouse)
         interior_preview = None
         if preview is not None:
@@ -594,8 +593,7 @@ class Page:
                 "pictureWithBorder": overworld.PICTURE_WITH_BORDER,
                 "fillsPastPicture": [dataclasses.asdict(fill) for fill in overworld.fills_past_picture(overworld.View(*view))],
                 "worldPictures": world_paths(model.is_inverted),
-                "caveLines": [dataclasses.asdict(line) for line in cave_lines],
-                "caveMiddles": [dataclasses.asdict(middle) for middle in cave_middles],
+                "caveLines": [dataclasses.asdict(line) for line in overworld.cave_lines(model, self._spot_under_mouse)],
                 "checks": checks,
                 "dots": dots,
                 "icons": [
