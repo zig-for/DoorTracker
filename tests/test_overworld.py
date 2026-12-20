@@ -161,7 +161,7 @@ def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_wh
 
 
 def test_a_click_on_an_entrance_records_what_is_picked_for_it():
-    tracker = new_tracker(picks=["Dark room", None])
+    tracker = new_tracker(picks=["Dark room", None, "Dark room"])
     # Without entrance shuffle there is nothing to pick
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.ui.offered == []
@@ -171,6 +171,9 @@ def test_a_click_on_an_entrance_records_what_is_picked_for_it():
     # Closing the picker changes nothing
     asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
     assert tracker.overworld.model.found == {SHOP: "Dark room"} and tracker.ui.offered == ["interior", "interior"]
+    # Picking what the entrance is recorded as leading to clears it
+    asyncio.run(tracker.overworld.click(ENTRANCES[SHOP]))
+    assert tracker.overworld.model.found == {}
 
 
 def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_interior_fallen_into():
@@ -178,10 +181,8 @@ def test_the_picker_offers_a_door_every_interior_walked_into_and_a_hole_every_in
     for offered in (for_door, for_hole):
         for grid in (offered.dungeons, offered.kinds, *(pictured_grid.choices for pictured_grid in offered.pictured)):
             assert len({(choice.row, choice.column) for choice in grid}) == len(grid)  # no two buttons in one place
-    # Both are offered every icon
-    assert {choice.leads_to for choice in for_door.icons} == {choice.leads_to for choice in for_hole.icons} == overworld.ENTRANCE_ICONS
-    offered_to_door = [choice.leads_to for choice in for_door.all() if choice not in for_door.icons]
-    offered_to_hole = [choice.leads_to for choice in for_hole.all() if choice not in for_hole.icons]
+    offered_to_door = [choice.leads_to for choice in for_door.all()]
+    offered_to_hole = [choice.leads_to for choice in for_hole.all()]
     assert sorted(offered_to_door + offered_to_hole) == sorted([*INTERIOR_NAMES.values(), *overworld.KINDS])
     assert [choice.leads_to for choice in for_door.kinds] == list(overworld.KINDS) and not for_hole.kinds
     assert {INTERIOR_NAMES[interior] for interior in overworld.HOLE_INTERIORS} == set(offered_to_hole)
@@ -445,12 +446,22 @@ def test_a_file_naming_an_entrance_that_does_not_exist_is_not_loaded(tracker):
     assert tracker.overworld.model.found == {SHOP: WELL_CAVE}
 
 
-def test_a_right_click_on_an_entrance_found_forgets_where_it_leads():
-    tracker = new_tracker()
-    tracker.set_option("entrance_shuffle", True)
-    tracker.overworld.model.record(SHOP, WELL_CAVE)
+def test_a_right_click_on_an_entrance_picks_its_icon_and_another_takes_the_icon_off():
+    tracker = new_tracker(picks=["Hammer", None])
+    model = tracker.overworld.model
+    # Without entrance shuffle there is nothing to mark
     asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
-    assert tracker.overworld.model.found == {}
+    assert tracker.ui.offered == []
+    tracker.set_option("entrance_shuffle", True)
+    model.record(SHOP, WELL_CAVE)
+    asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
+    assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
+    # The picker is not opened for an entrance that has an icon
+    asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
+    assert (model.found, model.icons, tracker.ui.offered) == ({SHOP: WELL_CAVE}, {}, ["entrance icon"])
+    # Closing the picker changes nothing
+    asyncio.run(tracker.overworld.right_click(ENTRANCES[SHOP]))
+    assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
 
 
 def outside(entrance):
@@ -785,9 +796,9 @@ def test_an_entrance_found_to_lead_to_checks_has_a_chest_until_they_are_collecte
     # Not one with no checks, nor a dungeon, which has its abbreviation
     assert (icon_at(SHOP), icon_at("Library"), icon_at("Sanctuary")) == ((CHEST_PICTURE, False), None, None)
     # The icon the entrance is marked with is drawn in place of the chest
-    model.record(SHOP, "Hammer")
+    model.mark(SHOP, "Hammer")
     assert icon_at(SHOP) == ("Hammer", True)
-    model.forget(SHOP)
+    model.unmark(SHOP)
     model.progress.collected.add("Chicken House")
     assert icon_at(SHOP) is None
 
@@ -809,14 +820,14 @@ def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keep
         return [(marker.x, marker.y) for marker in shop_markers()]
 
     (plain_marker,) = shop_markers()
-    assert model.record(SHOP, "Skull")
+    assert model.mark(SHOP, "Skull")
     assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: marked Skull"
     # The icon is on a larger circle in the marker's colours, at the entrance
     (icon_circle,) = shop_markers()
     assert (icon_circle.look.fill, icon_circle.look.edge) == (plain_marker.look.fill, plain_marker.look.edge)
     assert icon_circle.look.radius > plain_marker.look.radius and marker_points() == [shop_point]
     assert (shop_icon().x, shop_icon().y, shop_icon().picture, shop_icon().is_entrance_icon) == (*shop_point, "Skull", True)
-    assert model.record(SHOP, WELL_CAVE) and model.record(SHOP, "Hammer")
+    assert model.record(SHOP, WELL_CAVE) and model.mark(SHOP, "Hammer")
     assert (model.found, model.icons) == ({SHOP: WELL_CAVE}, {SHOP: "Hammer"})
     assert shop_icon().picture == "Hammer"
     assert overworld.status_text(model, ENTRANCES[SHOP]) == f"{SHOP}: leads to {WELL_CAVE}, marked Hammer"
@@ -830,10 +841,10 @@ def test_an_entrance_marked_with_an_icon_has_the_icon_beside_its_marker_and_keep
     restored = new_overworld()
     restored.load(model.save())
     assert (restored.found, restored.icons) == (model.found, model.icons)
-    # Picking the icon again takes it off. Clearing an entrance clears its icon first, then what it leads to
-    assert model.record(SHOP, "Hammer") and (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
-    assert model.record(SHOP, "Hammer") and model.forget(SHOP) and (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
-    assert model.forget(SHOP) and not model.found and not model.forget(SHOP)
+    # Taking the icon off and clearing what the entrance leads to each leave the other
+    assert model.unmark(SHOP) and not model.unmark(SHOP) and (model.found, model.icons) == ({SHOP: WELL_CAVE}, {})
+    assert model.mark(SHOP, "Hammer") and model.forget(SHOP) and not model.forget(SHOP)
+    assert (model.found, model.icons) == ({}, {SHOP: "Hammer"})
 
 
 def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():

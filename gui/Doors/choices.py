@@ -35,7 +35,7 @@ def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> di
 class InteriorChoice:
     """A button of the picker for what an overworld entrance leads to."""
 
-    leads_to: str  # what overworld.Overworld.record is given: an interior's name, one of overworld.KINDS, or an icon
+    leads_to: str  # what overworld.Overworld.record is given: an interior's name, or one of overworld.KINDS
     text: str  # the button's text. A button of InteriorChoices.pictured has it over its picture
     row: int  # the button's place in its grid
     column: int
@@ -57,14 +57,12 @@ class InteriorChoices:
     dungeons: list[InteriorChoice]
     # overworld.KINDS, each by its name. A hole has none
     kinds: list[InteriorChoice]
-    # ICON_ROWS, each icon by its picture, in its place in those rows: an icon to mark the entrance with
-    icons: list[InteriorChoice]
     # The caves and houses, each by the picture of its room (pictures.interior): a grid for each of
     # PICTURED_GRID_HEADINGS. A grid that would be empty is left out
     pictured: list[PicturedGrid]
 
     def all(self) -> list[InteriorChoice]:
-        return [*self.dungeons, *self.kinds, *self.icons, *(choice for grid in self.pictured for choice in grid.choices)]
+        return [*self.dungeons, *self.kinds, *(choice for grid in self.pictured for choice in grid.choices)]
 
 
 DUNGEON_CHOICES_ACROSS, KIND_CHOICES_ACROSS, PICTURED_CHOICES_ACROSS = 10, 4, 13
@@ -121,7 +119,6 @@ def interior_choices(is_hole: bool) -> InteriorChoices:
     return InteriorChoices(
         _in_rows(_way_in_texts(is_hole), DUNGEON_CHOICES_ACROSS),
         _in_rows(kinds, KIND_CHOICES_ACROSS),
-        [InteriorChoice(icon, icon, row, column) for row, icons in enumerate(ICON_ROWS) for column, icon in enumerate(icons)],
         [
             PicturedGrid(heading, _in_rows(names, PICTURED_CHOICES_ACROSS))
             for heading, names in zip(PICTURED_GRID_HEADINGS, names_by_grid, strict=True)

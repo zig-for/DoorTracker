@@ -71,6 +71,9 @@ class FakeUI:
     async def pick_interior(self, entrance):
         return self._pick("interior")
 
+    async def pick_entrance_icon(self):
+        return self._pick("entrance icon")
+
     async def menu(self, *entries, pictures=None):
         self.menu_pictures = pictures
         picked = self._pick(entries)

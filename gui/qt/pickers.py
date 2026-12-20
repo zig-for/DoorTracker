@@ -1,11 +1,12 @@
 """The picker dialogs for icons, bosses, enemies, supertiles and what an overworld entrance leads to. After exec(),
 choice holds what was picked."""
 
-from collections.abc import Container
+from collections.abc import Container, Mapping
+from types import MappingProxyType
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QTabWidget, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QTabWidget, QToolButton, QVBoxLayout, QWidget
 
 from gui.Doors import overworld, rooms
 from gui.Doors.bosses import BOSSES
@@ -66,21 +67,22 @@ class Picker(QDialog):
 
 
 class IconPicker(Picker):
-    """Picks an icon for a door."""
+    """Picks an icon for a door of a dungeon's map, or for an entrance of the overworld's."""
 
     SIDE = 32
 
-    def __init__(self, parent, assets, ways_in, taken):
-        """ways_in: the last row, as DungeonMap.ways_in gives it. taken: entrances already on the map. Their
-        buttons are disabled."""
-        super().__init__(parent, "Annotate door")
+    def __init__(self, parent, assets, ways_in: Mapping[str, int] = MappingProxyType({}), taken: Container[str] = (), title: str = "Annotate door"):
+        """ways_in: the last row, as DungeonMap.ways_in gives it. An entrance of the overworld has none. taken:
+        entrances already on the map. Their buttons are disabled."""
+        super().__init__(parent, title)
         picture_button_size = QSize()
         for row, names in enumerate(ICON_ROWS):
             for column, name in enumerate(names):
                 picture_button = self._button(name, assets.icon(name), self.SIDE)
                 picture_button_size = picture_button.sizeHint()
                 self.grid.addWidget(picture_button, row, column)
-        self.grid.setRowMinimumHeight(len(ICON_ROWS), 8)  # a gap above the ways_in row
+        if ways_in:
+            self.grid.setRowMinimumHeight(len(ICON_ROWS), 8)  # a gap above the ways_in row
         for name, column in ways_in.items():
             picture = None if name in WAY_IN_TEXTS else assets.icon(name)
             button = self._button(name, picture, self.SIDE, name in taken, WAY_IN_TEXTS.get(name))
@@ -101,31 +103,15 @@ class InteriorPicker(Picker):
         buttons are darkened like a disabled button, and can still be clicked."""
         super().__init__(parent, f"{entrance} leads to")
         offered = interior_choices(overworld.ENTRANCES[entrance].is_hole)
-        dungeons, kinds, icons = QGridLayout(), QGridLayout(), QGridLayout()
-        for choice in offered.icons:
-            icons.addWidget(self._button(choice.leads_to, assets.icon(choice.leads_to), IconPicker.SIDE), choice.row, choice.column)
+        dungeons, kinds = QGridLayout(), QGridLayout()
         for choice in offered.dungeons:
             button = self._button(choice.leads_to, None, 0, text=choice.text, faint=choice.leads_to in already_found)
             button.setFixedSize(self.DUNGEON_BUTTON_SIDE, self.DUNGEON_BUTTON_SIDE)
             dungeons.addWidget(button, choice.row, choice.column)
         for choice in offered.kinds:
             kinds.addWidget(self._button(choice.leads_to, None, 0), choice.row, choice.column)
-        # The dungeons above the kinds, and the icons to the right of both
-        dungeons_and_kinds = QVBoxLayout()
-        dungeons_and_kinds.setSpacing(self.GAP_BETWEEN_GRIDS)
-        for grid in (dungeons, kinds):
-            if grid.count():
-                grid.setSpacing(2)
-                dungeons_and_kinds.addLayout(grid)
-        dungeons_and_kinds.addStretch()
-        icons.setSpacing(2)
-        beside_icons = QHBoxLayout()
-        beside_icons.setSpacing(2 * self.GAP_BETWEEN_GRIDS)
-        beside_icons.addLayout(dungeons_and_kinds)
-        beside_icons.addLayout(icons)
-        beside_icons.addStretch()
-        # Each layout with the heading above it, or None for no heading
-        grids: list[tuple[str | None, QLayout]] = [(None, beside_icons)]
+        # Each grid with the heading above it, or None for no heading
+        grids: list[tuple[str | None, QGridLayout]] = [(None, dungeons), (None, kinds)]
         for pictured_grid in offered.pictured:
             grid = QGridLayout()
             for choice in pictured_grid.choices:
@@ -143,8 +129,7 @@ class InteriorPicker(Picker):
             if heading:
                 self.grid.addWidget(QLabel(heading), next_row, 0)
                 next_row += 1
-            if grid is not beside_icons:
-                grid.setSpacing(2)
+            grid.setSpacing(2)
             self.grid.addLayout(grid, next_row, 0, Qt.AlignmentFlag.AlignLeft)
             next_row += 1
 

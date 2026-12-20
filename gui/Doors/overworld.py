@@ -562,35 +562,40 @@ class Overworld:
         """The icon an entrance is marked with. None if it has none, or with entrance shuffle off."""
         return self.icons.get(entrance) if self.settings["entrance_shuffle"] else None
 
-    def record(self, entrance: str, picked: str) -> bool:
-        """Record what the picker gave for an entrance: what it leads to (the name of an interior, or one of KINDS),
-        or one of ENTRANCE_ICONS to mark it with. Either leaves the other as it is, and the icon the entrance already
-        has takes that icon off. Does nothing with entrance
-        shuffle off. If only one entrance can lead to the interior, any other entrance recorded as leading to it is
-        cleared. Returns True if anything changed."""
-        if picked not in LEADS_TO_NAMES | ENTRANCE_ICONS:
-            raise ValueError(f"{entrance!r} leads to {picked!r}")
-        recorded = self.icons if picked in ENTRANCE_ICONS else self.found
-        if not self.settings["entrance_shuffle"]:
+    def record(self, entrance: str, leads_to: str) -> bool:
+        """Record what an entrance leads to: the name of an interior, or one of KINDS. Its icon is left as it is.
+        Does nothing with entrance shuffle off. If only one entrance can lead to the interior, any other entrance
+        recorded as leading to it is cleared. Returns True if anything changed."""
+        if leads_to not in LEADS_TO_NAMES:
+            raise ValueError(f"{entrance!r} leads to {leads_to!r}")
+        if not self.settings["entrance_shuffle"] or self.found.get(entrance) == leads_to:
             return False
-        if recorded.get(entrance) == picked:
-            # Picking the icon an entrance already has takes it off
-            return picked in ENTRANCE_ICONS and self.icons.pop(entrance) == picked
-        if picked in SINGLE_INTERIORS:
-            self.found = recorded = {other: behind for other, behind in self.found.items() if behind != picked}
-        recorded[entrance] = picked
+        if leads_to in SINGLE_INTERIORS:
+            self.found = {other: behind for other, behind in self.found.items() if behind != leads_to}
+        self.found[entrance] = leads_to
         return True
-
-    def can_forget(self, entrance: str) -> bool:
-        return self.settings["entrance_shuffle"] and (entrance in self.found or entrance in self.icons)
 
     def forget(self, entrance: str) -> bool:
-        """Clear what is recorded for an entrance: its icon if it has one, and otherwise what it leads to. Returns
-        True if anything changed."""
-        if not self.can_forget(entrance):
+        """Clear what an entrance is recorded as leading to. Its icon is left as it is. Returns True if anything
+        changed."""
+        if not self.settings["entrance_shuffle"] or entrance not in self.found:
             return False
-        del (self.icons if entrance in self.icons else self.found)[entrance]
+        del self.found[entrance]
         return True
+
+    def mark(self, entrance: str, icon: str) -> bool:
+        """Mark an entrance with one of ENTRANCE_ICONS. What it leads to is left as it is. Does nothing with entrance
+        shuffle off. Returns True if anything changed."""
+        if icon not in ENTRANCE_ICONS:
+            raise ValueError(f"{entrance!r} is marked {icon!r}")
+        if not self.settings["entrance_shuffle"] or self.icons.get(entrance) == icon:
+            return False
+        self.icons[entrance] = icon
+        return True
+
+    def unmark(self, entrance: str) -> bool:
+        """Take the icon off an entrance. Returns True if it had one."""
+        return self.settings["entrance_shuffle"] and self.icons.pop(entrance, None) is not None
 
     def entered(self, came_from: PlayerOutside, interior: int) -> bool:
         """Record that the player went inside at came_from and is now in the interior with this number. The entrance

@@ -46,6 +46,8 @@ globalThis.page = {
   pickEnemy() { return pickPicture("Enemy", [{ groups: [inRows(contents.enemies, 10)] }], 48); },
   // The ways in take at most half of the last row, which leaves the rest of it for Cancel
   pickIcon(waysIn) { return pickPicture("Annotate door", [{ groups: [contents.icons, JSON.parse(waysIn)] }], 40, { cancelInLastRow: true }); },
+  // The last row of icons is not full either
+  pickEntranceIcon() { return pickPicture("Annotate entrance", [{ groups: [contents.icons] }], 40, { cancelInLastRow: true }); },
   async pickTile(name, unavailableTiles) {
     const unavailable = new Set(JSON.parse(unavailableTiles).map(String));
     const pages = contents.tilePages.map(({ title, groups }) => ({
@@ -59,12 +61,11 @@ globalThis.page = {
   // groups: the ways into dungeons, the kinds, and then a {heading, choices} for each group of choices that have a
   // picture. pictureSide: of the square that such a picture is fitted in
   pickInterior(entrance, groups, pictureSide) {
-    const [dungeons, kinds, icons, ...pictured] = JSON.parse(groups);
+    const [dungeons, kinds, ...pictured] = JSON.parse(groups);
     // A pictured choice has the picture, its padding and its border
     const pictureButton = pictureSide + 6;
     const pictureGroups = pictured.map((group) => ({ ...group, columnWidth: pictureButton, rowHeight: pictureButton, wrap: true }));
-    const leftColumn = [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }];
-    const page = { groups: [{ beside: [leftColumn, [{ choices: icons, columnWidth: 28, rowHeight: 28 }]] }, ...pictureGroups] };
+    const page = { groups: [dungeons, { choices: kinds, columnWidth: 110, rowHeight: 26 }, ...pictureGroups] };
     return pickPicture(`${entrance} leads to`, [page], 40, { pixels: false });
   },
   showMenu(entries, pictures) { return showContextMenu(...menuAt, JSON.parse(entries), JSON.parse(pictures)); },

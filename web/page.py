@@ -182,13 +182,15 @@ class Page:
         groups = [
             interior_group(offered.dungeons, already_found),
             interior_group(offered.kinds, already_found),
-            [icon_choice(choice.leads_to, choice.row, choice.column) for choice in offered.icons],
             *(
                 {"heading": grid.heading, "choices": interior_group(grid.choices, already_found, pictured=True)}
                 for grid in offered.pictured
             ),
         ]
         return await js_page.pickInterior(entrance, json.dumps(groups), INTERIOR_PICTURE_SIDE) or None
+
+    async def pick_entrance_icon(self) -> str | None:
+        return await js_page.pickEntranceIcon() or None
 
     async def menu(self, *entries: str, pictures: Mapping[str, str] | None = None) -> str | None:
         picture_paths = {entry: item_path(name) for entry, name in (pictures or {}).items()}

@@ -118,9 +118,7 @@ dialog a { color: #8ab8ff; }
 .group.wrap button { flex: none; width: var(--column-width); height: var(--row-height); }
 /* The scroll bar's width is kept free, so that the picker is wide enough for --most-across choices beside the bar */
 .choices:has(.wrap) { scrollbar-gutter: stable; }
-.group + .group, .group + .heading, .beside + .heading { margin-top: 12px; }
-/* Columns of groups side by side */
-.beside { display: flex; gap: 16px; }
+.group + .group, .group + .heading { margin-top: 12px; }
 .choices .heading { margin-bottom: 4px; }
 /* pre-line: a choice's text can be two lines */
 .choices button { min-width: 0; padding: 2px; background: var(--panel); border: 1px solid transparent; white-space: pre-line; line-height: 1.15; }
