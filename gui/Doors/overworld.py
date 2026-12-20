@@ -15,6 +15,7 @@ it is drawn PICTURE_WIDTH by PICTURE_HEIGHT whatever its size (gui/Doors/picture
 import dataclasses
 import itertools
 import math
+import textwrap
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -1285,7 +1286,7 @@ class InteriorPreview:
     """What the entrance under the mouse leads to, as drawn by its marker: a box with the picture of the interior's
     room, and the interior's name under it. Everything is in picture pixels."""
 
-    name: MapText
+    name_lines: tuple[MapText, ...]  # the name, a line of it each, from the top
     # The box
     left: float
     top: float
@@ -1343,9 +1344,14 @@ def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> Interior
         _room, (room_left, room_top, room_right, room_bottom) = INTERIOR_ROOMS[leads_to]
         shrink = INTERIOR_PREVIEW_SIDE / max(room_right - room_left, room_bottom - room_top)
         picture_width, picture_height = (room_right - room_left) * shrink, (room_bottom - room_top) * shrink
-    name_width = DUNGEON_COUNT_HEIGHT * CHARACTER_WIDTH * len(leads_to)
+    # The name is wrapped at spaces, to lines no wider than a picture can be. A single word that is wider has its own
+    # line, and the box is as wide as it
+    character_width = DUNGEON_COUNT_HEIGHT * CHARACTER_WIDTH
+    name_lines = textwrap.wrap(leads_to, int(INTERIOR_PREVIEW_SIDE / character_width), break_long_words=False, break_on_hyphens=False)
+    name_width = character_width * max(len(line) for line in name_lines)
     width = max(picture_width, name_width) + 2 * INTERIOR_PREVIEW_PADDING
-    height = DUNGEON_COUNT_HEIGHT + (picture_height + INTERIOR_PREVIEW_NAME_GAP if picture_height else 0) + 2 * INTERIOR_PREVIEW_PADDING
+    name_height = DUNGEON_COUNT_HEIGHT * len(name_lines)
+    height = name_height + (picture_height + INTERIOR_PREVIEW_NAME_GAP if picture_height else 0) + 2 * INTERIOR_PREVIEW_PADDING
     marker_x, marker_y = spot_picture_point(under_mouse)
     # The places the box can have, as its left and top: above the marker, below it, right of it and left of it, each
     # moved along the marker's side to stay in the picture. The first that is in the picture and that no connector
@@ -1370,10 +1376,10 @@ def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> Interior
 
     left, top = min(places, key=lines_crossing)
     centre_x = left + width / 2
-    # The name's digits and capitals are in the middle of its line, which is the last in the box
-    baseline = top + height - INTERIOR_PREVIEW_PADDING - DUNGEON_COUNT_HEIGHT * (1 - DIGIT_HEIGHT) / 2
+    # The digits and capitals of each line of the name are in the middle of the line. The lines are the last in the box
+    first_baseline = top + height - INTERIOR_PREVIEW_PADDING - name_height + DUNGEON_COUNT_HEIGHT * (1 + DIGIT_HEIGHT) / 2
     return InteriorPreview(
-        MapText(centre_x, baseline, leads_to),
+        tuple(MapText(centre_x, first_baseline + number * DUNGEON_COUNT_HEIGHT, line) for number, line in enumerate(name_lines)),
         centre_x - width / 2,
         top,
         width,

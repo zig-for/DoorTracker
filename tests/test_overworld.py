@@ -740,17 +740,20 @@ def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():
     model.record(SHOP, WELL_CAVE)
     preview = overworld.interior_preview(model, shop)
     assert preview is not None
-    assert preview.name.text == WELL_CAVE and preview.pictured_interior == WELL_CAVE
+    # The name is wrapped to lines no wider than the picture can be
+    name_top, name_bottom = preview.name_lines
+    assert (name_top.text, name_bottom.text) == ("Kakariko", "Well Cave") and preview.pictured_interior == WELL_CAVE
+    assert preview.width == overworld.INTERIOR_PREVIEW_SIDE + 2 * overworld.INTERIOR_PREVIEW_PADDING
     # The box is above the marker and within the map's picture, with the room's picture in it and the name under that
     marker_x, marker_y = overworld.spot_picture_point(shop)
-    assert 0 <= preview.top < preview.picture_top < preview.picture_top + preview.picture_height < preview.name.y < preview.top + preview.height < marker_y
+    assert 0 <= preview.top < preview.picture_top < preview.picture_top + preview.picture_height < name_top.y < name_bottom.y < preview.top + preview.height < marker_y
     assert 0 <= preview.left <= preview.picture_left and preview.picture_left + preview.picture_width <= preview.left + preview.width <= overworld.PICTURE_WIDTH
     assert max(preview.picture_width, preview.picture_height) == overworld.INTERIOR_PREVIEW_SIDE
     # What has no picture of a room is named alone: a kind, or a way into a dungeon
     model.record(WELL_CAVE, "Fairy")
     preview = overworld.interior_preview(model, well)
     assert preview is not None
-    assert preview.name.text == "Fairy" and preview.pictured_interior is None and preview.pictured_tile is None
+    assert [line.text for line in preview.name_lines] == ["Fairy"] and preview.pictured_interior is None and preview.pictured_tile is None
     # An entrance at the top of the map has its preview below it
     at_the_top = min(ENTRANCES.values(), key=lambda entrance: overworld.spot_picture_point(entrance)[1])
     model.record(at_the_top.name, WELL_CAVE)
@@ -797,7 +800,7 @@ def test_an_entrance_that_leads_into_a_dungeon_shows_the_supertile_it_comes_into
     tracker.set_option("lobby_shuffle", True)
     preview = overworld.interior_preview(model, ENTRANCES[SHOP])
     assert preview is not None
-    assert preview.pictured_tile is None and preview.name.text == "Eastern Palace"
+    assert preview.pictured_tile is None and [line.text for line in preview.name_lines] == ["Eastern", "Palace"]
 
 
 def test_a_bunny_walks_about_the_dark_world_and_lifts_no_rock():

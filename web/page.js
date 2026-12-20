@@ -742,7 +742,7 @@ function drawOverworld() {
     context.strokeRect(preview.left, preview.top, preview.width, preview.height);
     const room = preview.picture && picture(preview.picture);
     if (room) context.drawImage(room, preview.picture_left, preview.picture_top, preview.picture_width, preview.picture_height);
-    drawMapText(preview.name);
+    preview.name_lines.forEach(drawMapText);
   }
   $("hover").textContent = view.status;
 }

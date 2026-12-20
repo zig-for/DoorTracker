@@ -160,7 +160,8 @@ class OverworldPage(QWidget):
             if room is not None:
                 in_box = QRectF(preview.picture_left, preview.picture_top, preview.picture_width, preview.picture_height)
                 painter.drawPixmap(in_box, room, QRectF(room.rect()))
-            draw_map_text(painter, preview.name)
+            for line in preview.name_lines:
+                draw_map_text(painter, line)
 
     def showEvent(self, event):
         super().showEvent(event)
