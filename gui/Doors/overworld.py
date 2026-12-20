@@ -511,6 +511,9 @@ class Overworld:
         # Gives each dungeon's counts of checks, by the dungeon's name, for dungeon_counts. Set by the tracker, which
         # has the dungeons' maps
         self.dungeon_check_counts: Callable[[], Mapping[str, CheckCounts]] = dict
+        # Gives the supertile that each way into a dungeon comes into, by its name in DUNGEON_WAYS_IN, for those a
+        # dungeon's map has as an entrance: for interior_preview. Set by the tracker
+        self.dungeon_way_in_tiles: Callable[[], Mapping[str, tuple[int, int]]] = dict
 
     def leads_to(self, entrance: str) -> str | None:
         """What an entrance leads to: the name of an interior, or one of KINDS. None if entrance shuffle is on and
@@ -1137,55 +1140,82 @@ def dungeon_count_pictures(overworld: Overworld) -> list[MapIcon]:
     return [icon for _count, icon in _dungeon_count_lines(overworld)]
 
 
-# The interior that the entrance under the mouse leads to is shown by its marker: the longer side of its room's
-# picture, how far the picture and the name are from the marker's centre, and the space between the picture and the
-# name under it. All in picture pixels
+# The interior that the entrance under the mouse leads to is shown in a box by its marker. The longer side of its
+# room's picture, how far the box is from the marker's centre, the space between the picture and the name under it,
+# the space inside the box around them, and the width of the box's outline. All in picture pixels
 INTERIOR_PREVIEW_SIDE, INTERIOR_PREVIEW_FROM_MARKER, INTERIOR_PREVIEW_NAME_GAP = 64, 8, 1
+INTERIOR_PREVIEW_PADDING, INTERIOR_PREVIEW_OUTLINE = 3, 1
+# Interior that is a way into a dungeon -> that way in, by its name on the dungeons' maps
+WAYS_INTO_DUNGEONS = {interior: way_in for way_in, interior in DUNGEON_WAYS_IN.items()}
 
 
 @dataclass(frozen=True)
 class InteriorPreview:
-    """What the entrance under the mouse leads to, as drawn by its marker: the picture of the interior's room, with
-    the interior's name under it. Everything is in picture pixels."""
+    """What the entrance under the mouse leads to, as drawn by its marker: a box with the picture of the interior's
+    room, and the interior's name under it. Everything is in picture pixels."""
 
     name: MapText
-    # The interior whose room's picture is drawn (pictures.interior), stretched over the rectangle. None: the interior
-    # has no picture, and only its name is drawn
+    # The box
+    left: float
+    top: float
+    width: float
+    height: float
+    # The picture, stretched over its rectangle: of an interior's room (pictures.interior), or of the supertile that a
+    # way into a dungeon comes into. With neither, only the name is drawn
     pictured_interior: str | None = None
-    left: float = 0
-    top: float = 0
-    width: float = 0
-    height: float = 0
+    pictured_tile: tuple[int, int] | None = None
+    picture_left: float = 0
+    picture_top: float = 0
+    picture_width: float = 0
+    picture_height: float = 0
+    fill: str = style.INTERIOR_PREVIEW_FILL
+    edge: str = style.INTERIOR_PREVIEW_EDGE
+    outline: float = INTERIOR_PREVIEW_OUTLINE  # the width of the box's edge
 
 
 def interior_preview(overworld: Overworld, under_mouse: Spot | None) -> InteriorPreview | None:
     """The preview of what the entrance under the mouse leads to. None if the mouse is over no entrance, or over one
     that has not been found. It is above the marker, or below it where it would go past the top of the map's picture,
-    and is moved sideways to stay in the picture."""
+    and is moved sideways to stay in the picture.
+
+    A way into a dungeon has the picture of the supertile it comes into, if a dungeon's map has that entrance."""
     if not isinstance(under_mouse, Entrance):
         return None
     leads_to = overworld.leads_to(under_mouse.name)
     if leads_to is None:
         return None
-    picture_width = picture_height = 0.0
-    if leads_to in INTERIOR_ROOMS:
+    pictured_interior, picture_width, picture_height = None, 0.0, 0.0
+    pictured_tile = overworld.dungeon_way_in_tiles().get(WAYS_INTO_DUNGEONS.get(leads_to, ""))
+    if pictured_tile is not None:
+        picture_width = picture_height = float(INTERIOR_PREVIEW_SIDE)
+    elif leads_to in INTERIOR_ROOMS:
+        pictured_interior = leads_to
         _room, (room_left, room_top, room_right, room_bottom) = INTERIOR_ROOMS[leads_to]
         shrink = INTERIOR_PREVIEW_SIDE / max(room_right - room_left, room_bottom - room_top)
         picture_width, picture_height = (room_right - room_left) * shrink, (room_bottom - room_top) * shrink
     name_width = DUNGEON_COUNT_HEIGHT * CHARACTER_WIDTH * len(leads_to)
-    width = max(picture_width, name_width)
-    height = DUNGEON_COUNT_HEIGHT + (picture_height + INTERIOR_PREVIEW_NAME_GAP if picture_height else 0)
+    width = max(picture_width, name_width) + 2 * INTERIOR_PREVIEW_PADDING
+    height = DUNGEON_COUNT_HEIGHT + (picture_height + INTERIOR_PREVIEW_NAME_GAP if picture_height else 0) + 2 * INTERIOR_PREVIEW_PADDING
     marker_x, marker_y = spot_picture_point(under_mouse)
     centre_x = min(max(marker_x, width / 2), PICTURE_WIDTH - width / 2)
     top = marker_y - INTERIOR_PREVIEW_FROM_MARKER - height
     if top < 0:
         top = marker_y + INTERIOR_PREVIEW_FROM_MARKER
-    # The name's digits and capitals are in the middle of its line
-    baseline = top + height - DUNGEON_COUNT_HEIGHT * (1 - DIGIT_HEIGHT) / 2
-    name = MapText(centre_x, baseline, leads_to)
-    if not picture_height:
-        return InteriorPreview(name)
-    return InteriorPreview(name, leads_to, centre_x - picture_width / 2, top, picture_width, picture_height)
+    # The name's digits and capitals are in the middle of its line, which is the last in the box
+    baseline = top + height - INTERIOR_PREVIEW_PADDING - DUNGEON_COUNT_HEIGHT * (1 - DIGIT_HEIGHT) / 2
+    return InteriorPreview(
+        MapText(centre_x, baseline, leads_to),
+        centre_x - width / 2,
+        top,
+        width,
+        height,
+        pictured_interior,
+        pictured_tile,
+        centre_x - picture_width / 2,
+        top + INTERIOR_PREVIEW_PADDING,
+        picture_width,
+        picture_height,
+    )
 
 
 def medallion_picture(medallion: str) -> str:

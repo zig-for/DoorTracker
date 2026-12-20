@@ -667,6 +667,9 @@ class Tracker:
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
         self.overworld = OverworldMap(self)
         self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts(self.drop_checks) for name, dungeon in self.maps.items()}
+        self.overworld.model.dungeon_way_in_tiles = lambda: {
+            entrance.lobby: DOORS[entrance.door].tile for dungeon in self.maps.values() for entrance in dungeon.model.lobby_doors if entrance.door in DOORS
+        }
         self._finding_reach = False  # True while find_reach runs, and while several_maps_changing holds it off
         self._find_reach()
         for dungeon in self.maps.values():

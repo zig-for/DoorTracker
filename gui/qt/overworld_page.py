@@ -141,9 +141,17 @@ class OverworldPage(QWidget):
         # What the entrance under the mouse leads to, on top of everything else
         preview = overworld.interior_preview(model, self._spot_under_mouse)
         if preview is not None:
+            painter.setPen(QPen(QColor(preview.edge), preview.outline))
+            painter.setBrush(QColor(preview.fill))
+            painter.drawRect(QRectF(preview.left, preview.top, preview.width, preview.height))
+            room = None
             if preview.pictured_interior is not None:
                 room = self.top.assets.interior(preview.pictured_interior, INTERIOR_PREVIEW_PIXMAP_SIDE)
-                painter.drawPixmap(QRectF(preview.left, preview.top, preview.width, preview.height), room, QRectF(room.rect()))
+            elif preview.pictured_tile is not None:
+                room = self.top.assets.tile(preview.pictured_tile, INTERIOR_PREVIEW_PIXMAP_SIDE)
+            if room is not None:
+                in_box = QRectF(preview.picture_left, preview.picture_top, preview.picture_width, preview.picture_height)
+                painter.drawPixmap(in_box, room, QRectF(room.rect()))
             draw_map_text(painter, preview.name)
 
     def showEvent(self, event):

@@ -578,7 +578,11 @@ class Page:
         preview = overworld.interior_preview(model, self._spot_under_mouse)
         interior_preview = None
         if preview is not None:
-            room = None if preview.pictured_interior is None else interior_path(preview.pictured_interior)
+            room = None
+            if preview.pictured_interior is not None:
+                room = interior_path(preview.pictured_interior)
+            elif preview.pictured_tile is not None:
+                room = room_path(preview.pictured_tile)
             interior_preview = {**dataclasses.asdict(preview), "picture": room}
         return json.dumps(
             {

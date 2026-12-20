@@ -694,22 +694,38 @@ def test_the_entrance_under_the_mouse_shows_the_interior_it_leads_to():
     preview = overworld.interior_preview(model, shop)
     assert preview is not None
     assert preview.name.text == WELL_CAVE and preview.pictured_interior == WELL_CAVE
-    # The room's picture is above the marker with the name under it, and both are within the map's picture
+    # The box is above the marker and within the map's picture, with the room's picture in it and the name under that
     marker_x, marker_y = overworld.spot_picture_point(shop)
-    assert 0 <= preview.top < preview.top + preview.height < preview.name.y < marker_y
-    assert 0 <= preview.left and preview.left + preview.width <= overworld.PICTURE_WIDTH
-    assert max(preview.width, preview.height) == overworld.INTERIOR_PREVIEW_SIDE
+    assert 0 <= preview.top < preview.picture_top < preview.picture_top + preview.picture_height < preview.name.y < preview.top + preview.height < marker_y
+    assert 0 <= preview.left <= preview.picture_left and preview.picture_left + preview.picture_width <= preview.left + preview.width <= overworld.PICTURE_WIDTH
+    assert max(preview.picture_width, preview.picture_height) == overworld.INTERIOR_PREVIEW_SIDE
     # What has no picture of a room is named alone: a kind, or a way into a dungeon
     model.record(WELL_CAVE, "Fairy")
     preview = overworld.interior_preview(model, well)
     assert preview is not None
-    assert preview.name.text == "Fairy" and preview.pictured_interior is None
+    assert preview.name.text == "Fairy" and preview.pictured_interior is None and preview.pictured_tile is None
     # An entrance at the top of the map has its preview below it
     at_the_top = min(ENTRANCES.values(), key=lambda entrance: overworld.spot_picture_point(entrance)[1])
     model.record(at_the_top.name, WELL_CAVE)
     preview = overworld.interior_preview(model, at_the_top)
     assert preview is not None
     assert preview.top > overworld.spot_picture_point(at_the_top)[1]
+
+
+def test_an_entrance_that_leads_into_a_dungeon_shows_the_supertile_it_comes_into(tracker):
+    tracker.set_option("entrance_shuffle", True)
+    model = tracker.overworld.model
+    # Every dungeon's map starts with its own entrances, in a seed that does not shuffle the lobbies
+    model.record(SHOP, "Eastern Palace")
+    preview = overworld.interior_preview(model, ENTRANCES[SHOP])
+    assert preview is not None
+    assert preview.pictured_tile == DOORS[ORIGINAL_LOBBIES["Eastern"]].tile and preview.pictured_interior is None
+    assert preview.picture_width == preview.picture_height == overworld.INTERIOR_PREVIEW_SIDE
+    # With the lobbies shuffled, the entrance is on no map until it is found
+    tracker.set_option("lobby_shuffle", True)
+    preview = overworld.interior_preview(model, ENTRANCES[SHOP])
+    assert preview is not None
+    assert preview.pictured_tile is None and preview.name.text == "Eastern Palace"
 
 
 def test_a_bunny_walks_about_the_dark_world_and_lifts_no_rock():
