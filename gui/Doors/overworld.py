@@ -75,6 +75,7 @@ MEDALLION_SIDE, LAMP_SIDE = 16, 12  # of each item's picture on the map: see Map
 LAMP_CIRCLE_FILL, LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE = "black", 2, 2
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
+CAVE_MIDDLE_RADIUS = 4  # of the circle where the lines of three or more entrances meet
 # The side of the square around an entrance's door that a dungeon's map shows: see door_outside_preview. A screen of
 # the game is 64 picture pixels wide
 DOOR_PREVIEW_SIDE = 48
@@ -1012,21 +1013,41 @@ def _groups_walked_between(interiors: Sequence[str], walked_to: Mapping[str, fro
     return groups
 
 
+@dataclass(frozen=True)
+class CaveMiddle:
+    """The circle at the point where the lines of three or more entrances of a cave or dungeon meet. Everything is in
+    picture pixels."""
+
+    x: float  # the circle's centre
+    y: float
+    colour: str  # the lines' own
+    radius: float = CAVE_MIDDLE_RADIUS
+    edge: str = style.CAVE_LINE_EDGE
+    edge_width: float = CAVE_LINE_EDGE
+
+
 def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]:
+    """The connector lines: see cave_lines_and_middles."""
+    return cave_lines_and_middles(overworld, under_mouse)[0]
+
+
+def cave_lines_and_middles(overworld: Overworld, under_mouse: Spot | None) -> tuple[list[CaveLine], list[CaveMiddle]]:
     """The lines between the entrances in entrances_drawn that are found to lead into the same cave or dungeon, where
     the player can walk from one to another inside it: see CAVES_WITH_SEVERAL_INTERIORS, and GraphModel.ways_in_joined
     for a dungeon, which goes by its map. Two entrances have a line between them. Three or more each have a line to
-    the point in the middle of them. Each cave and dungeon has its own colour, whichever of its entrances are found.
+    the point in the middle of them, which has a circle: the second list. Each cave and dungeon has its own colour,
+    whichever of its entrances are found.
 
     The Connector Lines setting says which lines are drawn: every cave's and dungeon's, only those of the one that
     the entrance under the mouse leads into, or none."""
     when_drawn = overworld.settings["cave_lines"]
     if when_drawn == CAVE_LINES_NEVER:
-        return []
+        return [], []
     interior_under_mouse = overworld.leads_to(under_mouse.name) if isinstance(under_mouse, Entrance) else None
     entrance_found_for = {overworld.leads_to(entrance.name): entrance for entrance in entrances_drawn(overworld)}
     caves = [*CAVES_WITH_SEVERAL_INTERIORS, *_dungeons_as_caves(overworld)]
-    lines = []
+    lines: list[CaveLine] = []
+    middles: list[CaveMiddle] = []
 
     def add_line(start: drawing.Vector, end: drawing.Vector, one_way: bool, colour: str) -> None:
         middle = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
@@ -1046,6 +1067,7 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
                 add_line(marker[walked_from], marker[walked_into], not (walked_there and walked_back), colour)
                 continue
             middle = (sum(x for x, _y in marker.values()) / len(group), sum(y for _x, y in marker.values()) / len(group))
+            middles.append(CaveMiddle(*middle, colour))
             for interior in group:
                 others = set(group) - {interior}
                 walks_out, is_walked_to = bool(walked_to[interior] & others), any(interior in walked_to[other] for other in others)
@@ -1053,7 +1075,7 @@ def cave_lines(overworld: Overworld, under_mouse: Spot | None) -> list[CaveLine]
                     add_line(middle, marker[interior], True, colour)
                 else:
                     add_line(marker[interior], middle, not is_walked_to, colour)
-    return lines
+    return lines, middles
 
 
 @dataclass(frozen=True)

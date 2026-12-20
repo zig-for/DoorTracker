@@ -104,7 +104,8 @@ class OverworldPage(QWidget):
             brush.setTransform(QTransform.fromTranslate(tile_left, tile_top).scale(1 / pixmap_pixels_per_picture_pixel, 1 / pixmap_pixels_per_picture_pixel))
             painter.fillRect(QRectF(*fill.filled), brush)
         painter.drawPixmap(QRectF(*overworld.PICTURE_WITH_BORDER), world_picture, QRectF(world_picture.rect()))
-        for line in overworld.cave_lines(model, self._spot_under_mouse):
+        cave_lines, cave_middles = overworld.cave_lines_and_middles(model, self._spot_under_mouse)
+        for line in cave_lines:
             ends = QLineF(line.x, line.y, line.other_x, line.other_y)
             arrowhead = QPolygonF([QPointF(*corner) for corner in line.arrowhead])
             # The line and its arrowhead in the colour of their edge, wider, and then in their own colour on top
@@ -115,6 +116,10 @@ class OverworldPage(QWidget):
                 painter.setPen(QPen(QColor(colour), arrowhead_outline) if arrowhead_outline else Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(colour))
                 painter.drawPolygon(arrowhead)
+        for middle in cave_middles:
+            painter.setPen(QPen(QColor(middle.edge), middle.edge_width))
+            painter.setBrush(QColor(middle.colour))
+            painter.drawEllipse(QPointF(middle.x, middle.y), middle.radius, middle.radius)
         squares = overworld.check_squares(model, self._spot_under_mouse)
         markers = overworld.markers(model, self._spot_under_mouse)
         icons = overworld.map_icons(model, self._spot_under_mouse) + overworld.dungeon_count_pictures(model)
