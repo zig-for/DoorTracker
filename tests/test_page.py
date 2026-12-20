@@ -155,8 +155,10 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
     page.tracker.set_option("entrance_shuffle", True)
     page.tracker.show(overworld.TAB)
     view = json.loads(page.overworld_scene(*canvas))
-    # The whole picture, in the middle
-    assert view["fit"] == {"scale": 800 / overworld.PICTURE_WIDTH, "left": 0, "top": 100}
+    # The whole picture with a margin on each side, in the middle
+    scale = 800 / (overworld.PICTURE_WIDTH + 2 * overworld.FIT_MARGIN)
+    left, top = overworld.FIT_MARGIN * scale, (600 - overworld.PICTURE_HEIGHT * scale) / 2
+    assert view["fit"] == pytest.approx({"scale": scale, "left": left, "top": top})
     assert view["pictureSize"] == [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT]
     assert len(view["dots"]) == len(overworld.ENTRANCES) and all(0 <= dot["y"] <= overworld.PICTURE_HEIGHT for dot in view["dots"])
     assert len(view["checks"]) == len(overworld.CHECKS)
