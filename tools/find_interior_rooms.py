@@ -2,7 +2,7 @@
 
 For each interior the overworld's entrance picker offers by a picture: its supertile, and the box of the room drawn
 there that the player comes into. The game's table of entrances says where in the supertile the player is put, which
-is written for every interior as well. So are the quarters of each cave's supertile that the player can go between.
+is written for every interior as well. So are the rooms drawn in each cave's supertile, and which of them a door joins.
 
     uv run tools/find_interior_rooms.py <the ROM's path>
 """
@@ -43,42 +43,34 @@ interior_doors: dict[int, tuple[int, int, int]] = {
 
 
 JOINS_HEADER = '''
-Quarter = tuple[int, int]  # of a supertile, as (column, row)
-
-# Room number, of each room of the caves -> its pairs of quarters that the player can go between without leaving the
-# supertile: floor is drawn over the line between them, or a door is on it. The quarters not joined to others hold
-# rooms of their own: other caves, or rooms the game does not use
-room_quarter_joins: dict[int, tuple[tuple[Quarter, Quarter], ...]] = {
+# Room number, of each room of the caves -> (the boxes of the rooms drawn in its supertile, the pairs of those that a
+# door inside the supertile joins, each by its place among the boxes). A room drawn that no door joins to another and
+# no entrance leads into is one the game does not use
+room_pieces: dict[int, tuple[tuple[Box, ...], tuple[tuple[int, int], ...]]] = {
 '''
 
-QUARTER = SUPERTILE // 2
-FLOOR_PAST_THE_LINE = 16  # a drawn room is in both quarters if it goes this many pixels past the line between them
 ROOM_OBJECT_POINTERS = 0xF8000  # the address of each room's objects, three bytes a room
 END_OF_LAYER, DOORS_FOLLOW = bytes([0xFF, 0xFF]), bytes([0xF0, 0xFF])
 NORTH, SOUTH, WEST, EAST = range(4)  # the wall a door is in: the low bits of a door's first byte
-Quarter = tuple[int, int]
-Join = tuple[Quarter, Quarter]
+MIDDLE = SUPERTILE // 2
+DOOR_PLACES = (SUPERTILE // 4, MIDDLE, SUPERTILE * 3 // 4)  # where along its wall a door is, by its place
+FROM_DOOR, DOOR_REACH = 40, 32  # a door joins the rooms drawn nearest this far to either side of it, if this near
+Box = tuple[int, int, int, int]
 
 
-def joins_over_floor(boxes: list[tuple[int, int, int, int]]) -> set[Join]:
-    """The pairs of quarters next to each other that one of the rooms drawn in a supertile is in both of."""
-    joins = set()
-    for left, top, right, bottom in boxes:
-        columns = [column for column in range(2) if left <= (column + 1) * QUARTER - FLOOR_PAST_THE_LINE and right >= column * QUARTER + FLOOR_PAST_THE_LINE]
-        rows = [row for row in range(2) if top <= (row + 1) * QUARTER - FLOOR_PAST_THE_LINE and bottom >= row * QUARTER + FLOOR_PAST_THE_LINE]
-        quarters = [(column, row) for column in columns for row in rows]
-        joins |= {(first, second) for first in quarters for second in quarters if first < second and sum(first) + 1 == sum(second)}
-    return joins
-
-
-def joins_by_doors(rom: bytes, room: int) -> set[Join]:
-    """The pairs of quarters that a door object of a room is between.
+def joins_by_doors(rom: bytes, room: int, boxes: list[Box]) -> set[tuple[int, int]]:
+    """The pairs of the rooms drawn in a supertile that a door object of the room is between.
 
     A room's objects are three layers. Each is objects of three bytes, then its doors of two bytes if DOORS_FOLLOW
     is there, and ends with END_OF_LAYER. A door's first byte is its wall in the low bits and its place along the
     wall in the high four: 0, 1, 2 for the first, middle and last place, +3 for the same on the other layer, and +6
     for the wall in the middle of the supertile in place of the one at its edge. For the south and east walls it is
     the other way around: +6 is the edge."""
+
+    def box_at(x: int, y: int) -> int | None:
+        nearest = min(range(len(boxes)), key=lambda number: (distance_to(boxes[number], x, y), area(boxes[number])))
+        return nearest if distance_to(boxes[nearest], x, y) <= DOOR_REACH else None
+
     pointer = int.from_bytes(rom[ROOM_OBJECT_POINTERS + room * 3 :][:3], "little")
     position = ((pointer >> 16 & 0x7F) << 15 | pointer & 0x7FFF) + 2  # past the two bytes of the room's layout
     joins = set()
@@ -91,10 +83,14 @@ def joins_by_doors(rom: bytes, room: int) -> set[Join]:
                 wall, place = rom[position] & 3, rom[position] >> 4
                 position += 2
                 is_in_the_middle = (place >= 6) == (wall in (NORTH, WEST))
-                along = place % 3  # a door in the middle place of its wall is on the line between two quarters
-                if is_in_the_middle and along != 1 and place < 12:
-                    side = along // 2
-                    joins.add(((side, 0), (side, 1)) if wall in (NORTH, SOUTH) else ((0, side), (1, side)))
+                if is_in_the_middle and place < 12 and boxes:
+                    along = DOOR_PLACES[place % 3]
+                    if wall in (NORTH, SOUTH):
+                        first, second = box_at(along, MIDDLE - FROM_DOOR), box_at(along, MIDDLE + FROM_DOOR)
+                    else:
+                        first, second = box_at(MIDDLE - FROM_DOOR, along), box_at(MIDDLE + FROM_DOOR, along)
+                    if first is not None and second is not None and first != second:
+                        joins.add((min(first, second), max(first, second)))
         position += 2
     return joins
 
@@ -139,12 +135,11 @@ def main(rom_path: str) -> None:
         column, row = tile_of(room)
         left, top = column * SUPERTILE, row * SUPERTILE
         boxes, _background = find_rooms(eg_map.crop((left, top, left + SUPERTILE, top + SUPERTILE)))
-        joins = sorted(joins_over_floor(boxes) | joins_by_doors(rom, room))
-        if joins:
-            join_lines.append(f"    {room:#05x}: {tuple(joins)},\n")
+        joins = sorted(joins_by_doors(rom, room, boxes))
+        join_lines.append(f"    {room:#05x}: ({tuple(boxes)}, {tuple(joins)}),\n")
     generated = HEADER + "".join(lines) + "}\n" + DOORS_HEADER + "".join(door_lines) + "}\n" + JOINS_HEADER + "".join(join_lines) + "}\n"
     (ROOT / "data" / "interior_rooms.py").write_text(generated, encoding="utf-8")
-    print(f"{len(lines)} interiors, {len(door_lines)} doors and the joins of {len(join_lines)} rooms written")
+    print(f"{len(lines)} interiors, {len(door_lines)} doors and the pieces of {len(join_lines)} rooms written")
 
 
 if __name__ == "__main__":

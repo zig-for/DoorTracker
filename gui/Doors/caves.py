@@ -11,10 +11,12 @@ from __future__ import annotations
 import dataclasses
 import functools
 import itertools
+import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from data.interior_rooms import room_quarter_joins
+from data.interior_rooms import room_pieces
 from gui.Doors import drawing, hover, style
 from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckState, DoorState
@@ -34,7 +36,6 @@ from gui.Doors.overworld import (
 from gui.Doors.rooms import SUPERTILE, Tile, tile_of
 
 TAB = "Caves"  # the name of the tab
-QUARTER = SUPERTILE // 2  # the side of a quarter of a supertile: the smallest room the game has
 MARGIN, CAVE_GAP = 6, 10  # around all the caves, and between two of them, in view pixels
 CAVE_ROOM_GAP = 8  # between two rooms of one cave, in the game's pixels
 LARGEST_SCALE = 3.0  # view pixels per pixel of the game, at most
@@ -61,40 +62,39 @@ class Door(NamedTuple):
 
 @dataclass(frozen=True)
 class Room:
-    """One cave's part of one of the game's rooms, and the part of the supertile that is drawn for it. The game puts
-    several small caves in the quarters of one room, and rooms it does not use in others. The quarters drawn are
-    those with a pot, an enemy or a door of the cave, and those the player can go to from them."""
+    """One cave's part of one of the game's rooms. The game draws several rooms in one supertile: those of other
+    small caves, and rooms it does not use. The cave's are those with a pot, an enemy or a door of the cave, and
+    those a door inside the supertile joins to them."""
 
     number: int  # the game's number for the room
-    left: int  # the part drawn, in the supertile's pixels
+    left: int  # the box around the cave's rooms drawn, in the supertile's pixels
     top: int
     width: int
     height: int
     name: str  # the cave's
     drops: tuple[Drop, ...]
     doors: tuple[Door, ...]
-    quarters: frozenset[tuple[int, int]]  # those of the supertile that are the cave's, as (column, row)
-
-    @property
-    def strips(self) -> list[tuple[int, int, int, int]]:
-        """The parts of the supertile's picture to draw, as (left, top, width, height): all of the room, or the
-        cave's quarters row by row if the room has a quarter that is not the cave's."""
-        if len(self.quarters) * QUARTER * QUARTER == self.width * self.height:
-            return [(self.left, self.top, self.width, self.height)]
-        strips = []
-        for row in sorted({row for _column, row in self.quarters}):
-            columns = [column for column, row_of_quarter in self.quarters if row_of_quarter == row]
-            strips.append((min(columns) * QUARTER, row * QUARTER, len(columns) * QUARTER, QUARTER))
-        return strips
+    pieces: tuple[tuple[int, int, int, int], ...]  # each of the cave's rooms drawn, as (left, top, width, height)
 
     @property
     def tile(self) -> Tile:
         return tile_of(self.number)
 
 
-def _quarters(drops: list[Drop]) -> set[tuple[int, int]]:
-    """The quarters of their supertile that drops are in, as (column, row)."""
-    return {(drop.x // QUARTER, drop.y // QUARTER) for drop in drops}
+def _pieces(number: int, spots: Iterable[Drop | Door]) -> set[int]:
+    """The rooms drawn in a supertile that pots, enemies or doors are in, and those a door inside the supertile
+    joins to them, each by its place in room_pieces. A spot outside every room drawn is in the nearest: a door is at
+    the edge of its room. One room's box can be inside another's, and then the inner one is meant."""
+    boxes, joins = room_pieces[number]
+
+    def distance_and_area(box: tuple[int, int, int, int], spot: Drop | Door) -> tuple[float, int]:
+        left, top, right, bottom = box
+        return math.hypot(max(left - spot.x, 0, spot.x - right), max(top - spot.y, 0, spot.y - bottom)), (right - left) * (bottom - top)
+
+    pieces = {min(range(len(boxes)), key=lambda piece: distance_and_area(boxes[piece], spot)) for spot in spots}
+    while joined := {piece for join in joins if set(join) & pieces for piece in join} - pieces:
+        pieces |= joined
+    return pieces
 
 
 def _name(entrances: list[str]) -> str:
@@ -109,7 +109,7 @@ def _rooms() -> tuple[Room, ...]:
 
     DROPS_BY_ENTRANCE has a cave's drops under one or more of its entrances. In a room, the drops of two entrances
     are one part if the entrances are of one cave: one can be walked to from the other, or their drops are in the
-    same quarter."""
+    same room drawn."""
     # Room -> its parts so far, each as (the entrances, the regions of their caves, the drops)
     parts_by_room: dict[int, list[tuple[list[str], set[str], list[Drop]]]] = {}
     for entrance, drops_of_entrance in DROPS_BY_ENTRANCE.items():
@@ -117,20 +117,20 @@ def _rooms() -> tuple[Room, ...]:
         for number in dict.fromkeys(drop.room for drop in drops_of_entrance):
             entrances, drops = [entrance], [drop for drop in drops_of_entrance if drop.room == number]
             parts = parts_by_room.setdefault(number, [])
-            for part in [part for part in parts if part[1] & regions or _quarters(part[2]) & _quarters(drops)]:
+            for part in [part for part in parts if part[1] & regions or _pieces(number, part[2]) & _pieces(number, drops)]:
                 parts.remove(part)
                 entrances, regions, drops = part[0] + entrances, part[1] | regions, part[2] + drops
             parts.append((entrances, set(regions), drops))
     regions_by_entrance = {entrance: regions_of_cave(entrance) for entrance in ENTRANCES}
-    # Cave -> its parts, each as (the room, the quarters drawn, the drops, the doors), and cave -> its entrances
-    parts_by_cave: dict[str, list[tuple[int, set[tuple[int, int]], list[Drop], list[Door]]]] = {}
+    # Cave -> its parts, each as (the room, the drops, the doors), and cave -> its entrances
+    parts_by_cave: dict[str, list[tuple[int, list[Drop], list[Door]]]] = {}
     entrances_by_cave: dict[str, list[str]] = {}
     for number, parts in parts_by_room.items():
         for entrances, regions, drops in parts:
             # Named after every entrance of the cave, not only those its drops are listed under
             of_cave = [entrance for entrance in ENTRANCES if entrance in entrances or regions_by_entrance[entrance] & regions]
             cave = _name(of_cave)
-            parts_by_cave.setdefault(cave, []).append((number, _quarters(drops), drops, []))
+            parts_by_cave.setdefault(cave, []).append((number, drops, []))
             entrances_by_cave.setdefault(cave, []).extend(entrance for entrance in of_cave if entrance not in entrances_by_cave[cave])
     # The door of each of a cave's entrances is drawn too: in the part of its room, or in a part of its own
     for cave, parts in parts_by_cave.items():
@@ -141,21 +141,17 @@ def _rooms() -> tuple[Room, ...]:
             number, x, y = INTERIOR_DOORS[entrance]
             part = next((part for part in parts if part[0] == number), None)
             if part is None:
-                part = (number, set(), [], [])
+                part = (number, [], [])
                 parts.append(part)
-            part[1].add((x // QUARTER, y // QUARTER))
-            part[3].append(Door(entrance, x, y))
+            part[2].append(Door(entrance, x, y))
     rooms = []
     for cave, parts in parts_by_cave.items():
-        for number, quarters, drops, doors in parts:
-            # The quarters the player can go to from those are the cave's too
-            joins = room_quarter_joins.get(number, ())
-            while joined := {quarter for join in joins if set(join) & quarters for quarter in join} - quarters:
-                quarters |= joined
-            columns, rows = zip(*quarters, strict=True)
-            left, top = min(columns) * QUARTER, min(rows) * QUARTER
-            width, height = (max(columns) + 1) * QUARTER - left, (max(rows) + 1) * QUARTER - top
-            rooms.append(Room(number, left, top, width, height, cave, tuple(drops), tuple(doors), frozenset(quarters)))
+        for number, drops, doors in parts:
+            boxes = [room_pieces[number][0][piece] for piece in sorted(_pieces(number, [*drops, *doors]))]
+            lefts, tops, rights, bottoms = zip(*boxes, strict=True)
+            left, top = min(lefts), min(tops)
+            pieces = tuple((box[0], box[1], box[2] - box[0], box[3] - box[1]) for box in boxes)
+            rooms.append(Room(number, left, top, max(rights) - left, max(bottoms) - top, cave, tuple(drops), tuple(doors), pieces))
     return tuple(rooms)
 
 
@@ -203,22 +199,52 @@ class Cave:
     rooms: tuple[tuple[Room, int, int], ...]  # each room, and where its top left corner is in the block
 
 
+@dataclass(frozen=True)
+class _Group:
+    """Rooms of a cave on supertiles next to each other, placed as those are in the game: a wall or a doorway that
+    goes on from one into the next is drawn in one piece."""
+
+    width: int
+    height: int
+    rooms: tuple[tuple[Room, int, int], ...]  # each room, and where its top left corner is in the group
+
+
+def _groups(rooms: list[Room]) -> list[_Group]:
+    """A cave's rooms as groups: two rooms are in one group if their supertiles are the same or share a side."""
+    groups: list[list[Room]] = []
+    for room in rooms:
+        column, row = room.tile
+        touching = [group for group in groups if any(abs(column - other.tile[0]) + abs(row - other.tile[1]) <= 1 for other in group)]
+        for group in touching:
+            groups.remove(group)
+        groups.append([room, *(other for group in touching for other in group)])
+    placed_groups = []
+    for group in groups:
+        # Where each room's top left corner is among all the supertiles
+        corners = [(room, room.tile[0] * SUPERTILE + room.left, room.tile[1] * SUPERTILE + room.top) for room in group]
+        left, top = min(x for _room, x, _y in corners), min(y for _room, _x, y in corners)
+        width, height = max(x + room.width for room, x, _y in corners) - left, max(y + room.height for room, _x, y in corners) - top
+        placed_groups.append(_Group(width, height, tuple((room, x - left, y - top) for room, x, y in corners)))
+    return placed_groups
+
+
 def _cave(name: str, rooms: list[Room]) -> Cave:
-    """A cave's rooms side by side, the tallest first. A room shorter than the tallest is under the short room
-    before it, where the two are no taller than the block."""
-    tallest_first = sorted(rooms, key=lambda room: -room.height)
+    """A cave's groups of rooms side by side, the tallest first. A group shorter than the tallest is under the short
+    group before it, where the two are no taller than the block."""
+    tallest_first = sorted(_groups(rooms), key=lambda group: -group.height)
     block_height = tallest_first[0].height + CAVE_ROOM_GAP
     placed: list[tuple[Room, int, int]] = []
     x = 0
-    place_under: tuple[int, int] | None = None  # under the room placed last, while there is space for a room there
-    for room in tallest_first:
-        if place_under is not None and place_under[1] + room.height <= block_height:
-            placed.append((room, *place_under))
-            x, place_under = max(x, place_under[0] + room.width + CAVE_ROOM_GAP), None
+    place_under: tuple[int, int] | None = None  # under the group placed last, while there is space for one there
+    for group in tallest_first:
+        if place_under is not None and place_under[1] + group.height <= block_height:
+            group_x, group_y = place_under
+            x, place_under = max(x, group_x + group.width + CAVE_ROOM_GAP), None
         else:
-            placed.append((room, x, 0))
-            place_under = (x, room.height + CAVE_ROOM_GAP) if room.height < tallest_first[0].height else None
-            x += room.width + CAVE_ROOM_GAP
+            group_x, group_y = x, 0
+            place_under = (x, group.height + CAVE_ROOM_GAP) if group.height < tallest_first[0].height else None
+            x += group.width + CAVE_ROOM_GAP
+        placed += [(room, group_x + left, group_y + top) for room, left, top in group.rooms]
     return Cave(name, x - CAVE_ROOM_GAP, max(top + room.height for room, _left, top in placed), tuple(placed))
 
 
@@ -438,7 +464,7 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
         names.append(MapText(cave.x + cave.width / 2, cave.y + 2 + NAME_HEIGHT * (1 + DIGIT_HEIGHT) / 2, cave.cave.name, name_height))
     for placed in placed_rooms(rooms_shown(overworld), view):
         room = placed.room
-        for left, top, width, height in room.strips:
+        for left, top, width, height in room.pieces:
             x, y = placed.x + (left - room.left) * placed.scale, placed.y + (top - room.top) * placed.scale
             rooms.append(RoomPicture(room.tile, (left, top, width, height), x, y, width * placed.scale, height * placed.scale))
         for drop in drop_checks(overworld, room):
