@@ -39,11 +39,10 @@ class SeedDrops:
         """Record what the game's tables say of the pots and enemies where the player has been. quarters: the
         game's number of a room -> its bits, of checks.QUADRANTS_SEEN, for the quarters of it they have been in.
         Returns whether that was new of any. Does nothing while no game is read."""
-        tables = self.tables
-        if tables is None:
+        if self.tables is None:
             return False
         new = {
-            drop.name: self._is_check_in(tables, drop)
+            drop.name: self._is_check_in_game(drop)
             for room, entered in quarters.items()
             for drop in DROPS_BY_ROOM.get(room, ())
             if drop.quarter & entered and drop.key is None and drop.name not in self.seen
@@ -69,9 +68,10 @@ class SeedDrops:
     def _is_check_by_settings(self, drop: Drop) -> bool:
         return self.settings[COUNTED[drop.kind]] in drop.modes and (self.settings["enemy_shuffle"] or not drop.only_with_enemies_shuffled)
 
-    def _is_check_in(self, tables: dict[str, bytes], drop: Drop) -> bool:
-        """Whether the game's tables have a pot or an enemy as a check."""
-        return bool(int.from_bytes(tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
+    def _is_check_in_game(self, drop: Drop) -> bool:
+        """Whether the game's tables have a pot or an enemy as a check. Only while a game is read."""
+        assert self.tables is not None
+        return bool(int.from_bytes(self.tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
 
     def is_empty_in_game(self, drop: Drop) -> bool:
         """Whether an enemy that enemy shuffle changes, and that the settings would make a check, was seen to be

@@ -143,7 +143,7 @@ class UI(Protocol):
     def held_changed(self) -> None: ...  # progress.items or progress.small_keys changed
 
     # Something drawn on every dungeon's map changed: the collected checks, which drops are checks, or the player's
-    # sprite. The overworld's map and the Caves tab's get overworld_changed and map_changed
+    # sprite. The overworld's map gets overworld_changed, and the Caves tab's map_changed or map_replaced
     def repaint_maps(self) -> None: ...
 
     def highlight_dungeon(self, dungeon: str | None) -> None: ...  # mark the tab of the dungeon the player is in. None: mark no tab
@@ -266,7 +266,8 @@ class MapTab[Model: RoomMap, Mouse: MapMouse]:
 
 
 class CavesTab(MapTab[caves.CaveRooms, MapMouse]):
-    """The Caves tab. Its camera is not kept: the caves are fitted to the view whenever the tracker starts."""
+    """The Caves tab. Its camera is not kept: the caves are fitted to the view when the tracker starts, and again
+    whenever other caves are shown (Tracker.outside_changed)."""
 
     def __init__(self, tracker: "Tracker", outside: overworld.Overworld):
         super().__init__(tracker, caves.TAB)
@@ -912,10 +913,10 @@ class Tracker:
                 self.ui.warn("Settings not saved", f"{self.storage.location(SETTINGS)}\n\n{error!r}\n\nSettings changed from now on are not kept.")
 
     def set_option(self, name: str, value: bool | float | str) -> None:
-        if name in COUNTED.values():
-            # Set by hand: the setting takes over from what was seen in a game
-            self._drops_changed(self.drops.load({}))
         self.set_setting(name, value)
+        if name in COUNTED.values():
+            # Set by hand: the setting takes over from what was seen in a game. The maps are drawn again below
+            self._drops_changed(self.drops.load({}), repaint=False)
         self.ui.option_changed(name)
         with self.several_maps_changing():
             for dungeon in self.maps.values():
@@ -1000,7 +1001,7 @@ class Tracker:
         self.progress.items = blank.items if items is None else frozenset(items) - OLD_ITEMS
         self.progress.small_keys = blank.small_keys if items is None else dict(keys or {})
         self._adopt_seed = self.cheat_wanted = False
-        self._drops_changed(self.drops.load(drops_seen))
+        self._drops_changed(self.drops.load(drops_seen), repaint=False)  # every map is drawn again below
         for name, value in seed.items():
             if self.settings[name] != value:
                 self.set_setting(name, value)
@@ -1401,12 +1402,13 @@ class Tracker:
         was seen of a game's."""
         return not (option in COUNTED.values() and self.game_seed is not None and self.drops.tables is not None)
 
-    def _drops_changed(self, changed: bool) -> None:
+    def _drops_changed(self, changed: bool, repaint: bool = True) -> None:
         """Call with what a method of drops that takes or drops a game's tables, or what was seen of them, returned:
-        whether that changed anything."""
+        whether that changed anything. repaint: False where the caller has every map drawn again itself."""
         if changed:
             self._drop_options_changed()
-            self.repaint_maps()
+            if repaint:
+                self.repaint_maps()
             self.save_later()
 
     def _drop_options_changed(self) -> None:
