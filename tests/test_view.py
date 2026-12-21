@@ -12,7 +12,7 @@ from gui.Doors.choices import WAY_IN_TEXTS
 from gui.Doors.kill_rooms import PICKS, PICTURES
 from gui.Doors.mouse import Hit
 from gui.Doors.rooms import DOORS, SUPERTILES, has_dead_rooms
-from gui.qt.graph_page import CountsItem, DoorsItem, IconItem, PlayerItem
+from gui.qt.graph_page import DoorsItem, IconItem, PlayerItem
 from gui.qt.pickers import IconPicker
 from support import grow, open_doors, positions
 
@@ -204,7 +204,7 @@ def test_dragging_moves_the_whole_block_and_pins_nothing(window, app):
     assert model.fixed == block
 
 
-def test_the_player_is_drawn_over_a_rooms_counts_and_those_over_its_icons_and_door_dots(window, app):
+def test_the_player_is_drawn_over_a_rooms_icons_and_those_over_its_door_dots(window, app):
     page = page_with_map(window, app)
     model = page.model
     tile = next(tile for tile in model.tiles if open_doors(model, tile))
@@ -216,8 +216,8 @@ def test_the_player_is_drawn_over_a_rooms_counts_and_those_over_its_icons_and_do
     assert page._player.isVisible()
     # The items whose bounding box is at the player, topmost first
     at = page.scene.items(page._player.pos(), Qt.ItemSelectionMode.IntersectsItemBoundingRect, Qt.SortOrder.DescendingOrder, QTransform())
-    kinds = [type(item) for item in at if isinstance(item, (PlayerItem, CountsItem, IconItem, DoorsItem))]
-    assert kinds[:4] == [PlayerItem, CountsItem, IconItem, DoorsItem]
+    kinds = [type(item) for item in at if isinstance(item, (PlayerItem, IconItem, DoorsItem))]
+    assert kinds[:3] == [PlayerItem, IconItem, DoorsItem]
 
 
 def test_the_player_marker_is_hidden_when_there_is_no_player(window, app):

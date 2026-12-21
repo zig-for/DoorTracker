@@ -86,8 +86,8 @@ def key_drops() -> dict[str, Check]:
 
 
 class Drop(NamedTuple):
-    """A pot, or an enemy, that some seeds make a check of. It is collected like a check, by its name, but is
-    counted on its room and not drawn."""
+    """A pot, or an enemy, that some seeds make a check of. It is collected like a check, by its name, and
+    drawn as a check's square with a pot or a skull in it."""
 
     name: str  # as the randomizer's client names the check
     kind: str  # "pot" or "enemy": the table its bit is in, as in a check's flags
@@ -172,3 +172,5 @@ def read() -> dict[str, Check]:
 
 checks = read()
 DROPS, CAVE_DROPS = drops()
+# Every pot and enemy that some seeds make a check of, in a dungeon or a cave, by its name
+DROPS_BY_NAME = {drop.name: drop for by_place in (DROPS, CAVE_DROPS) for found in by_place.values() for drop in found}

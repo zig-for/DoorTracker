@@ -14,7 +14,6 @@ from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QBrush,
     QColor,
-    QCursor,
     QFont,
     QFontMetricsF,
     QImage,
@@ -34,14 +33,13 @@ from PySide6.QtWidgets import (
     QGraphicsPolygonItem,
     QGraphicsScene,
     QGraphicsView,
-    QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import drawing, hover, mouse, overworld, pictures, view
-from gui.Doors.drawing import BOSS_SIZE, COUNT_SIZE
+from gui.Doors import drawing, hover, mouse, overworld, pictures
+from gui.Doors.drawing import BOSS_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, EnemySpot, GraphModel
@@ -68,9 +66,8 @@ WORLD = 1_000_000  # scene half-extent
 PLAYER_HEAD = 16.0  # side of the player's head, world units: one for each of its pixels
 PLATE_EDGE = 0.75  # how much of its plate shows round a boss, or one of a kill room's enemies
 # Drawing order of the scene's items, bottom to top. Items with the same value stack in the order they were added.
-# Z_DOORS is one DoorsItem per node; its child items draw over it: the icons on its doors, then its counts
+# Z_DOORS is one DoorsItem per node; its child items draw over it: the icons on its doors
 Z_FRAMES, Z_REACH, Z_ROOM, Z_LABEL, Z_LINK, Z_LINK_STRONG, Z_DOORS, Z_PLAYER, Z_RUBBER, Z_DOOR_OUTSIDE = 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5
-TIP_DELAY = 400  # ms the mouse stays on a count before what it counts pops up
 # A room this close to where it is drawn is not redrawn: under half a pixel at full zoom. A settled map still
 # shifts by less than this on every solver step, which would otherwise redraw everything
 STILL = 0.1
@@ -620,7 +617,7 @@ class ReachItem(QGraphicsItem):
 
 class DoorsItem(QGraphicsItem):
     """What is drawn on one node above the links: checks, bosses, kill room enemies, then door dots. Its child
-    items draw over it: the icons on its doors (IconItem), then its counts (CountsItem)."""
+    items draw over it: the icons on its doors (IconItem)."""
 
     def __init__(self, page: GraphPage, node: Node):
         super().__init__()
@@ -651,10 +648,6 @@ class DoorsItem(QGraphicsItem):
     def enemies(self) -> list[EnemySpot]:
         """The kill room enemies drawn here. Asked each time, as which are shown goes by the items held."""
         return self.page.model.enemy_spots(self.node)
-
-    def counts(self) -> list[tuple[drawing.Count, QRectF]]:
-        """The node's counts, each with the rectangle that its picture and number are drawn in."""
-        return [(count, QRectF(count.x, count.y, COUNT_SIZE * 3, COUNT_SIZE)) for count in self.page.dungeon.counts(self.node)]
 
     def paint(self, painter, option, widget=None):
         page = self.page
@@ -703,42 +696,6 @@ class DoorsItem(QGraphicsItem):
             # Its picture, or a question mark until it is picked. Nothing for one that need not be killed
             shown = page.assets.pixmap_of(drawing.enemy_picture(enemy))
             draw_plate(painter, enemy.x, enemy.y, ENEMY_SIZE, drawing.enemy_plate(page.model, enemy), shown)
-
-
-class CountsItem(QGraphicsItem):
-    """A node's counts of the pots and enemies that are checks still to be had. A child of the node's DoorsItem,
-    stacked above its icons, so nothing of the node covers them."""
-
-    def __init__(self, doors: DoorsItem):
-        super().__init__(doors)
-        self.doors = doors
-        self.setZValue(1)  # among the DoorsItem's children: the icons are at 0
-        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-
-    def boundingRect(self):
-        return self.doors.boundingRect()
-
-    def shape(self):
-        return QPainterPath()
-
-    def paint(self, painter, option, widget=None):
-        counts = self.doors.counts()
-        if not counts:
-            return
-        assets = self.doors.page.assets
-        font = QFont()
-        font.setPixelSize(COUNT_SIZE)
-        font.setBold(True)
-        painter.setFont(font)
-        for count, box in counts:
-            shown = assets.pixmap_of(drawing.COUNT_PICTURES[count.kind])
-            assert shown is not None
-            draw_pixel_art(painter, QRectF(box.left(), box.top(), COUNT_SIZE, COUNT_SIZE), shown)
-            # White on a black edge, to read over the room
-            for dx, dy, colour in ((0.5, 0.5, "black"), (-0.5, -0.5, "black"), (0.5, -0.5, "black"), (-0.5, 0.5, "black"), (0, 0, "white")):
-                painter.setPen(QColor(colour))
-                number = box.adjusted(COUNT_SIZE + 1 + dx, dy, dx, dy)
-                painter.drawText(number, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, str(len(count.drops)))
 
 
 class PlayerItem(QGraphicsItem):
@@ -1047,11 +1004,6 @@ class GraphPage(QWidget):
         background = QColor(dungeon.background)
         self.text_colour = QColor("#111") if background.lightness() > 150 else QColor("white")
         self.hot_door: str | None = None  # door under the mouse
-        self._tip = ""  # what is popped up by the mouse; see set_hover
-        self._tip_timer = QTimer(self)
-        self._tip_timer.setSingleShot(True)
-        self._tip_timer.setInterval(TIP_DELAY)
-        self._tip_timer.timeout.connect(self._show_tip)
         self._focus: Node | None = None  # hovered room; links not touching it are faded
         self._press: mouse.Press | None = None  # the current press of the left button. None while the button is up
         self._press_at = QPointF()  # the view position that the next drag step is measured from: where the button went down, then where the last step ended
@@ -1192,8 +1144,6 @@ class GraphPage(QWidget):
                 link = LinkItem(self, line)
                 self.scene.addItem(link)
                 self._links.append(link)
-        for doors in self._doors.values():
-            CountsItem(doors)
         self._player = PlayerItem(self)
         self.scene.addItem(self._player)
 
@@ -1343,7 +1293,7 @@ class GraphPage(QWidget):
 
     def hit_at(self, event) -> Hit:
         """The topmost thing under the mouse, in drawing order: an icon is over its door, a door dot is over a link's
-        end, and a room's checks, plates and counts are over a link that crosses the room."""
+        end, and a room's checks and plates are over a link that crosses the room."""
         view_pos = event.position().toPoint()
         # The item under the mouse, or its nearest parent, that has a hit attribute
         item = self.view.itemAt(view_pos)
@@ -1357,7 +1307,7 @@ class GraphPage(QWidget):
             door = self.door_at(scene_pos)
             if door is not None:
                 return Hit(door=door)
-        # Checks, plates and counts are painted by DoorsItem, not separate items, so test their rectangles here
+        # Checks and plates are painted by DoorsItem, not separate items, so test their rectangles here
         node = hit.node if hit.edge is None else self.node_at(scene_pos)
         if node is not None and node in self._doors:
             x, y = self.model.pos[node]
@@ -1373,9 +1323,6 @@ class GraphPage(QWidget):
             for check in self._doors[node].checks:
                 if abs(scene_pos.x() - x - check.x) <= reach and abs(scene_pos.y() - y - check.y) <= reach:
                     return Hit(node=node, check=check.name)
-            for count, box in self._doors[node].counts():
-                if box.contains(scene_pos.x() - x, scene_pos.y() - y):
-                    return Hit(node=node, count=count.kind)
         return hit
 
     # ------------------------------------------------------------------- mouse
@@ -1449,13 +1396,9 @@ class GraphPage(QWidget):
 
     # ------------------------------------------------------------------- hover
 
-    def _show_tip(self) -> None:
-        QToolTip.showText(QCursor.pos(), self._tip, self.view)
-
     def set_hover(self, hit: Hit) -> None:
         """Show what the mouse is over in the status line, and highlight it."""
         model = self.model
-        tip = ""  # what pops up by the mouse: a count's list of what it counts
         if hit.door != self.hot_door:
             self.hot_door = hit.door
             self._repaint_doors()
@@ -1476,9 +1419,6 @@ class GraphPage(QWidget):
             elif hit.enemy is not None:
                 (enemy,) = [enemy for enemy in self._doors[node].enemies if (enemy.room, enemy.number) == hit.enemy]
                 text = hover.enemy_text(enemy)
-            elif hit.count is not None:
-                (counted,) = [count for count in self.dungeon.counts(node) if count.kind == hit.count]
-                text = tip = hover.count_text(counted)
             else:
                 text = model.node_text(node)
             focus = node
@@ -1487,14 +1427,6 @@ class GraphPage(QWidget):
             focus = model.marker_node(hit.icon)
         else:
             text, focus = "", None
-        if tip != self._tip:
-            # Shown once the mouse has stayed on it a moment
-            self._tip = tip
-            QToolTip.hideText()
-            if tip:
-                self._tip_timer.start()
-            else:
-                self._tip_timer.stop()
         if self.dungeon.selected_door:
             text = f"{hover.linking_text(self.dungeon.selected_door)}   {text}"
         if text != self.status.text():

@@ -17,7 +17,7 @@ import sni_tracker
 from data.doors_data import dungeon_lobbies, eg_tile_multiuse
 from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
-from gui.Doors import caves, drawing, overworld, seed_settings, spoiler, style, view
+from gui.Doors import caves, overworld, seed_settings, spoiler, style, view
 from gui.Doors.checks import CAVE_DROPS, DROPS, Drop, checks
 from gui.Doors.choices import CLEAR, ways_in
 from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
@@ -224,9 +224,6 @@ class MapTab[Model: RoomMap]:
     def follow_player(self, width: float, height: float) -> Camera | None:
         return None
 
-    def counts(self, node: Node) -> list[drawing.Count]:
-        return []
-
     def drop(self) -> None:
         """End a drag, if there is one."""
 
@@ -253,6 +250,7 @@ class DungeonMap(MapTab[GraphModel]):
 
     def __init__(self, tracker: "Tracker", name: str):
         self.model = GraphModel(dungeon_worlds[name], tracker.settings, tracker.progress)
+        self.model.is_drop_check = tracker.is_drop_check
         super().__init__(tracker, name)
         for option, attribute in MODEL_OPTIONS.items():
             setattr(self.model, attribute, tracker.settings[option])
@@ -502,10 +500,6 @@ class DungeonMap(MapTab[GraphModel]):
             if selected is not None and selected.tile == tile:
                 self._select_door(None)
             self.changed()
-
-    def counts(self, node: Node) -> list[drawing.Count]:
-        """The pot and enemy counts to draw on a node. Empty if the Checks setting is off."""
-        return drawing.counts(self.model, node, self.tracker.drops_left(node.tile)) if self.tracker.settings["show_checks"] else []
 
     # ------------------------------------------------- called by sni_tracker.py
 
@@ -869,7 +863,7 @@ class Tracker:
             for dungeon in self.maps.values():
                 dungeon.option_changed(name)
         self.overworld.option_changed(name)
-        if name in ("show_checks", "hide_cleared"):
+        if name in ("show_checks", "hide_cleared", *COUNTED.values()):
             self.ui.repaint_maps()  # which checks have a square, on every map
 
     def show(self, tab: str) -> None:

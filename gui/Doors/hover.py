@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Sequence
 
 from gui.Doors.checks import Drop
-from gui.Doors.drawing import Count, is_beaten_agahnim, one_way
+from gui.Doors.drawing import is_beaten_agahnim, one_way
 from gui.Doors.graph_model import BossSpot, Edge, EnemySpot, GraphModel
 from gui.Doors.logic import Progress
 from gui.Doors.room_map import RoomMap
@@ -43,11 +43,6 @@ def boss_text(progress: Progress, boss: BossSpot) -> str:
 
 def enemy_text(enemy: EnemySpot) -> str:
     return f"{enemy.room}: {enemy.kind or '?'}"
-
-
-def count_text(count: Count) -> str:
-    """The hover text of a count on a room: see drops_text."""
-    return drops_text(count.drops)
 
 
 def drops_text(drops: Sequence[Drop]) -> str:

@@ -1,5 +1,6 @@
 """Checks drawn on the cards."""
 
+import asyncio
 from types import SimpleNamespace
 
 from PySide6.QtCore import QPointF, Qt
@@ -9,11 +10,12 @@ from data.doors_data import regions_to_doors
 from data.doors_sprite_data import REACHABLE
 from gui.Doors.checks import DROPS, checks
 from gui.Doors.graph_model import CHECKS_BY_TILE, CheckState, DoorState
-from gui.Doors import drawing, seed_settings
+from gui.Doors import drawing, mouse, seed_settings
+from gui.Doors.mouse import Hit
 from gui.Doors.logic import HEARTS, ITEMS_AT, ITEMS_LENGTH, ORANGE, READABLE, holds, items_held, with_hearts
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, SPLIT, SUPERTILES, Node, tile_of
 from gui.Doors.rules import check_regions, check_rules, passage_rules, seeded_rules
-from gui.Doors.style import BLOCKED, DOOR_OPEN
+from gui.Doors.style import BLOCKED, CHECK_COLLECTED, DOOR_OPEN
 from support import At, hold, model_leading_to, new_model
 
 # After the tracker's own modules, which make the randomizer importable
@@ -613,6 +615,27 @@ def test_a_dungeons_counts_have_each_check_as_collected_in_logic_or_out_of_logic
     # A collected check is counted as collected whether or not the player could collect it now
     hold(model, frozenset())
     assert check_numbers(model) == (1, 1, 0)
+
+
+def test_a_pot_the_seed_makes_a_check_has_a_square_in_its_room_that_a_click_collects(tracker):
+    tile = (12, 8)
+    pots = {drop.name for drop in DROPS[tile] if drop.kind == "pot" and drop.modes}
+    dungeon = tracker.maps[SUPERTILES[tile].dungeon]
+    model = dungeon.model
+    model.add_tile(tile, has_been_lit=True)
+
+    def spots():
+        return {spot.name: (node, spot) for node in model.nodes() for spot in model.checks_drawn(node)}
+
+    assert pots and not pots & spots().keys()
+    tracker.set_option("pottery_mode", "dungeon")
+    assert pots <= spots().keys()
+    name = min(pots)
+    node, spot = spots()[name]
+    assert spot.kind == "pot drop" and drawing.check_picture(spot.kind) == drawing.POT_ICON
+    assert any(left <= spot.x <= right and top <= spot.y <= bottom for left, top, right, bottom in model.pieces(node))
+    asyncio.run(mouse.left_click(dungeon, Hit(node=node, check=name)))
+    assert name in tracker.progress.collected and drawing.check_style(model, name) == CHECK_COLLECTED
 
 
 def test_a_dungeons_counts_have_the_pots_and_enemies_that_are_checks():

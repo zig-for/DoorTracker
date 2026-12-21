@@ -87,7 +87,7 @@ The `Seed`, `View` and `Tracking` tabs at the top right corner of the map open t
   - Green: gettable. Grey: collected. Red: unreachable with current items. Hollow: no entrance on the map leads to it
   - Key doors, bosses and dark rooms count as passable. A door you mark as a big key door takes the dungeon's big key
   - Click a square to mark it collected, right click to take that back
-  - Seed -> `Pottery`, `Enemy Drops` - Show how many pots and enemy drops are left in each room, and in each cave on the overworld. When auto-tracking, the game says which are checks
+  - Seed -> `Pottery`, `Enemy Drops` - Pots and enemies that are checks have a square in their room. The overworld shows how many are left in each cave. When auto-tracking, the game says which are checks
   - Click a cave's count to take one off, right click to put one back
   - Caves tab - Each cave's checks, and its pots and enemies that are checks, in their rooms. Click one to mark it collected, right click to take that back
   - Drops into a dungeon and the sanctuary mirror route show a question mark, and are not counted as a way in, until you use one or click it

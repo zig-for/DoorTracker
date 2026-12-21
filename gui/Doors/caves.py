@@ -18,7 +18,7 @@ from typing import NamedTuple
 from data.interior_rooms import room_pieces
 from data.new_location_data import underworld_items
 from gui.Doors import style
-from gui.Doors.checks import Drop
+from gui.Doors.checks import DROPS_BY_NAME, Drop
 from gui.Doors.graph_model import THUMB
 from gui.Doors.overworld import DROPS_BY_ENTRANCE, CHECKS, ENTRANCES, INTERIOR_DOORS, Entrance, Overworld, View, regions_of_cave, surroundings_preview
 from gui.Doors.overworld_reach import Reached
@@ -180,7 +180,6 @@ def _nodes() -> dict[Node, Room]:
 ROOMS_BY_NODE = _nodes()
 NODES_BY_ROOM = {room: node for node, room in ROOMS_BY_NODE.items()}
 NODES_BY_DOOR = {door.entrance: node for node, room in ROOMS_BY_NODE.items() for door in room.doors}
-DROPS_BY_NAME = {drop.name: drop for room in ROOMS for drop in room.drops}
 LANDINGS = frozenset(door.entrance for room in ROOMS for door in room.doors if ENTRANCES[door.entrance].is_hole)
 
 

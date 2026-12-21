@@ -6,6 +6,7 @@ Static room data is in rooms.py and the solvers are in layout.py.
 Save format is compatible with the original grid tracker.
 """
 
+import functools
 import math
 import random
 from collections import defaultdict, deque
@@ -31,7 +32,8 @@ from gui.Doors import layout, rooms, seed_settings, style
 from gui.Doors.room_map import CheckSpot, CheckState, DoorDot, DoorState, RoomLook, RoomMap
 from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGAHNIM_Y, BOSS_ROOMS, beating
 from gui.Doors.seed_map import OWN_BOSSES
-from gui.Doors.checks import BIG_KEY_DROPS, Drop, checks
+from gui.Doors.checks import BIG_KEY_DROPS, DROPS, DROPS_BY_NAME, Drop, checks
+from gui.Doors.options import is_drop_check
 from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
@@ -285,6 +287,9 @@ class GraphModel(RoomMap):
         # Entrance, by its name in lobby_doors -> the map's other entrances that the map leads to from it and that the
         # player can go out by, whatever they hold. For the overworld's lines between a dungeon's entrances
         self.ways_in_joined: dict[str, frozenset[str]] = {}
+        # Says whether a pot or an enemy is a check in the seed. Set by the tracker, which goes by the game's own
+        # tables once a game has been read
+        self.is_drop_check: Callable[[Drop], bool] = functools.partial(is_drop_check, settings)
         # Called whenever _find_reach has run. The tracker sets it, to work out what that changes outside the dungeon
         self.reach_found: Callable[[], None] | None = None
         # Way into the dungeon, by an entrance's way_in -> where its door outside is in the picture of its
@@ -1543,7 +1548,13 @@ class GraphModel(RoomMap):
         self._find_reach()
 
     def check_state(self, name: str) -> CheckState:
-        """Whether a check can be collected, as far as the map and the player's items say."""
+        """Whether a check can be collected, as far as the map and the player's items say. Of a pot or an enemy,
+        whether the player can walk to its region: what killing an enemy takes is not looked at."""
+        drop = DROPS_BY_NAME.get(name)
+        if drop is not None:
+            if drop.region in self._reachable_as_link:
+                return CheckState.OPEN
+            return CheckState.BLOCKED if drop.region in self._routed else CheckState.UNROUTED
         region = check_regions[name]
         rule = check_rules.get(name, True)
         if name.endswith("- Big Chest"):
@@ -2380,16 +2391,9 @@ class GraphModel(RoomMap):
         self.edited = True
         self._find_reach()
 
-    def drops_on(self, node: Node, drops: Sequence[Drop]) -> list[Drop]:
-        """Those of a supertile's pots and enemies that are on a node. None on a pill, or on a dark room not yet
-        seen lit. In a split supertile each is on the part it is drawn in."""
-        if node in self.compact or self.is_hidden_dark(node.tile):
-            return []
-        split = self.rooms.part_count(node.tile) > 1
-        return [drop for drop in drops if not split or self.player_node(node.tile, drop.x, drop.y) == node]
-
     def check_spots(self, node: Node) -> list[CheckSpot]:
-        """The checks drawn on a node. None on a pill, or on a dark room not yet seen lit."""
+        """The checks drawn on a node, and its pots and enemies that are checks in the seed. None on a pill, or on a
+        dark room not yet seen lit."""
         if node in self.compact or self.is_hidden_dark(node.tile):
             return []
         split = self.rooms.part_count(node.tile) > 1
@@ -2400,6 +2404,10 @@ class GraphModel(RoomMap):
             if not split or self._check_node(name) == node:
                 kind = "big key" if name in BIG_KEY_DROPS else check["flags"][0][0]
                 spots.append(CheckSpot(name, (check["x"] / 512 - 0.5) * THUMB, (check["y"] / 512 - 0.5) * THUMB, kind))
+        for drop in DROPS.get(node.tile, ()):
+            # In a split supertile each is on the part it is drawn in
+            if self.is_drop_check(drop) and (not split or self.player_node(node.tile, drop.x, drop.y) == node):
+                spots.append(CheckSpot(drop.name, (drop.x / 512 - 0.5) * THUMB, (drop.y / 512 - 0.5) * THUMB, f"{drop.kind} drop"))
         return spots
 
     def _check_node(self, name: str) -> Node:

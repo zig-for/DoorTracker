@@ -532,15 +532,6 @@ function drawIcons(readable) {
     }
     if (icon.lobby && readable) drawText(icon.lobby.replaceAll("_", " "), x, y + 23, 10, "white", "center", 3);
   }
-  const size = scene.countSize;
-  scene.rooms.forEach((room, number) => {
-    const [cx, cy] = positions.rooms[number];
-    for (const count of room.counts) {
-      const image = picture(count.picture);
-      if (image) context.drawImage(image, cx + count.x, cy + count.y, size, size);
-      drawText(count.count, cx + count.x + size + 1, cy + count.y + size / 2, size, "white", "left", 1.2);
-    }
-  });
   context.imageSmoothingEnabled = true;
 }
 
@@ -857,7 +848,7 @@ function worldPoint([left, top]) {
 
 // The topmost thing at a canvas point: {text, room, and at most one of icon, door, plate, check and link}.
 // icon and plate are objects from the scene. door and check are names. room and link are indexes into scene.rooms and
-// scene.links. A hit on a count has tip, the text of its tooltip, and none of the five
+// scene.links
 function hitAt(point) {
   const [x, y] = worldPoint(point), { zoom } = cameras[shown];
   const icon = scene.icons.findLast((icon) => {
@@ -882,14 +873,12 @@ function hitAt(point) {
   });
   if (doorHit) return doorHit;
   for (let number = scene.rooms.length - 1; number >= 0; number--) {
-    const [cx, cy] = positions.rooms[number], { checks, plates, counts } = scene.rooms[number];
+    const [cx, cy] = positions.rooms[number], { checks, plates } = scene.rooms[number];
     const within = (thing, reach) => Math.abs(cx + thing.x - x) <= reach && Math.abs(cy + thing.y - y) <= reach;
     const plate = plates.find((plate) => within(plate, plate.size / 2));
     if (plate) return { plate, room: number, text: plate.text };
     const check = checks.find((check) => within(check, Math.max(scene.checkSize / 2, 5 / zoom)));
     if (check) return { check: check.name, room: number, text: check.text };
-    const count = counts.find(({ x: left, y: top }) => x >= cx + left && x <= cx + left + scene.countSize * 3 && y >= cy + top && y <= cy + top + scene.countSize);
-    if (count) return { room: number, text: count.text, tip: count.text };
   }
 
   const roomNumber = scene.rooms.findLastIndex(({ pieces }, number) => {
@@ -919,7 +908,6 @@ function updateHover() {
   // Hovering a link keeps the current focus, so the focus does not change as the mouse follows the link across rooms
   if (hover.link === undefined) focusedRoom = hover.room ?? null;
   $("hover").textContent = scene.linking ? `${scene.linking.text}   ${hover.text}` : hover.text;
-  canvas.title = hover.tip ?? "";
 }
 
 function mouseMoved(point) {
@@ -1004,8 +992,8 @@ function showTab(name) {
   dungeon = fittedTab ? null : name === contents.caves.tab ? tracker.caves : tracker.maps.get(name);
   tracker.show(name);
   for (const tab of $("tabs").children) tab.classList.toggle("on", tab.dataset.name === name);
-  // Clear the previous tab's hover text and tooltip. Drawing the new tab sets them again
-  $("hover").textContent = canvas.title = "";
+  // Clear the previous tab's hover text. Drawing the new tab sets it again
+  $("hover").textContent = "";
   page.mapChanged();
 }
 

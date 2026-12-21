@@ -18,8 +18,7 @@ FIT, RELAYOUT, UNPIN_ALL, ADD = "Fit to window", "Re-layout", "Unpin all", "Add 
 @dataclass(frozen=True)
 class Hit:
     """The topmost thing under the mouse. At most one of node, door, icon and edge is set. All four are None over the
-    background. check, boss, enemy and count identify something drawn on a room, so node is set whenever one of them
-    is."""
+    background. check, boss and enemy identify something drawn on a room, so node is set whenever one of them is."""
 
     node: Node | None = None
     door: str | None = None  # the door whose dot is under the mouse
@@ -28,8 +27,6 @@ class Hit:
     check: str | None = None  # the check's name
     boss: Tile | None = None  # the tile of the boss room whose boss plate is under the mouse
     enemy: tuple[str, int] | None = None  # (kill room, enemy number) of the enemy plate under the mouse
-    count: str | None = None  # Count.kind of the count under the mouse
-
 
 def door_of(dungeon: DungeonMap, hit: Hit) -> str | None:
     """The door that a click on this hit acts on: hit.door, or the door of an annotation icon. None for an entrance

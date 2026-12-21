@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from data.doors_sprite_data import POT, REACHABLE
 from gui.Doors import style
 from gui.Doors.bosses import AGAHNIM
-from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
@@ -20,7 +19,6 @@ from gui.Doors.room_map import DoorOutside, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
-COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
 COLLECTED_OPACITY = 0.35  # opacity of a collected check's picture
 
 Vector = tuple[float, float]
@@ -47,7 +45,7 @@ class Picture:
 
 
 SKULL_ICON, POT_ICON = Picture("icon", "Skull"), Picture("icon", POT)
-COUNT_PICTURES = {"enemy": SKULL_ICON, "pot": POT_ICON}  # Count.kind and Drop.kind -> picture
+COUNT_PICTURES = {"enemy": SKULL_ICON, "pot": POT_ICON}  # Drop.kind -> picture, for the overworld's counts
 # CheckSpot.kind -> the picture in the check's square
 CHECK_PICTURES = {
     "pot": POT_ICON,
@@ -96,17 +94,6 @@ class DoorIcon:
     # picture. So is an annotation on a hole or on where one lands, which shows the part of its picture that is in
     # the triangle
     corners: Corners = ()
-
-
-@dataclass(frozen=True)
-class Count:
-    """A number drawn on a room: how many of its pots, or of its enemies, are uncollected checks. The number is
-    len(drops)."""
-
-    kind: str  # "pot" or "enemy"
-    x: float  # (x, y): the count's top left corner relative to the node's centre, in world units
-    y: float
-    drops: list[Drop]
 
 
 def one_way(model: GraphModel, edge: Edge) -> tuple[str, str] | None:
@@ -279,26 +266,6 @@ def picture_is_greyed(model: GraphModel, icon: DoorIcon) -> bool:
     route. That changes with what the player has done, with the map as it is, so it is asked each time the icon is
     drawn."""
     return icon.door == MIRROR_ROUTE and model.assumed(icon.door)
-
-
-def counts(model: GraphModel, node: Node, drops_left: Sequence[Drop]) -> list[Count]:
-    """The counts to draw on a node: one for its enemies and one for its pots, each only if the node has any.
-
-    The counts are stacked vertically in the bottom left corner of the node's lowest piece, pots above enemies. They
-    are not placed in a horizontal row because a row would overlap a door dot on the bottom wall.
-
-    drops_left: the uncollected drop checks of the node's supertile.
-    """
-    on_node = model.drops_on(node, drops_left)
-    if not on_node:
-        return []
-    left, _top, _right, bottom = max(model.pieces(node), key=lambda piece: (piece[3], -piece[0]))
-    found: list[Count] = []
-    for kind in ("enemy", "pot"):
-        counted = [drop for drop in on_node if drop.kind == kind]
-        if counted:
-            found.append(Count(kind, left + 3, bottom - 3 - (COUNT_SIZE + 1) * len(found) - COUNT_SIZE, counted))
-    return found
 
 
 @dataclass(frozen=True)

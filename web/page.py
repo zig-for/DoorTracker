@@ -392,7 +392,6 @@ class Page:
                 "worldPictures": world_paths(self.tracker.overworld.model.is_inverted),
                 "doorRadius": style.DOOR_RADIUS,
                 "checkSize": CHECK_SIZE,
-                "countSize": drawing.COUNT_SIZE,
             }
         )
 
@@ -429,16 +428,6 @@ class Page:
             "checks": [self._check(check) for check in model.checks_drawn(node)],
             "doors": doors,
             "plates": self._plates(node),
-            "counts": [
-                {
-                    "count": len(count.drops),
-                    "picture": picture_path(drawing.COUNT_PICTURES[count.kind]),
-                    "x": count.x,
-                    "y": count.y,
-                    "text": hover.count_text(count),
-                }
-                for count in self.map.counts(node)
-            ],
         }
 
     def _door_outside(self, door: str) -> dict | None:
