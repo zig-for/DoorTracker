@@ -10,6 +10,7 @@ sprites (Bossmizer.py), and is read back from there. Where the falls land is rea
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import MANUAL_DROPS, tile_of
@@ -108,7 +109,7 @@ ROOMS = 0x128
 # each room's list is. This is the first read, and next_reads gives the rest: sprite_lists takes all three
 SPRITE_READS = {"sprite_table_at": (snes_to_pc(SPRITE_TABLE_AT), 2)}
 LONGEST_SPRITE_LIST = 0x100  # more bytes than a room's list of sprites has
-MOST_SPRITES = 32  # more than a room has: the bits for each room in drop_checks' "overlords"
+MOST_SPRITES = 32  # more than a room has
 # The overlord that drops wallmasters: enemy shuffle makes one of each enemy it turns into a wallmaster (Enemizer.py)
 WALLMASTER_OVERLORD = 0x09
 
@@ -152,22 +153,46 @@ def _boss_sprites() -> dict[int, str]:
 
 
 BOSS_SPRITES = _boss_sprites()
+ORIGINAL_SPRITES = get_uw_enemy_table().room_map  # room -> its sprites in the original game
 BOSS_ROOM_NUMBERS = sorted(room[0] for room in (*boss_rooms.values(), *gt_boss_room.values()))
 # Boss room, as a supertile -> the boss it has in a seed without bosses shuffled: the one first among its sprites in
 # the randomizer's table of the original game's
-OWN_BOSSES = {tile_of(room): BOSS_SPRITES[int(get_uw_enemy_table().room_map[room][0].kind)] for room in BOSS_ROOM_NUMBERS}
+OWN_BOSSES = {tile_of(room): BOSS_SPRITES[int(ORIGINAL_SPRITES[room][0].kind)] for room in BOSS_ROOM_NUMBERS}
 # One word for each room, each a bit for each of its pots, and the same for its enemies: set for the ones the seed
 # made checks of. PotShuffle.py's write_pot_data_to_rom and EnemyList.py's write_sprite_data_to_rom write them. The
 # bits are in the order of the tables that mark them collected
 #
 # And every room's list of sprites: an enemy's bit is its place among its room's sprites that are not overlords, and
-# enemy shuffle makes an overlord of each enemy it turns into a wallmaster
+# a seed's list is not always the original game's with other kinds. See sprites_by_slot
 DROP_CHECK_READS = {
     "pot": (snes_to_pc(0x28AA60), ROOMS * 2),
     "enemy": (snes_to_pc(0x28ACB0), ROOMS * 2),
     **SPRITE_READS,
 }
-OVERLORDS_WORD = MOST_SPRITES // 8  # bytes for each room in drop_checks' "overlords"
+
+
+class SeedSprite(NamedTuple):
+    """One of a room's sprites, as a ROM has it."""
+
+    sprite_type: int  # a SpriteType
+    kind: int  # the game's number for which sprite it is
+    tile_x: int
+    tile_y: int
+    # Its bit in its room's word of the enemies' tables: by its place among the room's sprites that are not
+    # overlords. 0 for an overlord
+    mask: int
+
+
+@dataclass(frozen=True)
+class DropChecks:
+    """What a tracker keeps of a ROM's pots and enemies that are checks: see DROP_CHECK_READS."""
+
+    tables: dict[str, bytes]  # "pot" and "enemy": the ROM's table of each
+    # An enemy, by its room and its place in the room's list of sprites in the original game -> its bit in the seed:
+    # SeedSprite.mask of what sprites_by_slot has for it, and none for one the seed has no sprite for. None where the
+    # lists of sprites were not read or are not as sprite_lists expects: every bit is then taken to be the original
+    # game's
+    enemy_masks: dict[tuple[int, int], int] | None
 
 
 def next_reads(memory: Mapping[str, bytes]) -> dict[str, tuple[int, int]]:
@@ -187,23 +212,28 @@ def _sprite_list_addresses(table: bytes | bytearray) -> list[int]:
     return [SPRITE_BANK | int.from_bytes(table[room * 2 : room * 2 + 2], "little") for room in range(ROOMS)]
 
 
-def sprite_lists(memory: Mapping[str, bytes | bytearray]) -> dict[int, list[tuple[int, int]]] | None:
-    """Room -> (kind of sprite, which sprite it is) of each of its sprites, for every room: empty for one with none.
-    As write_sprite_data_to_rom writes a room's list: a byte, its sprites and 0xFF. A sprite is two bytes of place
-    and kind of sprite, and one of which sprite it is; one that holds an item has three more bytes, the last 0xF8
-    or 0xF9. None if a list does not read as that, or has more than MOST_SPRITES.
+def sprite_lists(memory: Mapping[str, bytes | bytearray]) -> dict[int, list[SeedSprite]] | None:
+    """Room -> its sprites, for every room: none for one that has none. As write_sprite_data_to_rom writes a room's
+    list: a byte, its sprites and 0xFF. A sprite is two bytes of place and kind of sprite, and one of which sprite
+    it is; one that holds an item has three more bytes, the last 0xF8 or 0xF9. None if a list does not read as that,
+    or has more than MOST_SPRITES.
 
     memory: what was read of the ROM, by name in SPRITE_READS and as next_reads names the rest."""
     addresses = _sprite_list_addresses(memory["sprite_table"])
     lists, first = memory["sprite_lists"], min(addresses)
-    found: dict[int, list[tuple[int, int]]] = {}
+    found: dict[int, list[SeedSprite]] = {}
     for room, address in enumerate(addresses):
         at = address - first + 1
         sprites = found[room] = []
+        mask = 0x8000
         while at < len(lists) and lists[at] != 0xFF:
             if at + 3 > len(lists) or len(sprites) == MOST_SPRITES:
                 return None
-            sprites.append(((lists[at] >> 2 & 0x18) | lists[at + 1] >> 5, lists[at + 2]))
+            sprite_type = (lists[at] >> 2 & 0x18) | lists[at + 1] >> 5
+            is_overlord = sprite_type == SpriteType.Overlord
+            sprites.append(SeedSprite(sprite_type, lists[at + 2], lists[at + 1] & 0x1F, lists[at] & 0x1F, 0 if is_overlord else mask))
+            if not is_overlord:
+                mask >>= 1
             at += 3
             if at + 2 < len(lists) and lists[at] != 0xFF and lists[at + 2] in (0xF8, 0xF9):
                 at += 3
@@ -212,33 +242,43 @@ def sprite_lists(memory: Mapping[str, bytes | bytearray]) -> dict[int, list[tupl
     return found
 
 
-def drop_checks(read: Mapping[str, bytes | bytearray]) -> dict[str, bytes]:
-    """What a tracker keeps of DROP_CHECK_READS and what next_reads has read after them: the "pot" and "enemy"
-    tables as they are, and "overlords", which is OVERLORDS_WORD bytes for each room with a bit set for each of its
-    sprites that is an overlord, the lowest bit for the first sprite. Without "overlords" where the lists of sprites
-    were not read or are not as sprite_lists expects: the enemies' bits are then taken to be the original game's."""
-    kept = {kind: bytes(read[kind]) for kind in ("pot", "enemy")}
-    rooms = sprite_lists(read) if "sprite_lists" in read else None
-    if rooms is None:
-        return kept
-    words = bytearray(ROOMS * OVERLORDS_WORD)
+def sprites_by_slot(rooms: Mapping[int, list[SeedSprite]]) -> dict[tuple[int, int], SeedSprite]:
+    """A sprite of the original game, by its room and its place in the room's list -> the sprite a seed has for it.
+    rooms: what sprite_lists gives.
+
+    A seed's list for a room is not always the original game's with other kinds: boss shuffle takes the maiden out
+    of Blind's room where Blind is elsewhere, which moves every sprite after her one place up, and gives a boss's
+    room that boss's sprites. So the seed's sprite for an original one is the next in the seed's list that is on the
+    same tile. An original sprite the seed has none for is left out."""
+    found = {}
     for room, sprites in rooms.items():
-        overlords = sum(1 << slot for slot, (sprite_type, _sprite) in enumerate(sprites) if sprite_type == SpriteType.Overlord)
-        words[room * OVERLORDS_WORD : (room + 1) * OVERLORDS_WORD] = overlords.to_bytes(OVERLORDS_WORD, "little")
-    return kept | {"overlords": bytes(words)}
+        search_from = 0
+        for slot, original in enumerate(ORIGINAL_SPRITES.get(room, ())):
+            on_its_tile = [place for place in range(search_from, len(sprites)) if (sprites[place].tile_x, sprites[place].tile_y) == (original.tile_x, original.tile_y)]
+            if on_its_tile:
+                found[room, slot] = sprites[on_its_tile[0]]
+                search_from = on_its_tile[0] + 1
+    return found
 
 
-def enemy_kinds(rooms: Mapping[int, list[tuple[int, int]]]) -> dict[tuple[int, int], int | None]:
-    """An enemy, by its room and its place in the room's list of sprites -> its kind in the seed, by the game's
-    number for it. A wallmaster for the overlord that drops them, and None for any other overlord. rooms: what
-    sprite_lists gives."""
+def drop_checks(read: Mapping[str, bytes | bytearray]) -> DropChecks:
+    """What a tracker keeps of DROP_CHECK_READS and what next_reads has read after them."""
+    rooms = sprite_lists(read) if "sprite_lists" in read else None
+    masks = None if rooms is None else {place: sprite.mask for place, sprite in sprites_by_slot(rooms).items()}
+    return DropChecks({kind: bytes(read[kind]) for kind in ("pot", "enemy")}, masks)
 
-    def kind(sprite_type: int, sprite: int) -> int | None:
-        if sprite_type != SpriteType.Overlord:
-            return sprite
-        return int(EnemySprite["Wallmaster"].value) if sprite == WALLMASTER_OVERLORD else None
 
-    return {(room, slot): kind(*sprite) for room, sprites in rooms.items() for slot, sprite in enumerate(sprites)}
+def enemy_kinds(rooms: Mapping[int, list[SeedSprite]]) -> dict[tuple[int, int], int | None]:
+    """An enemy, by its room and its place in the room's list of sprites in the original game -> its kind in the
+    seed, by the game's number for it. A wallmaster for the overlord that drops them, and None for any other
+    overlord. rooms: what sprite_lists gives."""
+
+    def kind(sprite: SeedSprite) -> int | None:
+        if sprite.sprite_type != SpriteType.Overlord:
+            return sprite.kind
+        return int(EnemySprite["Wallmaster"].value) if sprite.kind == WALLMASTER_OVERLORD else None
+
+    return {place: kind(sprite) for place, sprite in sprites_by_slot(rooms).items()}
 
 
 @dataclass(frozen=True)
@@ -346,7 +386,7 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
     bosses = {}
     for room in BOSS_ROOM_NUMBERS:
         # A boss is first among its room's sprites
-        boss = BOSS_SPRITES.get(sprites[room][0][1]) if sprites.get(room) else None
+        boss = BOSS_SPRITES.get(sprites[room][0].kind) if sprites.get(room) else None
         if boss is not None:
             bosses[tile_of(room)] = boss
 

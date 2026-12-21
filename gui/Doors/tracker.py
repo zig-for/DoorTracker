@@ -56,7 +56,7 @@ from gui.Doors.options import (
 )
 from gui.Doors.room_map import THUMB, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, DUNGEON_BACKGROUNDS, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, WHOLE, Node, Tile, door_vector
-from gui.Doors.seed_map import SeedMap
+from gui.Doors.seed_map import DropChecks, SeedMap
 from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
 from gui.Doors.view import Camera, View
 
@@ -1565,10 +1565,10 @@ class Tracker:
         self._player_heads = heads if any(heads[0][3::4]) else []
         self.repaint_maps()
 
-    def drop_checks_read(self, tables: Mapping[str, bytes]) -> None:
+    def drop_checks_read(self, tables: DropChecks) -> None:
         """tables: what seed_map.drop_checks gives of the ROM: which pots and enemies are checks. Called on every
         reading of a game: see drops."""
-        self._drops_changed(self.drops.game_read(dict(tables)))
+        self._drops_changed(self.drops.game_read(tables))
 
     def room_entered(self, room: int, quarter: int) -> None:
         """room: the game's number of the room the player is in. quarter: the bit, of checks.QUADRANTS_SEEN, for

@@ -4,11 +4,11 @@ killing one takes. The tracker has one SeedDrops, which every map asks."""
 from collections.abc import Mapping
 from typing import Any
 
-from gui.Doors import seed_map
 from gui.Doors.checks import DROPS_BY_NAME, DROPS_BY_ROOM, Drop
 from gui.Doors.kill_rooms import drops_nothing, has_to_be_killed, is_kind_picked, kind_at, killing
 from gui.Doors.logic import Progress, Rule
 from gui.Doors.options import COUNTED
+from gui.Doors.seed_map import DropChecks
 
 
 class SeedDrops:
@@ -16,16 +16,16 @@ class SeedDrops:
         self.settings = settings
         self.progress = progress
         # None while no game has been read since the map was loaded or cleared. Otherwise what seed_map.drop_checks
-        # gives of the game: Drop.kind -> the ROM's table of which drops of that kind are checks, and "overlords".
-        # Not kept with the map: the auto-tracker gives the connected game's on every reading
-        self.tables: dict[str, bytes] | None = None
+        # gives of the game: the ROM's tables of which pots and enemies are checks. Not kept with the map: the
+        # auto-tracker gives the connected game's on every reading
+        self.tables: DropChecks | None = None
         # What the player has seen of the tables: a pot's or an enemy's name -> whether the game has it as a check,
         # for each one in a quarter of a room that the player has been in while the game was read. Which of a
         # room's pots and enemies are checks is not known to the player before that. Not one with a key. Kept with
         # the map, in its tracker file
         self.seen: dict[str, bool] = {}
 
-    def game_read(self, tables: dict[str, bytes]) -> bool:
+    def game_read(self, tables: DropChecks) -> bool:
         """Take the tables of the game being read. Returns whether they are new. What was seen of other tables is
         forgotten; what a tracker file had is kept, as the file is the game's."""
         if tables == self.tables:
@@ -71,7 +71,7 @@ class SeedDrops:
     def _is_check_in_game(self, drop: Drop) -> bool:
         """Whether the game's tables have a pot or an enemy as a check. Only while a game is read."""
         assert self.tables is not None
-        return bool(int.from_bytes(self.tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
+        return bool(int.from_bytes(self.tables.tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
 
     def is_empty_in_game(self, drop: Drop) -> bool:
         """Whether an enemy that enemy shuffle changes, and that the settings would make a check, was seen to be
@@ -87,16 +87,11 @@ class SeedDrops:
 
     def mask(self, drop: Drop) -> int:
         """The bit of a pot or an enemy in its room's word of the game's tables, or 0 if it has none. An enemy's is
-        its place among its room's sprites that are not overlords in the seed (the tables' "overlords"), which enemy
-        shuffle changes."""
-        overlords = (self.tables or {}).get("overlords")
-        if drop.slot is None or overlords is None:
+        as the game read has it (DropChecks.enemy_masks), and the original game's while none is read."""
+        masks = None if self.tables is None else self.tables.enemy_masks
+        if drop.sprite is None or masks is None:
             return drop.mask
-        at = drop.room * seed_map.OVERLORDS_WORD
-        in_room = int.from_bytes(overlords[at : at + seed_map.OVERLORDS_WORD], "little")
-        if in_room >> drop.slot & 1:
-            return 0
-        return 0x8000 >> (drop.slot - (in_room & ((1 << drop.slot) - 1)).bit_count())
+        return masks.get(drop.sprite, 0)
 
     def kind_at(self, room: int, slot: int) -> str | None:
         """The kind of the enemy at a place in a room's list of sprites: see kill_rooms.kind_at."""

@@ -251,7 +251,7 @@ class TrackerUI(Protocol):
 
     def player_sprite_read(self, heads: list[bytes]) -> None: ...  # as link_sprite.decode gives them
 
-    def drop_checks_read(self, tables: Mapping[str, bytes]) -> None: ...  # what seed_map.drop_checks gives
+    def drop_checks_read(self, tables: seed_map.DropChecks) -> None: ...  # what seed_map.drop_checks gives
 
     def room_entered(self, room: int, quarter: int) -> None: ...  # the room the player is in, and checks.quarter_of where
 
@@ -298,7 +298,7 @@ class Game:
     seed_hash: str | None = None  # None until the game is first read
     seed: seed_map.SeedMap | None = None  # the seed's own map, read from the ROM the first time the window asks
     heads: list[bytes] | None = None  # the player's head as the game's sprite has it, read from the ROM once
-    drop_checks: dict[str, bytes] | None = None  # which pots and enemies the seed made checks of, read from the ROM once
+    drop_checks: seed_map.DropChecks | None = None  # which pots and enemies the seed made checks of, read from the ROM once
     # Door -> the dungeon entrance the seed has come in by it, as the randomizer names it. Read from the ROM once
     entrance_at: dict[str, str] | None = None
     # The dungeon entrance the mirror takes the player to from the sanctuary's room, read from the ROM with entrance_at.

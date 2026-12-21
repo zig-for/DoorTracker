@@ -900,6 +900,25 @@ def test_a_check_where_a_keese_was_sets_enemy_shuffle(tracker):
     assert keese in drops_left(tracker, tile) and tracker.drops.kind_of(keese) is None
 
 
+def drop_checks_read_of(table):
+    """What the tracker reads, of seed_map.DROP_CHECK_READS, of a ROM that the randomizer wrote a table of the rooms'
+    sprites to."""
+    rom = Image()
+    # As a_rom writes the table of rooms, which says where it is
+    table.write_sprite_data_to_rom(rom, {"ow_sprites": [0x09D72E, 0], "uw_sprites": [0x09D92E, None, 0x09D62E, seed_map.SPRITE_TABLE_AT]})
+    return read_of(rom.data, seed_map.DROP_CHECK_READS)
+
+
+def test_an_enemy_after_a_sprite_the_seed_took_out_has_the_bit_one_place_earlier(tracker):
+    # Boss shuffle takes the maiden, the first sprite, out of Blind's room where it puts Blind elsewhere
+    table = get_uw_enemy_table()
+    room = 0x45
+    enemy = next(drop for drop in DROPS[(room % 16, room // 16)] if drop.kind == "enemy" and drop.key is None)
+    del table.room_map[room][0]
+    tracker.drop_checks_read(seed_map.drop_checks(drop_checks_read_of(table)))
+    assert tracker.drops.mask(enemy) == enemy.mask << 1
+
+
 def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_earlier(tracker):
     # A room with two enemies that are checks, to make a wallmaster of the first
     tile, (first, second) = next(
@@ -913,10 +932,7 @@ def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_ear
     # Enemy shuffle looks up every room, which gives a list of sprites to each room that has none
     for room in range(seed_map.ROOMS):
         table.room_map[room]
-    rom = Image()
-    # As a_rom writes the table of rooms, which says where it is
-    table.write_sprite_data_to_rom(rom, {"ow_sprites": [0x09D72E, 0], "uw_sprites": [0x09D92E, None, 0x09D62E, seed_map.SPRITE_TABLE_AT]})
-    read = read_of(rom.data, seed_map.DROP_CHECK_READS)
+    read = drop_checks_read_of(table)
     # The randomizer set the second one's bit in the table of the enemies that are checks: where the first one's was
     assert int.from_bytes(read["enemy"][first.room * 2 : first.room * 2 + 2], "little") == first.mask
     tracker.drop_checks_read(seed_map.drop_checks(read))

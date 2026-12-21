@@ -200,6 +200,10 @@ INTERIOR_ROOMS = {INTERIOR_NAMES[interior]: place for interior, place in interio
 INTERIOR_DOORS = {INTERIOR_NAMES[interior]: place for interior, place in interior_doors.items()}
 # The names of the interiors that only one entrance leads to, in any seed
 SINGLE_INTERIORS = set(INTERIOR_NAMES.values()) - set(SHARED_INTERIOR_NAMES.values())
+# Interior, by its name -> what the randomizer connects an entrance that leads to it to: UNSHUFFLED_TARGETS, and for
+# an interior that several entrances lead to, what it has for one of them. Such an interior's pots and enemies are in
+# one region, which each of those has a way to
+INTERIOR_TARGETS = UNSHUFFLED_TARGETS | {name: UNSHUFFLED_TARGETS[entrance] for entrance, name in SHARED_INTERIOR_NAMES.items()}
 # What the user can record an entrance as leading to without saying which interior it is
 DARK_ROOM = "Dark room"  # an interior the player could not see without the lamp
 KINDS = ("Fairy", "Shop", "Nothing", DARK_ROOM)
@@ -786,12 +790,8 @@ class Overworld:
         inverted = self.is_inverted
         own_targets = INVERTED_TARGETS if inverted else UNSHUFFLED_TARGETS
         targets = {entrance: own_targets[entrance] for entrance in self.shuffle.unshuffled}
-        # A kind, or an interior that several entrances lead to, has no way on and no check
-        targets |= {
-            entrance: UNSHUFFLED_TARGETS[leads_to]
-            for entrance, leads_to in self.found.items()
-            if self.is_shuffled(entrance) and leads_to in UNSHUFFLED_TARGETS
-        }
+        # A kind has no way on and no check
+        targets |= {entrance: INTERIOR_TARGETS[leads_to] for entrance, leads_to in self.found.items() if self.is_shuffled(entrance) and leads_to in INTERIOR_TARGETS}
         connections = [
             connection for entrance, target in targets.items() for connection in overworld_reach.entrance_connections(entrance, target, inverted)
         ]
