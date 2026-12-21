@@ -86,7 +86,7 @@ CHECK_STYLES = {
 }
 CHECK_COLLECTED = CheckStyle(DOOR_LINKED, OUTLINE)
 
-# Plate fills for bosses and kill room enemies. PLATE is light because two enemy pictures are nearly black.
+# Fills of a boss's plate and of the square of a kill room's enemy. PLATE is light because two enemy pictures are nearly black.
 # PLATE_BLOCKED: the player's items cannot beat the boss or enemy. PLATE_NA: an enemy set to N/A
 PLATE = "#e4e7ec"
 PLATE_BLOCKED = "#f2a3a6"

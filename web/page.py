@@ -20,12 +20,12 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import caves, drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
 from gui.Doors.choices import CLEAR, ENEMY_CHOICES, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
-from gui.Doors.graph_model import CHECK_SIZE, Edge
+from gui.Doors.graph_model import Edge
 from gui.Doors.kill_rooms import PICKS, picker_picture
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
-from gui.Doors.room_map import THUMB, CheckSpot, RoomMap
+from gui.Doors.room_map import CHECK_SIZE, THUMB, CheckSpot, RoomMap
 from gui.Doors.rooms import SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, MapTab, Tracker
 from gui.Doors.view import View

@@ -95,7 +95,6 @@ for _name, _check in checks.items():
     CHECKS_BY_TILE[_check["tile"]].append(_name)
 
 # Geometry, in world units (canvas pixels at zoom 1.0). A supertile's picture is room_map.THUMB a side
-CHECK_SIZE = 9.0  # side of the square of a check and of a kill room's enemy, world units
 COMPACT_W = 104  # pass-through tiles collapse to a pill
 COMPACT_H = 26
 JOIN_GAP = 4  # gap between joined rooms

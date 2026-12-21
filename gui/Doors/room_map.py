@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 THUMB = 128  # the side of a supertile's picture on a map
 WORLD_UNITS_PER_PIXEL = THUMB / SUPERTILE  # how large one of the game's pixels is on a room's picture
+CHECK_SIZE = 9.0  # side of the square of a check and of a kill room's enemy, world units
 
 
 def in_node(x: float, y: float) -> tuple[float, float]:

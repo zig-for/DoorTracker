@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from functools import cache, lru_cache
 
 from gui.Doors import rules
+from gui.Doors.checks import CAVE_DROPS
 from gui.Doors.logic import (
     BEAT_AGAHNIM,
     FLUTE_ACTIVATED,
@@ -131,12 +132,16 @@ def layout(inverted: bool) -> dict[str, Region]:
     # A dark cave takes the lamp, to go out by the exits listed for it and to collect what is in it
     # (Rules.add_conditional_lamps). A seed can be set to need no lamp in the dark: the tracker has no setting for it
     (dark_rooms,) = tables_in(Rules.add_conditional_lamps, "dark_rooms")
+    # A pot or an enemy that a seed can make a check of is a location of its region, as it is in such a seed
+    location_names = {name: [found.name for found in region.locations] for name, region in randomizer_regions.items()}
+    for name, drops in CAVE_DROPS.items():
+        location_names[name] += [drop.name for drop in drops]
     for name, dark_room in dark_rooms.items():
         if name in outside_dungeons:
             for way_out in dark_room["entrances"]:
                 exit_rules[way_out] = combine("all", [exit_rules.get(way_out, True), "Lamp"])
-            for found in randomizer_regions[name].locations:
-                location_rules[found.name] = combine("all", [location_rules.get(found.name, True), "Lamp"])
+            for found in location_names[name]:
+                location_rules[found] = combine("all", [location_rules.get(found, True), "Lamp"])
 
     # Rules.ow_bunny_rules lists the exits and locations a bunny cannot use, and Rules.set_bunny_rules the caves a
     # bunny cannot get through and the only locations a bunny can collect
@@ -152,7 +157,7 @@ def layout(inverted: bool) -> dict[str, Region]:
         return Location(name, location_rules.get(name, True), bunny_can_collect, location_events.get(name))
 
     passages = {name: [passage(way_out.name, name) for way_out in region.exits] for name, region in randomizer_regions.items()}
-    locations = {name: [location(found.name) for found in region.locations] for name, region in randomizer_regions.items()}
+    locations = {name: [location(found) for found in names] for name, names in location_names.items()}
 
     # The exits Rules.py adds: where the player starts in a standard seed until Zelda is delivered
     for way_out, region_added_to, region_led_to, holds_in_seeds_with_it in rules.connections_added():

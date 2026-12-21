@@ -28,12 +28,12 @@ from gui.Doors.checks import CAVE_DROPS, DROPS_BY_NAME, Drop, is_check_drawn
 from gui.Doors.door_icons import ICON_ROWS
 from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, STARTING_HOUSE, UNSHUFFLED_TARGETS
 from gui.Doors.drawing import DoorLook
-from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, GraphModel
+from gui.Doors.graph_model import CheckCounts, GraphModel
 from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import BEAT_AGAHNIM, Progress, holds
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
-from gui.Doors.room_map import CheckState, DoorState
+from gui.Doors.room_map import CHECK_SIZE, CheckState, DoorState
 from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE, WAY_IN_TEXTS
 from gui.Doors.seed_drops import SeedDrops
 from gui.Doors.seed_map import DROP_LANDINGS
@@ -608,20 +608,21 @@ class Overworld:
         of a kind that drops nothing."""
         return [drop for drop in DROPS_BY_INTERIOR.get(interior, ()) if drop.name not in self.progress.collected and self.drops.has_item(drop)]
 
+    def checks_left_inside(self, interior: str | None) -> list[str]:
+        """The checks of an interior's cave or house that are not collected yet: its locations, and
+        drops_left_inside."""
+        locations = sorted(CHECKS_BY_INTERIOR.get(interior, frozenset()) - self.progress.collected)
+        return locations + [drop.name for drop in self.drops_left_inside(interior)]
+
     def check_state(self, name: str, reached: overworld_reach.Reached) -> CheckState:
         """Whether a check outside the dungeons can be collected: a location of the overworld or of a cave, or a
-        pot or an enemy of a cave. reached: what reached() gave."""
-        drop = DROPS_BY_NAME.get(name)
-        if drop is not None:
-            # What the kill rule asks of a region is taken as met: the overworld's reach has no crystal barriers
-            kills = holds(self.drops.kill_rule(drop), self.held())
-            return CheckState.OPEN if drop.region in reached.regions and kills else CheckState.BLOCKED
+        pot or an enemy of a cave, which is a location to overworld_reach. reached: what reached() gave."""
         if name not in reached.connected_locations:
             return CheckState.UNROUTED
-        return CheckState.OPEN if name in reached.locations else CheckState.BLOCKED
-
-    def has_drops_left(self, interior: str | None) -> bool:
-        return bool(self.drops_left_inside(interior))
+        drop = DROPS_BY_NAME.get(name)
+        # What the kill rule asks of a region is taken as met: the overworld's reach has no crystal barriers
+        is_killed = drop is None or holds(self.drops.kill_rule(drop), self.held())
+        return CheckState.OPEN if name in reached.locations and is_killed else CheckState.BLOCKED
 
     def leads_to(self, entrance: str) -> str | None:
         """What an entrance leads to: the name of an interior, or one of KINDS. None if the seed shuffles the entrance
@@ -1118,9 +1119,7 @@ class Marker:
 def has_something_inside(overworld: Overworld, interior: str | None) -> bool:
     """Whether what an entrance leads to has something for the player: one of INTERIORS_ALWAYS_OF_USE, or a check
     that is not collected, a pot or an enemy that is one included. interior: as Overworld.leads_to gives it."""
-    if interior in INTERIORS_ALWAYS_OF_USE or not CHECKS_BY_INTERIOR.get(interior, frozenset()) <= overworld.progress.collected:
-        return True
-    return overworld.has_drops_left(interior)
+    return interior in INTERIORS_ALWAYS_OF_USE or bool(overworld.checks_left_inside(interior))
 
 
 def is_cleared(overworld: Overworld, entrance: Entrance) -> bool:
@@ -1193,14 +1192,11 @@ def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
         icon_drop = HOUSE_ICON_DROP if house_corners else -HOLE_ICON_RISE if entrance.is_hole else 0
         icon_point = (point[0], point[1] + icon_drop * large_marker.radius)
         icon_side = ENTRANCE_ICON_SIDE + (HOT_CHECK_GROWTH if entrance == under_mouse else 0)
-        checks_left = CHECKS_BY_INTERIOR.get(interior, frozenset()) - overworld.progress.collected
+        checks_left = overworld.checks_left_inside(interior)
         if icon_name is not None:
             icon = MapIcon(*icon_point, icon_side, drawing.Picture("entrance_icon", icon_name), is_under_mouse=entrance == under_mouse)
         elif checks_left and interior not in WAY_IN_LABELS:
-            chest = CHEST_PICTURE if checks_left & reached.locations else BLOCKED_CHEST_PICTURE
-            icon = MapIcon(*icon_point, icon_side, drawing.Picture("item", chest), is_under_mouse=entrance == under_mouse)
-        elif drops_left := overworld.drops_left_inside(interior):
-            can_collect_one = any(overworld.check_state(drop.name, reached) is CheckState.OPEN for drop in drops_left)
+            can_collect_one = any(overworld.check_state(name, reached) is CheckState.OPEN for name in checks_left)
             chest = CHEST_PICTURE if can_collect_one else BLOCKED_CHEST_PICTURE
             icon = MapIcon(*icon_point, icon_side, drawing.Picture("item", chest), is_under_mouse=entrance == under_mouse)
         if interior in WAY_IN_LABELS:

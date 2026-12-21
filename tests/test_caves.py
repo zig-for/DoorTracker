@@ -102,6 +102,21 @@ def test_an_enemy_the_items_do_not_kill_cannot_be_collected(tracker):
     assert cave_map.check_state(enemy.name) is CheckState.BLOCKED
 
 
+def test_a_pot_is_judged_as_the_chest_in_its_cave_is(tracker):
+    tracker.set_option("pottery_mode", "lottery")
+    tracker.set_option("entrance_shuffle", "crossed")
+    cave_map = tracker.caves.model
+    (room,) = [room for room in caves.ROOMS if room.name == "Chicken House"]
+    (chest,), pot = room.checks, room.drops[0]
+    # No entrance is found to lead to the house yet
+    cave_map.nodes()
+    assert cave_map.check_state(chest.name) is cave_map.check_state(pot.name) is CheckState.UNROUTED
+    assert tracker.overworld.model.record("Kakariko Shop", "Chicken House")
+    cave_map.nodes()
+    # The chest is behind a wall to bomb
+    assert cave_map.check_state(chest.name) is CheckState.BLOCKED and cave_map.check_state(pot.name) is CheckState.OPEN
+
+
 def test_hide_cleared_icons_leaves_out_a_cave_whose_enemies_all_drop_nothing(tracker):
     tracker.set_option("enemy_drop_mode", "underworld")
     tracker.set_option("enemy_shuffle", True)

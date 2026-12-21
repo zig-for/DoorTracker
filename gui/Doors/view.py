@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from gui.Doors.graph_model import THUMB, GraphModel
+from gui.Doors.room_map import THUMB, RoomMap
 from gui.Doors.rooms import Node
 
 # (x, y, zoom). (x, y) is the point at the centre of the view, in world coordinates. zoom is view pixels per world unit
@@ -36,7 +36,7 @@ def fit(bounds: Bounds, width: float, height: float) -> Camera:
     return (left + right) / 2, (top + bottom) / 2, max(zoom, MIN_ZOOM)
 
 
-def follow(model: GraphModel, node: Node, camera: Camera, width: float, height: float) -> Camera | None:
+def follow(model: RoomMap, node: Node, camera: Camera, width: float, height: float) -> Camera | None:
     """A camera centred on node at the same zoom, or None if the node is already in view. width, height: the view's
     size in pixels."""
     x, y, zoom = camera

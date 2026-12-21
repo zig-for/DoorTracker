@@ -42,8 +42,7 @@ from gui.Doors import drawing, hover, mouse, overworld, pictures
 from gui.Doors.drawing import BOSS_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, View
-from gui.Doors.graph_model import CHECK_SIZE
-from gui.Doors.room_map import THUMB, CheckSpot
+from gui.Doors.room_map import CHECK_SIZE, THUMB, CheckSpot
 from gui.Doors.room_map import DoorOutside, RoomMap
 from gui.Doors.rooms import MIRROR_ROUTE, EdgeKind, Node, Tile
 from gui.Doors.style import (
@@ -65,7 +64,7 @@ if TYPE_CHECKING:
 
 WORLD = 1_000_000  # scene half-extent
 PLAYER_HEAD = 16.0  # side of the player's head, world units: one for each of its pixels
-PLATE_EDGE = 0.75  # how much of its plate shows round a boss, or one of a kill room's enemies
+PLATE_EDGE = 0.75  # how much of its plate shows round a boss
 # Drawing order of the scene's items, bottom to top. Items with the same value stack in the order they were added.
 # Z_DOORS is one DoorsItem per node; its child items draw over it: the icons on its doors
 Z_FRAMES, Z_REACH, Z_ROOM, Z_LABEL, Z_LINK, Z_LINK_STRONG, Z_DOORS, Z_PLAYER, Z_RUBBER, Z_DOOR_OUTSIDE = 0.25, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5
@@ -617,7 +616,7 @@ class ReachItem(QGraphicsItem):
 
 
 class DoorsItem(QGraphicsItem):
-    """What is drawn on one node above the links: checks, bosses, kill room enemies, then door dots. Its child
+    """What is drawn on one node above the links: the squares of checks and enemies, bosses, then door dots. Its child
     items draw over it: the icons on its doors (IconItem)."""
 
     def __init__(self, page: GraphPage, node: Node):

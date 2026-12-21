@@ -746,9 +746,9 @@ def test_a_line_of_counts_is_centred_with_its_picture_and_level_with_it():
 def test_an_entrance_found_to_lead_to_a_cave_with_an_enemy_left_has_a_chest_and_its_box_counts_them(tracker):
     model = tracker.overworld.model
     # None while no setting makes a check of a pot or of an enemy
-    assert not model.has_drops_left("Mimic Cave")
+    assert model.checks_left_inside("Mimic Cave") == ["Mimic Cave"]
     tracker.set_option("enemy_drop_mode", "underworld")
-    assert model.has_drops_left("Mimic Cave")
+    assert len(model.checks_left_inside("Mimic Cave")) == 5
     # The chest is there with or without a check left
     tracker.set_option("entrance_shuffle", "crossed")
     assert model.record("Kakariko Shop", "Mimic Cave")
@@ -759,6 +759,21 @@ def test_an_entrance_found_to_lead_to_a_cave_with_an_enemy_left_has_a_chest_and_
     assert preview is not None
     assert [count.text for count in preview.counts] == ["4"] and [icon.picture.name for icon in preview.count_pictures] == ["Skull"]
     assert preview.name_lines[-1].y < preview.counts[0].y < preview.top + preview.height
+
+
+def test_an_entrances_chest_is_red_only_while_the_player_can_have_none_of_what_is_inside():
+    model = new_overworld()
+    model.record(WELL_CAVE, "Chicken House")
+
+    def chest():
+        icon = {marker.entrance: marker.icon for marker in overworld.markers(model, None)}[WELL_CAVE]
+        return icon.picture.name
+
+    # The chicken house's chest is behind a wall to bomb
+    assert chest() == overworld.BLOCKED_CHEST_PICTURE
+    # Its pots take nothing
+    model.settings["pottery_mode"] = "lottery"
+    assert chest() == overworld.CHEST_PICTURE
 
 
 def test_hide_cleared_icons_leaves_out_collected_checks_and_found_entrances_with_nothing_left_inside():

@@ -20,7 +20,7 @@ from data.worlds_data import dungeon_worlds
 from gui.Doors import caves, drawing, hover, overworld, seed_settings, spoiler, style, view
 from gui.Doors.checks import DROPS_BY_NAME, KEY_TAKEN, checks
 from gui.Doors.choices import CLEAR, ways_in
-from gui.Doors.graph_model import THUMB, BossSpot, Edge, GraphModel, Link, TileState
+from gui.Doors.graph_model import BossSpot, Edge, GraphModel, Link, TileState
 from gui.Doors.mouse import DungeonMouse, MapMouse
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
@@ -55,7 +55,7 @@ from gui.Doors.options import (
     parse_settings,
     right_kind,
 )
-from gui.Doors.room_map import RoomMap
+from gui.Doors.room_map import THUMB, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, DUNGEON_BACKGROUNDS, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, WHOLE, Node, Tile, door_vector
 from gui.Doors.seed_map import SeedMap
 from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
@@ -648,7 +648,7 @@ class OverworldMap:
         self.tracker.save_later()
 
     def option_changed(self, name: str) -> None:
-        # The seed's settings: what the player can get to. COUNTED's: which pots and enemies the dungeons' counts have
+        # The seed's settings: what the player can get to. COUNTED's: which pots and enemies are checks
         if name in ("show_checks", "hide_cleared", "cave_lines", *seed_settings.DEFAULTS, *COUNTED.values()):
             self.tracker.ui.overworld_changed()
 

@@ -10,7 +10,8 @@ from PySide6.QtTest import QTest
 from data.doors_data import regions_to_doors
 from data.doors_sprite_data import REACHABLE
 from gui.Doors.checks import DROPS, checks
-from gui.Doors.graph_model import CHECK_SIZE, CHECKS_BY_TILE, CheckState, DoorState
+from gui.Doors.graph_model import CHECKS_BY_TILE
+from gui.Doors.room_map import CHECK_SIZE, CheckState, DoorState
 from gui.Doors import drawing, seed_settings
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import HEARTS, ITEMS_AT, ITEMS_LENGTH, ORANGE, READABLE, holds, items_held, with_hearts

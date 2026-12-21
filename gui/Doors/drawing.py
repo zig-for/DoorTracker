@@ -1,6 +1,5 @@
-"""Computes what the UIs draw for a map from its GraphModel: the lines between doors, the door icons, the pot and enemy
-counts, and the colours and pictures of rooms, doors, checks, bosses and enemies. The desktop and the web page both
-draw from these functions.
+"""Computes what the UIs draw for a map from its RoomMap: the lines between doors, the door icons, and the colours
+and pictures of rooms, doors, checks, bosses and enemies. The desktop and the web page both draw from these functions.
 """
 
 import dataclasses
@@ -13,11 +12,11 @@ from gui.Doors import style
 from gui.Doors.bosses import AGAHNIM
 from gui.Doors import kill_rooms
 from gui.Doors.checks import BIG_KEY, SMALL_KEY
-from gui.Doors.graph_model import CHECK_SIZE, BossSpot, Edge, GraphModel
+from gui.Doors.graph_model import BossSpot, Edge, GraphModel
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import has_to_be_killed, shown_as
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
-from gui.Doors.room_map import THUMB, WORLD_UNITS_PER_PIXEL, CheckSpot, DoorOutside, DoorState, RoomMap
+from gui.Doors.room_map import CHECK_SIZE, THUMB, WORLD_UNITS_PER_PIXEL, CheckSpot, DoorOutside, DoorState, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
