@@ -14,6 +14,7 @@ import itertools
 from dataclasses import dataclass
 from typing import NamedTuple
 
+from data.interior_rooms import room_quarter_joins
 from gui.Doors import drawing, hover, style
 from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckState, DoorState
@@ -60,8 +61,9 @@ class Door(NamedTuple):
 
 @dataclass(frozen=True)
 class Room:
-    """One cave's part of one of the game's rooms, and the part of the supertile that is drawn for it: the quarters
-    with a pot, an enemy or a door of the cave. The game puts several small caves in the quarters of one room."""
+    """One cave's part of one of the game's rooms, and the part of the supertile that is drawn for it. The game puts
+    several small caves in the quarters of one room, and rooms it does not use in others. The quarters drawn are
+    those with a pot, an enemy or a door of the cave, and those the player can go to from them."""
 
     number: int  # the game's number for the room
     left: int  # the part drawn, in the supertile's pixels
@@ -71,6 +73,19 @@ class Room:
     name: str  # the cave's
     drops: tuple[Drop, ...]
     doors: tuple[Door, ...]
+    quarters: frozenset[tuple[int, int]]  # those of the supertile that are the cave's, as (column, row)
+
+    @property
+    def strips(self) -> list[tuple[int, int, int, int]]:
+        """The parts of the supertile's picture to draw, as (left, top, width, height): all of the room, or the
+        cave's quarters row by row if the room has a quarter that is not the cave's."""
+        if len(self.quarters) * QUARTER * QUARTER == self.width * self.height:
+            return [(self.left, self.top, self.width, self.height)]
+        strips = []
+        for row in sorted({row for _column, row in self.quarters}):
+            columns = [column for column, row_of_quarter in self.quarters if row_of_quarter == row]
+            strips.append((min(columns) * QUARTER, row * QUARTER, len(columns) * QUARTER, QUARTER))
+        return strips
 
     @property
     def tile(self) -> Tile:
@@ -133,10 +148,14 @@ def _rooms() -> tuple[Room, ...]:
     rooms = []
     for cave, parts in parts_by_cave.items():
         for number, quarters, drops, doors in parts:
+            # The quarters the player can go to from those are the cave's too
+            joins = room_quarter_joins.get(number, ())
+            while joined := {quarter for join in joins if set(join) & quarters for quarter in join} - quarters:
+                quarters |= joined
             columns, rows = zip(*quarters, strict=True)
             left, top = min(columns) * QUARTER, min(rows) * QUARTER
             width, height = (max(columns) + 1) * QUARTER - left, (max(rows) + 1) * QUARTER - top
-            rooms.append(Room(number, left, top, width, height, cave, tuple(drops), tuple(doors)))
+            rooms.append(Room(number, left, top, width, height, cave, tuple(drops), tuple(doors), frozenset(quarters)))
     return tuple(rooms)
 
 
@@ -419,7 +438,9 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
         names.append(MapText(cave.x + cave.width / 2, cave.y + 2 + NAME_HEIGHT * (1 + DIGIT_HEIGHT) / 2, cave.cave.name, name_height))
     for placed in placed_rooms(rooms_shown(overworld), view):
         room = placed.room
-        rooms.append(RoomPicture(room.tile, (room.left, room.top, room.width, room.height), placed.x, placed.y, placed.width, placed.height))
+        for left, top, width, height in room.strips:
+            x, y = placed.x + (left - room.left) * placed.scale, placed.y + (top - room.top) * placed.scale
+            rooms.append(RoomPicture(room.tile, (left, top, width, height), x, y, width * placed.scale, height * placed.scale))
         for drop in drop_checks(overworld, room):
             is_collected = drop.name in overworld.progress.collected
             state = CheckState.OPEN if drop.region in regions_reached else CheckState.BLOCKED

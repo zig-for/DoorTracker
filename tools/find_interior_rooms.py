@@ -2,7 +2,7 @@
 
 For each interior the overworld's entrance picker offers by a picture: its supertile, and the box of the room drawn
 there that the player comes into. The game's table of entrances says where in the supertile the player is put, which
-is written for every interior as well.
+is written for every interior as well. So are the quarters of each cave's supertile that the player can go between.
 
     uv run tools/find_interior_rooms.py <the ROM's path>
 """
@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 from PIL import Image  # noqa: E402
 
 from gui.Doors import choices, overworld  # noqa: E402
+from gui.Doors.checks import CAVE_DROPS  # noqa: E402
 from gui.Doors.rooms import SUPERTILE, tile_of  # noqa: E402
 from gui.Doors.seed_map import ENTRANCE_ROOMS, ENTRANCE_XS, ENTRANCE_YS  # noqa: E402
 from tools.find_rooms import area, distance_to, find_rooms  # noqa: E402
@@ -39,6 +40,63 @@ DOORS_HEADER = '''
 # player is put on coming in: x and y in pixels). That is just inside the interior's door, or where a hole lands
 interior_doors: dict[int, tuple[int, int, int]] = {
 '''
+
+
+JOINS_HEADER = '''
+Quarter = tuple[int, int]  # of a supertile, as (column, row)
+
+# Room number, of each room of the caves -> its pairs of quarters that the player can go between without leaving the
+# supertile: floor is drawn over the line between them, or a door is on it. The quarters not joined to others hold
+# rooms of their own: other caves, or rooms the game does not use
+room_quarter_joins: dict[int, tuple[tuple[Quarter, Quarter], ...]] = {
+'''
+
+QUARTER = SUPERTILE // 2
+FLOOR_PAST_THE_LINE = 16  # a drawn room is in both quarters if it goes this many pixels past the line between them
+ROOM_OBJECT_POINTERS = 0xF8000  # the address of each room's objects, three bytes a room
+END_OF_LAYER, DOORS_FOLLOW = bytes([0xFF, 0xFF]), bytes([0xF0, 0xFF])
+NORTH, SOUTH, WEST, EAST = range(4)  # the wall a door is in: the low bits of a door's first byte
+Quarter = tuple[int, int]
+Join = tuple[Quarter, Quarter]
+
+
+def joins_over_floor(boxes: list[tuple[int, int, int, int]]) -> set[Join]:
+    """The pairs of quarters next to each other that one of the rooms drawn in a supertile is in both of."""
+    joins = set()
+    for left, top, right, bottom in boxes:
+        columns = [column for column in range(2) if left <= (column + 1) * QUARTER - FLOOR_PAST_THE_LINE and right >= column * QUARTER + FLOOR_PAST_THE_LINE]
+        rows = [row for row in range(2) if top <= (row + 1) * QUARTER - FLOOR_PAST_THE_LINE and bottom >= row * QUARTER + FLOOR_PAST_THE_LINE]
+        quarters = [(column, row) for column in columns for row in rows]
+        joins |= {(first, second) for first in quarters for second in quarters if first < second and sum(first) + 1 == sum(second)}
+    return joins
+
+
+def joins_by_doors(rom: bytes, room: int) -> set[Join]:
+    """The pairs of quarters that a door object of a room is between.
+
+    A room's objects are three layers. Each is objects of three bytes, then its doors of two bytes if DOORS_FOLLOW
+    is there, and ends with END_OF_LAYER. A door's first byte is its wall in the low bits and its place along the
+    wall in the high four: 0, 1, 2 for the first, middle and last place, +3 for the same on the other layer, and +6
+    for the wall in the middle of the supertile in place of the one at its edge. For the south and east walls it is
+    the other way around: +6 is the edge."""
+    pointer = int.from_bytes(rom[ROOM_OBJECT_POINTERS + room * 3 :][:3], "little")
+    position = ((pointer >> 16 & 0x7F) << 15 | pointer & 0x7FFF) + 2  # past the two bytes of the room's layout
+    joins = set()
+    for _layer in range(3):
+        while rom[position : position + 2] not in (END_OF_LAYER, DOORS_FOLLOW):
+            position += 3
+        if rom[position : position + 2] == DOORS_FOLLOW:
+            position += 2
+            while rom[position : position + 2] != END_OF_LAYER:
+                wall, place = rom[position] & 3, rom[position] >> 4
+                position += 2
+                is_in_the_middle = (place >= 6) == (wall in (NORTH, WEST))
+                along = place % 3  # a door in the middle place of its wall is on the line between two quarters
+                if is_in_the_middle and along != 1 and place < 12:
+                    side = along // 2
+                    joins.add(((side, 0), (side, 1)) if wall in (NORTH, SOUTH) else ((0, side), (1, side)))
+        position += 2
+    return joins
 
 
 def pictured_interiors() -> dict[int, str]:
@@ -74,9 +132,19 @@ def main(rom_path: str) -> None:
         room = entrance_word(ENTRANCE_ROOMS, interior)
         x, y = entrance_word(ENTRANCE_XS, interior) % SUPERTILE, entrance_word(ENTRANCE_YS, interior) % SUPERTILE
         door_lines.append(f"    {interior:#04x}: ({room:#05x}, {x}, {y}),  # {name}\n")
-    generated = HEADER + "".join(lines) + "}\n" + DOORS_HEADER + "".join(door_lines) + "}\n"
+    cave_rooms = {entrance_word(ENTRANCE_ROOMS, interior) for interior in overworld.INTERIOR_NAMES}
+    cave_rooms |= {drop.room for drops in CAVE_DROPS.values() for drop in drops}
+    join_lines = []
+    for room in sorted(cave_rooms):
+        column, row = tile_of(room)
+        left, top = column * SUPERTILE, row * SUPERTILE
+        boxes, _background = find_rooms(eg_map.crop((left, top, left + SUPERTILE, top + SUPERTILE)))
+        joins = sorted(joins_over_floor(boxes) | joins_by_doors(rom, room))
+        if joins:
+            join_lines.append(f"    {room:#05x}: {tuple(joins)},\n")
+    generated = HEADER + "".join(lines) + "}\n" + DOORS_HEADER + "".join(door_lines) + "}\n" + JOINS_HEADER + "".join(join_lines) + "}\n"
     (ROOT / "data" / "interior_rooms.py").write_text(generated, encoding="utf-8")
-    print(f"{len(lines)} interiors and {len(door_lines)} doors written")
+    print(f"{len(lines)} interiors, {len(door_lines)} doors and the joins of {len(join_lines)} rooms written")
 
 
 if __name__ == "__main__":
