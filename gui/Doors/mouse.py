@@ -12,7 +12,7 @@ from gui.Doors.bosses import AGAHNIM_ROOM
 from gui.Doors.checks import DROPS_BY_NAME
 from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import Edge
-from gui.Doors.kill_rooms import KILL_ROOMS, is_picked_not_to_drop
+from gui.Doors.kill_rooms import is_picked_not_to_drop
 from gui.Doors.rooms import DROPS_IN, ENTRANCES_BY_NODE, MIRROR_ROUTE, Node, Tile
 
 if TYPE_CHECKING:
@@ -26,20 +26,22 @@ FIT, RELAYOUT, UNPIN_ALL, ADD = "Fit to window", "Re-layout", "Unpin all", "Add 
 @dataclass(frozen=True)
 class Hit:
     """The topmost thing under the mouse. At most one of node, door, icon and edge is set. All four are None over the
-    background. check, boss and enemy identify something drawn on a room, so node is set whenever one of them is."""
+    background. check, boss and enemy identify something drawn on a room, so node is set whenever one of them is.
+    A square has check, enemy or both, as its CheckSpot has a name and a sprite."""
 
     node: Node | None = None
     door: str | None = None  # the door whose dot is under the mouse
     icon: str | None = None  # the door whose icon is under the mouse
     edge: Edge | None = None
-    check: str | None = None  # the check's name
+    check: str | None = None  # the name of the check whose square is under the mouse
     boss: Tile | None = None  # the tile of the boss room whose boss plate is under the mouse
-    enemy: tuple[str, int] | None = None  # (kill room, enemy number) of the enemy plate under the mouse
+    enemy: tuple[int, int] | None = None  # CheckSpot.sprite of the enemy whose square is under the mouse
 
 
 class MapMouse:
-    """What the mouse does on a map of rooms: a click on a check collects it and a right click takes that back, and a
-    right click anywhere else opens a menu. Nothing on this map is moved, pinned, linked or added: DungeonMouse does
+    """What the mouse does on a map of rooms: a click on a check collects it and a right click takes that back, a
+    right click on an enemy's square picks its kind in a seed with enemies shuffled, and a right click anywhere
+    else opens a menu. Nothing on this map is moved, pinned, linked or added: DungeonMouse does
     that on a dungeon's."""
 
     def __init__(self, tab: MapTab):
@@ -60,9 +62,9 @@ class MapMouse:
 
     async def left_click(self, hit: Hit) -> None:
         tracker = self.tab.tracker
-        if hit.check is None:
+        if hit.check is None and hit.enemy is None:
             await self._left_click_off_a_check(hit)
-        elif not self._is_picked_not_to_drop(hit.check):
+        elif hit.check is not None and not self._is_picked_not_to_drop(hit.check):
             tracker.set_collected(hit.check, True)
 
     def _is_picked_not_to_drop(self, check: str) -> bool:
@@ -91,16 +93,15 @@ class MapMouse:
 
         Returns FIT or RELAYOUT if the user picked that entry from a menu. The UI performs those two, because it owns
         the view and shows a wait cursor during a relayout."""
-        if hit.check is not None:
-            tracker = self.tab.tracker
-            drop = DROPS_BY_NAME.get(hit.check)
-            # In a seed with enemies shuffled, an enemy's kind is picked on its square until it is collected
-            if drop is not None and drop.kind == "enemy" and tracker.settings["enemy_shuffle"] and hit.check not in tracker.progress.collected:
-                await self.pick_enemy_kind(drop.room, drop.slot)
-            else:
-                tracker.set_collected(hit.check, False)
-            return None
-        return await self._right_click_off_a_check(hit, x, y)
+        if hit.check is None and hit.enemy is None:
+            return await self._right_click_off_a_check(hit, x, y)
+        tracker = self.tab.tracker
+        if hit.check in tracker.progress.collected:
+            tracker.set_collected(hit.check, False)
+        elif hit.enemy is not None and tracker.settings["enemy_shuffle"]:
+            # In a seed with enemies shuffled, an enemy's kind is picked on its square
+            await self.pick_enemy_kind(*hit.enemy)
+        return None
 
     async def _right_click_off_a_check(self, hit: Hit, x: float, y: float) -> str | None:
         return await self.tab.tracker.ui.menu(FIT)
@@ -202,11 +203,6 @@ class DungeonMouse(MapMouse):
             boss = await dungeon.tracker.ui.pick_boss()
             if boss:
                 dungeon.set_boss(hit.boss, boss)
-        elif hit.enemy is not None:
-            # Without enemy shuffle the enemies are vanilla, so there is nothing to pick
-            if dungeon.model.enemy_shuffle:
-                room, number = hit.enemy
-                await self.pick_enemy_kind(KILL_ROOMS[room].room, number)
         elif hit == Hit():
             dungeon.cancel_link()
 
@@ -220,7 +216,7 @@ class DungeonMouse(MapMouse):
             self.dungeon.toggle_expanded(hit.node)
 
     async def _right_click_off_a_check(self, hit: Hit, x: float, y: float) -> str | None:
-        """On a boss, enemy, icon or link, clears what a left click set. On a door, opens the icon picker. On a room
+        """On a boss, icon or link, clears what a left click set. On a door, opens the icon picker. On a room
         or on the background, opens a context menu. (x, y) is where ADD puts the new supertile."""
         dungeon = self.dungeon
         model, ui = dungeon.model, dungeon.tracker.ui
@@ -229,10 +225,6 @@ class DungeonMouse(MapMouse):
             dungeon.tracker.set_beaten_agahnim(False)
         elif hit.boss is not None:
             dungeon.set_boss(hit.boss, None)
-        elif hit.enemy is not None:
-            if model.enemy_shuffle:
-                room, number = hit.enemy
-                dungeon.tracker.set_enemy_kind(KILL_ROOMS[room].room, number, None)
         elif hit.icon is not None:
             dungeon.remove_annotation(hit.icon)
         elif hit.door is not None:

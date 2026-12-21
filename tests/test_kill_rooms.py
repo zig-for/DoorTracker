@@ -8,8 +8,8 @@ from data.doors_sprite_data import REACHABLE, dungeon_lobbies
 from gui.Doors import drawing, kill_rooms, seed_settings
 from gui.Doors.checks import ENEMY_DROPS
 from gui.Doors.choices import CLEAR
-from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckState, DoorState
-from gui.Doors.kill_rooms import KILL_ROOMS, NA, PICKS, ROOMS_BY_TILE, clearing
+from gui.Doors.graph_model import THUMB, CheckState, DoorState
+from gui.Doors.kill_rooms import KILL_ROOMS, KILL_ROOMS_BY_SPRITE, NA, PICKS, ROOMS_BY_TILE, clearing
 from gui.Doors.logic import SWORDLESS, holds
 from gui.Doors.rules import boss_rules
 from gui.qt.pickers import EnemyPicker
@@ -80,33 +80,37 @@ def test_a_kill_rooms_door_that_is_a_way_in_to_the_dungeon_takes_no_killing():
     assert model.door_state(way) is DoorState.LINKED
 
 
-def test_an_enemys_square_is_where_it_stands_and_beside_the_square_of_the_key_it_drops():
-    model = new_model("Ganons_Tower", enemy_shuffle=True)
-    for tile in ROOMS_BY_TILE:
-        model.add_tile(tile, has_been_lit=True)
-    places = {(spot.room, spot.number): (spot.x, spot.y) for node in model.nodes() for spot in model.enemy_spots(node)}
-    room = KILL_ROOMS[ROOM]
-    red = room.enemies[0]
-    assert places[(ROOM, RED)] == ((red.x / 512 - 0.5) * THUMB, (red.y / 512 - 0.5) * THUMB)
-    for node in model.nodes():
-        for enemy in model.enemy_spots(node):
-            for check in model.check_spots(node):
-                assert abs(enemy.x - check.x) >= CHECK_SIZE / 2 or abs(enemy.y - check.y) >= CHECK_SIZE / 2, (enemy.room, check.name)
+def kill_room_squares(model, room=None):
+    """The squares drawn of the kill rooms' enemies, or of one room's, in the order they are drawn."""
+    spots = [spot for node in model.nodes() for spot in model.checks_drawn(node) if spot.sprite in KILL_ROOMS_BY_SPRITE]
+    return [spot for spot in spots if room is None or KILL_ROOMS_BY_SPRITE[spot.sprite] == room]
 
 
-def test_a_click_on_an_enemy_beside_a_check_is_on_the_enemy_however_far_out_the_view_is(window, app):
-    room = "Hyrule Dungeon Armory Boomerang"  # its enemy is the one that drops a key
-    window.select_tab("Hyrule_Castle")
-    page = window.pages["Hyrule_Castle"]
-    page.model.add_tile(KILL_ROOMS[room].tile, has_been_lit=True)
-    window.tracker.set_option("enemy_shuffle", True)
-    page.fit_view()
-    app.processEvents()
-    # Far out, a check is clicked from further off than its square reaches
-    page.view.zoom_at(page.view.rect().center(), 0.5 / page.view.zoom())
-    node, spot = next((n, s) for n in page.model.nodes() for s in page.model.enemy_spots(n) if s.room == room)
-    x, y = page.model.pos[node]
-    assert page.hit_at(At(page.view.mapFromScene(QPointF(x + spot.x, y + spot.y)))).enemy == (room, spot.number)
+def test_an_enemy_has_one_square_where_it_stands_whether_or_not_it_is_a_check():
+    def places(enemy_drop_mode):
+        model = new_model("Ganons_Tower", enemy_shuffle=True, enemy_drop_mode=enemy_drop_mode)
+        for tile in ROOMS_BY_TILE:
+            model.add_tile(tile, has_been_lit=True)
+        spots = kill_room_squares(model)
+        assert len({spot.sprite for spot in spots}) == len(spots)
+        return {spot.sprite: (spot.x, spot.y) for spot in spots}
+
+    assert places("none") == places("underworld")
+    red = KILL_ROOMS[ROOM].enemies[0]
+    assert places("none")[(KILL_ROOMS[ROOM].room, RED)] == ((red.x / 512 - 0.5) * THUMB, (red.y / 512 - 0.5) * THUMB)
+
+
+def test_the_square_of_a_key_is_that_of_the_enemy_that_drops_it():
+    room = "Hyrule Dungeon Armory Boomerang"
+    model = new_model("Hyrule_Castle", enemy_shuffle=True)
+    model.add_tile(KILL_ROOMS[room].tile, has_been_lit=True)
+    (spot,) = kill_room_squares(model, room)
+    key = drawing.check_square(model, spot).picture
+    assert spot.name == "Hyrule Castle - Boomerang Guard Key Drop" and key == drawing.CHECK_PICTURES["enemy"]
+    # Once its kind is picked it has the enemy's picture
+    pick_kind(model, room, spot.sprite[1], "Stalfos")
+    (spot,) = kill_room_squares(model, room)
+    assert drawing.check_square(model, spot).picture == drawing.Picture("enemy", "Stalfos")
 
 
 def test_a_way_of_killing_that_takes_more_magic_than_one_bar_takes_enough_magic():
@@ -163,7 +167,7 @@ def test_a_kill_rooms_way_out_takes_killing_the_enemies_it_has():
 def test_without_enemies_shuffled_an_enemys_square_is_of_its_kind_in_the_original_game():
     model = mimic_room("PoD Mimics 1 SW")
     drop = ENEMY_DROPS[(KILL_ROOMS[ROOM].room, RED)]
-    assert drawing.check_picture(model.drop_spot(drop, 0.0, 0.0)) == drawing.Picture("enemy", "RedMimic")
+    assert drawing.check_square(model, model.drop_spot(drop, 0.0, 0.0)).picture == drawing.Picture("enemy", "RedMimic")
     hold(model, frozenset({"Fighter Sword"}))
     assert model.check_state(drop.name) is CheckState.BLOCKED
     hold(model, frozenset({"Bow"}))
@@ -254,11 +258,9 @@ def test_an_enemy_is_named_on_hover_and_its_kind_picked_by_clicking(window, app,
     window.tracker.set_option("enemy_shuffle", True)
     page.fit_view()
     app.processEvents()
-    node = next(n for n in page.model.nodes() if any(spot.room == ROOM for spot in page.model.enemy_spots(n)))
     # A green one: the red one stands under a door's dot
-    green = KILL_ROOMS[ROOM].enemies[1].number
-    sprite = (KILL_ROOMS[ROOM].room, green)
-    spot = next(spot for spot in page.model.enemy_spots(node) if (spot.room, spot.number) == (ROOM, green))
+    sprite = (KILL_ROOMS[ROOM].room, KILL_ROOMS[ROOM].enemies[1].number)
+    node, spot = next((n, s) for n in page.model.nodes() for s in page.model.checks_drawn(n) if s.sprite == sprite)
     x, y = page.model.pos[node]
     on_it = page.view.mapFromScene(QPointF(x + spot.x, y + spot.y))
     viewport = page.view.viewport()
@@ -269,26 +271,23 @@ def test_an_enemy_is_named_on_hover_and_its_kind_picked_by_clicking(window, app,
         asked.append(True)
         return NA
 
-    # A click picks its kind, and a right click goes back to not known
+    # A right click picks its kind
     asked = []
     monkeypatch.setattr(window, "pick_enemy", pick_enemy)
-    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=on_it)
+    QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=on_it)
     kinds = window.tracker.progress.enemy_kinds
     assert kinds == {sprite: NA}
     page.set_hover(page.hit_at(At(on_it)))
     assert page.status.text() == f"{ROOM}: {NA}"
-    QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=on_it)
-    assert kinds == {}
 
     # In any other seed the enemy there is the original game's, which no click changes
-    window.tracker.set_enemy_kind(*sprite, "Stalfos")
     window.tracker.set_option("enemy_shuffle", False)
     page.set_hover(page.hit_at(At(on_it)))
     assert page.status.text() == f"{ROOM}: GreenEyegoreMimic"
     asked.clear()
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=on_it)
     QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=on_it)
-    assert not asked and kinds == {sprite: "Stalfos"}
+    assert not asked and kinds == {sprite: NA}
 
 
 def test_without_enemies_shuffled_the_original_enemies_that_cannot_be_killed_are_drawn():
@@ -296,8 +295,7 @@ def test_without_enemies_shuffled_the_original_enemies_that_cannot_be_killed_are
     model.add_tile(KILL_ROOMS[ROOM].tile, has_been_lit=True)
 
     def drawn():
-        spots = [spot for node in model.nodes() for spot in model.enemy_spots(node) if spot.room == ROOM]
-        return [(spot.kind, drawing.enemy_square(model, spot).picture) for spot in spots]
+        return [(spot.enemy, drawing.check_square(model, spot).picture) for spot in kill_room_squares(model, ROOM)]
 
     # The game draws the kind as a mimic in this room, and as an Eyegore in Eastern Palace
     red, green = (("RedEyegoreMimic", drawing.Picture("enemy", "RedMimic")), ("GreenEyegoreMimic", drawing.Picture("enemy", "GreenMimic")))
@@ -315,18 +313,20 @@ def test_the_enemies_on_screen_change_when_the_items_held_do(window, app):
     page.model.add_tile(KILL_ROOMS[ROOM].tile, has_been_lit=True)
     page.rebuild()
     app.processEvents()
-    node = next(n for n in page.model.nodes() if page.model.enemy_spots(n))
+    node = next(n for n in page.model.nodes() if any(spot.sprite in KILL_ROOMS_BY_SPRITE for spot in page.model.checks_drawn(n)))
 
     def on_screen():
-        return [page.map_tab.enemy_square(enemy).picture.name for enemy in page._doors[node].enemies]
+        return [drawing.check_square(page.model, spot).picture for spot in page._doors[node].checks if spot.sprite in KILL_ROOMS_BY_SPRITE]
 
-    assert on_screen() == ["RedMimic", "GreenMimic", "GreenMimic"]
+    red, green = drawing.Picture("enemy", "RedMimic"), drawing.Picture("enemy", "GreenMimic")
+
+    assert on_screen() == [red, green, green]
     window.tracker.set_held(frozenset({"Fighter Sword"}), {})
-    assert on_screen() == ["RedMimic"]
+    assert on_screen() == [red]
     window.tracker.set_held(frozenset({"Fighter Sword", "Bow"}), {})
     assert on_screen() == []
     window.tracker.set_held(frozenset(), {})
-    assert on_screen() == ["RedMimic", "GreenMimic", "GreenMimic"]
+    assert on_screen() == [red, green, green]
 
 
 def test_the_enemy_picker_has_every_kind_na_and_clear(window):

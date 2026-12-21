@@ -11,7 +11,6 @@ from gui.Doors.logic import BEAT_AGAHNIM
 from gui.Doors.mouse import Hit
 from gui.Doors.rooms import SUPERTILES, Node
 from gui.Doors.tracker import YES
-from gui.Doors.style import CHECK_COLLECTED
 from support import grow, hold, new_tracker, next_link, open_doors, positions
 
 
@@ -66,20 +65,43 @@ def test_a_click_on_agahnim_in_his_room_marks_him_beaten_and_a_right_click_takes
     assert BEAT_AGAHNIM not in progress.items
 
 
-def test_an_enemys_kind_is_picked_by_clicking_only_in_a_seed_with_enemies_shuffled():
-    room = "PoD Mimics 1"
-    enemy = (room, KILL_ROOMS[room].enemies[0].number)
-    dungeon = a_map("Palace_of_Darkness", picks=["Stalfos"])
-    hit = Hit(node=Node(*KILL_ROOMS[room].tile), enemy=enemy)
+def test_an_enemys_kind_is_picked_by_a_right_click_only_in_a_seed_with_enemies_shuffled():
+    room = KILL_ROOMS["PoD Mimics 1"]
+    enemy = (room.room, room.enemies[0].number)
+    dungeon = a_map("Palace_of_Darkness", picks=["Stalfos", mouse.CLEAR])
+    hit = Hit(node=Node(*room.tile), enemy=enemy)
     kinds = dungeon.tracker.progress.enemy_kinds
-    click(dungeon, hit)
+    right_click(dungeon, hit)
     assert kinds == {} and dungeon.tracker.ui.offered == []
 
     dungeon.tracker.set_option("enemy_shuffle", True)
+    right_click(dungeon, hit)
+    assert kinds == {enemy: "Stalfos"}
+    # An enemy that is no check has nothing for a click to collect
     click(dungeon, hit)
-    assert kinds == {(KILL_ROOMS[room].room, enemy[1]): "Stalfos"}
+    assert kinds == {enemy: "Stalfos"} and dungeon.tracker.progress.collected == set()
     right_click(dungeon, hit)
     assert kinds == {}
+
+
+def test_a_collected_enemy_that_a_kill_room_keeps_drawn_is_taken_back_by_a_right_click_on_the_same_square():
+    room = KILL_ROOMS["PoD Mimics 1"]
+    dungeon = a_map("Palace_of_Darkness")
+    tracker, model = dungeon.tracker, dungeon.model
+    model.add_tile(room.tile, has_been_lit=True)
+    for option, value in (("enemy_drop_mode", "underworld"), ("enemy_shuffle", True), ("hide_cleared", True)):
+        tracker.set_option(option, value)
+
+    def squares():
+        return {spot.sprite: (spot.name, spot.x, spot.y) for node in model.nodes() for spot in model.checks_drawn(node) if spot.sprite is not None}
+
+    before = squares()
+    sprite = (room.room, room.enemies[0].number)
+    hit = Hit(node=Node(*room.tile), check=before[sprite][0], enemy=sprite)
+    click(dungeon, hit)
+    assert tracker.progress.collected == {hit.check} and squares() == before
+    right_click(dungeon, hit)
+    assert tracker.progress.collected == set() and tracker.ui.offered == []
 
 
 def test_with_enemies_shuffled_a_right_click_on_an_enemys_square_picks_its_kind_until_it_is_collected():
@@ -95,23 +117,27 @@ def test_with_enemies_shuffled_a_right_click_on_an_enemys_square_picks_its_kind_
         return next(spot for node in model.nodes() for spot in model.checks_drawn(node) if spot.name == drop.name)
 
     drop = next(drop for drop in DROPS[tile] if drop.kind == "enemy")
-    hit = Hit(node=Node(*tile), check=drop.name)
+    hit = Hit(node=Node(*tile), check=drop.name, enemy=(drop.room, drop.slot))
     counted = len(tracker.drop_checks(tile))
-    assert drawing.check_picture(square()) == drawing.SKULL_ICON
+
+    def look():
+        return drawing.check_square(model, square())
+
+    assert look().picture == drawing.SKULL_ICON
 
     # A kind that drops: the square has its picture, and is blocked until the player can kill it
     right_click(dungeon, hit)
     assert tracker.progress.enemy_kinds == {(drop.room, drop.slot): "Stalfos"}
-    assert drawing.check_picture(square()) == drawing.Picture("enemy", "Stalfos")
-    assert drawing.check_style(model, square()) != CHECK_COLLECTED and len(tracker.drop_checks(tile)) == counted
-    # One that drops nothing is no check: drawn as a collected one, not counted, and no click collects it
+    assert look().picture == drawing.Picture("enemy", "Stalfos")
+    assert not model.is_cleared(square()) and len(tracker.drop_checks(tile)) == counted
+    # One that drops nothing is no check: done with, not counted, and no click collects it
     right_click(dungeon, hit)
-    assert drawing.check_style(model, square()) == CHECK_COLLECTED and len(tracker.drop_checks(tile)) == counted - 1
+    assert model.is_cleared(square()) and len(tracker.drop_checks(tile)) == counted - 1
     click(dungeon, hit)
     assert tracker.progress.collected == set()
     # Clear is back to not known
     right_click(dungeon, hit)
-    assert tracker.progress.enemy_kinds == {} and drawing.check_picture(square()) == drawing.SKULL_ICON
+    assert tracker.progress.enemy_kinds == {} and look().picture == drawing.SKULL_ICON
 
     # Once collected, a right click takes that back, as on any check
     click(dungeon, hit)

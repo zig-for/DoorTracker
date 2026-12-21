@@ -27,7 +27,7 @@ from ALttPDoorRandomizer.BaseClasses import PotFlags, PotItem  # noqa: E402
 def test_every_check_is_drawn_on_exactly_one_part_of_its_supertile():
     model = new_model()
     for tile, names in CHECKS_BY_TILE.items():
-        drawn = [spot.name for part in range(SPLIT.part_count(tile)) for spot in model.check_spots(Node(*tile, part))]
+        drawn = [spot.name for part in range(SPLIT.part_count(tile)) for spot in model.check_spots(Node(*tile, part)) if spot.name is not None]
         assert sorted(drawn) == sorted(names), tile
 
 
@@ -633,10 +633,10 @@ def test_a_pot_the_seed_makes_a_check_has_a_square_in_its_room_that_a_click_coll
     assert pots <= spots().keys()
     name = min(pots)
     node, spot = spots()[name]
-    assert spot.kind == "pot drop" and drawing.check_picture(spot) == drawing.POT_ICON
+    assert spot.kind == "pot drop" and drawing.check_square(model, spot).picture == drawing.POT_ICON
     assert any(left <= spot.x <= right and top <= spot.y <= bottom for left, top, right, bottom in model.pieces(node))
     asyncio.run(dungeon.mouse.left_click(Hit(node=node, check=name)))
-    assert name in tracker.progress.collected and drawing.check_style(model, spot) == CHECK_COLLECTED
+    assert name in tracker.progress.collected and drawing.check_square(model, spot).fill == CHECK_COLLECTED.fill
 
 
 def test_a_dungeons_counts_have_the_pots_and_enemies_that_are_checks():

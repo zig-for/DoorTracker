@@ -440,31 +440,26 @@ class Page:
         return {**dataclasses.asdict(box), "entrance": outside.entrance, "surroundings": overworld.preview_in_world_file(outside.surroundings)}
 
     def _squares(self, node: Node) -> list[dict]:
-        """The squares on a node, in the order they are drawn: its checks, with their name, then its kill rooms'
-        enemies that are no check, with their kill room and number as "enemy"."""
-        model = self.model
-
-        def square(x: float, y: float, look: drawing.Square, text: str) -> dict:
-            return {
-                "x": x,
-                "y": y,
-                "fill": look.fill,
-                "edge": look.outline,
-                "picture": picture_path(look.picture),
-                "pictureHeight": look.picture_height,
-                "pictureOpacity": look.picture_opacity,
-                "text": text,
-            }
-
-        checks = [
-            {"name": check.name, **square(check.x, check.y, drawing.check_square(model, check), hover.check_text(model.progress, check.name))}
-            for check in model.checks_drawn(node)
-        ]
-        enemies = [
-            {"enemy": [enemy.room, enemy.number], **square(enemy.x, enemy.y, self.map.enemy_square(enemy), hover.enemy_text(enemy))}
-            for enemy in model.enemy_spots(node)
-        ]
-        return checks + enemies
+        """The squares on a node, in the order they are drawn: of its checks and its enemies. name and enemy are
+        CheckSpot's name and sprite, which a click on the square is told by."""
+        model, squares = self.model, []
+        for spot in model.checks_drawn(node):
+            look = drawing.check_square(model, spot)
+            squares.append(
+                {
+                    "name": spot.name,
+                    "enemy": spot.sprite,
+                    "x": spot.x,
+                    "y": spot.y,
+                    "fill": look.fill,
+                    "edge": look.outline,
+                    "picture": picture_path(look.picture),
+                    "pictureHeight": look.picture_height,
+                    "pictureOpacity": look.picture_opacity,
+                    "text": hover.square_text(model.progress, spot),
+                }
+            )
+        return squares
 
     def _plates(self, node: Node) -> list[dict]:
         """The plates on a node: its bosses."""
@@ -528,11 +523,9 @@ class Page:
             return Hit(edge=self.edges[found["link"]]), node
         if "boss" in found:
             return Hit(node=node, boss=(found["boss"][0], found["boss"][1])), node
-        if "enemy" in found:
-            return Hit(node=node, enemy=(found["enemy"][0], found["enemy"][1])), node
-        if "check" in found:
-            return Hit(node=node, check=found["check"]), node
-        return Hit(node=node), node
+        # A square has a check, an enemy or both
+        enemy = found.get("enemy")
+        return Hit(node=node, check=found.get("check"), enemy=None if enemy is None else (enemy[0], enemy[1])), node
 
     def press(self, found: str) -> None:
         """Called by page.js on pointerdown. found: page.js's hit, as JSON. release() acts on the map that was shown

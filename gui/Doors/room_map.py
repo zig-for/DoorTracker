@@ -16,12 +16,12 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from gui.Doors.checks import Drop, is_check_drawn
-from gui.Doors.kill_rooms import drops_nothing, kind_of
+from gui.Doors.kill_rooms import drops_nothing, kind_at
 from gui.Doors.logic import Progress
 from gui.Doors.rooms import MIRROR_ROUTE, Box, Node
 
 if TYPE_CHECKING:
-    from gui.Doors.graph_model import BossSpot, EnemySpot, Player, RepulsionShape
+    from gui.Doors.graph_model import BossSpot, Player, RepulsionShape
 
 
 class DoorState(Enum):
@@ -39,16 +39,25 @@ class DoorDot:
     y: float
 
 
+ENEMY_DROP = "enemy drop"  # the CheckSpot.kind of an enemy that drops no key
+
+
 @dataclass(frozen=True)
 class CheckSpot:
-    name: str  # in gui/Doors/checks.py
+    """A square on a room: a check's, or an enemy's. An enemy has one square whatever it is: a check, one a kill
+    room has to be cleared of, or both. What it is changes how the square is drawn, not which square it is."""
+
+    name: str | None  # the check, in gui/Doors/checks.py. None for an enemy that is no check in the seed
     x: float  # relative to the node's centre, world units
     y: float
     # What its square has a picture of (drawing.check_picture): "pot" for a key in a pot, "enemy" for a key an enemy
-    # drops, "big key" for a big key one drops, "pot drop" and "enemy drop" for a pot and an enemy that the seed
-    # makes a check of. Any other kind has no picture
+    # drops, "big key" for a big key one drops, "pot drop" for a pot that the seed makes a check of, and ENEMY_DROP.
+    # Any other kind has no picture
     kind: str
-    enemy: str | None = None  # for an "enemy drop": the enemy's kind, as kill_rooms.kind_of has it
+    # For an enemy whose kind the tracker follows, one that can be a check or is a kill room's: its room and its
+    # place in the room's list of sprites, and its kind as kill_rooms.kind_at has it
+    sprite: tuple[int, int] | None = None
+    enemy: str | None = None
 
 
 class CheckState(Enum):
@@ -188,15 +197,41 @@ class RoomMap:
 
     def drop_spot(self, drop: Drop, x: float, y: float) -> CheckSpot:
         """The square of a pot or an enemy that is a check. x, y: relative to its node's centre, world units."""
-        return CheckSpot(drop.name, x, y, f"{drop.kind} drop", kind_of(drop, self.settings, self.progress))
+        if drop.kind == "enemy":
+            return self.enemy_spot(drop.name, x, y, ENEMY_DROP, (drop.room, drop.slot))
+        return CheckSpot(drop.name, x, y, "pot drop")
+
+    def enemy_spot(self, name: str | None, x: float, y: float, kind: str, sprite: tuple[int, int]) -> CheckSpot:
+        """The square of an enemy. The arguments are CheckSpot's."""
+        return CheckSpot(name, x, y, kind, sprite, kind_at(*sprite, self.settings, self.progress))
 
     def is_cleared(self, spot: CheckSpot) -> bool:
         """Whether a check is done with: collected, or an enemy of a kind that drops nothing."""
-        return spot.name in self.progress.collected or (spot.enemy is not None and drops_nothing(spot.enemy))
+        drops_none = spot.kind == ENEMY_DROP and spot.enemy is not None and drops_nothing(spot.enemy)
+        return spot.name in self.progress.collected or drops_none
+
+    def is_enemy_to_kill(self, spot: CheckSpot) -> bool:
+        """Whether a square is drawn for a kill room's enemy, whether or not it is a check too. On a map with no
+        kill rooms, none is."""
+        return False
+
+    def is_unkilled(self, spot: CheckSpot) -> bool:
+        """Whether a square is of a kill room's enemy that the player's items do not kill."""
+        return False
+
+    def is_drawn_as_check(self, spot: CheckSpot) -> bool:
+        """Whether a square is drawn as a check's. An enemy's is until its check is done with, and after that if no
+        kill room has it drawn as its own."""
+        return spot.name is not None and not (self.is_cleared(spot) and self.is_enemy_to_kill(spot))
 
     def checks_drawn(self, node: Node) -> list[CheckSpot]:
-        """Those of a node's checks that have a square: see is_check_drawn."""
-        return [spot for spot in self.check_spots(node) if is_check_drawn(self.settings, self.is_cleared(spot))]
+        """Those of a node's checks and enemies that have a square: a check by is_check_drawn, and an enemy as well
+        while is_enemy_to_kill."""
+        return [
+            spot
+            for spot in self.check_spots(node)
+            if (spot.name is not None and is_check_drawn(self.settings, self.is_cleared(spot))) or self.is_enemy_to_kill(spot)
+        ]
 
     def check_state(self, name: str) -> CheckState:
         raise NotImplementedError
@@ -204,5 +239,3 @@ class RoomMap:
     def boss_spots(self, node: Node) -> list[BossSpot]:
         return []
 
-    def enemy_spots(self, node: Node) -> list[EnemySpot]:
-        return []

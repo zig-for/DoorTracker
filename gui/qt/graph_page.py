@@ -42,7 +42,7 @@ from gui.Doors import drawing, hover, mouse, overworld, pictures
 from gui.Doors.drawing import BOSS_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, View
-from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckSpot, EnemySpot
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckSpot
 from gui.Doors.room_map import DoorOutside, RoomMap
 from gui.Doors.rooms import MIRROR_ROUTE, EdgeKind, Node, Tile, supertile
 from gui.Doors.style import (
@@ -641,23 +641,15 @@ class DoorsItem(QGraphicsItem):
 
     @property
     def checks(self) -> list[CheckSpot]:
-        """The checks drawn here. Asked each time, as which are goes by the settings and by what is collected."""
+        """The squares drawn here, of checks and enemies. Asked each time, as which are goes by the settings, by
+        what is collected and by the items held."""
         return self.page.model.checks_drawn(self.node)
-
-    @property
-    def enemies(self) -> list[EnemySpot]:
-        """The kill room enemies drawn here. Asked each time, as which are shown goes by the items held."""
-        return self.page.model.enemy_spots(self.node)
 
     def paint(self, painter, option, widget=None):
         page = self.page
-        # Checks are squares, under the door dots: green to find, red when the player's items do not get it,
-        # hollow when the map does not lead to it yet, grey once collected
+        # Checks and enemies are squares, under the door dots: see drawing.check_square
         for check in self.checks:
             self._paint_square(painter, check.x, check.y, drawing.check_square(page.model, check))
-        # A kill room's enemies that are no check have squares too
-        for enemy in self.enemies:
-            self._paint_square(painter, enemy.x, enemy.y, page.map_tab.enemy_square(enemy))
         self._paint_plates(painter)
         for dot in self.dots:
             look = drawing.door_look(page.model, dot.door, dot.door == page.map_tab.selected_door)
@@ -1314,13 +1306,9 @@ class GraphPage(QWidget):
                 if abs(scene_pos.x() - x - boss.x) <= BOSS_SIZE / 2 and abs(scene_pos.y() - y - boss.y) <= BOSS_SIZE / 2:
                     return Hit(node=node, boss=boss.tile)
             reach = max(CHECK_SIZE / 2, 5 / self.view.zoom())
-            # The enemies' squares are drawn after the checks'
-            for enemy in reversed(self._doors[node].enemies):
-                if abs(scene_pos.x() - x - enemy.x) <= reach and abs(scene_pos.y() - y - enemy.y) <= reach:
-                    return Hit(node=node, enemy=(enemy.room, enemy.number))
             for check in reversed(self._doors[node].checks):
                 if abs(scene_pos.x() - x - check.x) <= reach and abs(scene_pos.y() - y - check.y) <= reach:
-                    return Hit(node=node, check=check.name)
+                    return Hit(node=node, check=check.name, enemy=check.sprite)
         return hit
 
     # ------------------------------------------------------------------- mouse
@@ -1418,14 +1406,12 @@ class GraphPage(QWidget):
             focus = self._focus
         elif hit.node is not None:
             node = hit.node
-            if hit.check is not None:
-                text = hover.check_text(model.progress, hit.check)
+            if hit.check is not None or hit.enemy is not None:
+                (spot,) = [spot for spot in self._doors[node].checks if (spot.name, spot.sprite) == (hit.check, hit.enemy)]
+                text = hover.square_text(model.progress, spot)
             elif hit.boss is not None:
                 (boss,) = [boss for boss in model.boss_spots(node) if boss.tile == hit.boss]
                 text = hover.boss_text(model.progress, boss)
-            elif hit.enemy is not None:
-                (enemy,) = [enemy for enemy in self._doors[node].enemies if (enemy.room, enemy.number) == hit.enemy]
-                text = hover.enemy_text(enemy)
             else:
                 text = model.node_text(node)
             focus = node

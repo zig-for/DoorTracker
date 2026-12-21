@@ -122,6 +122,8 @@ KILL_ROOMS = _rooms()
 ROOMS_BY_TILE: dict[Tile, list[str]] = {}
 for _name, _room in KILL_ROOMS.items():
     ROOMS_BY_TILE.setdefault(_room.tile, []).append(_name)
+# An enemy, by its room and its place in the room's list of sprites -> its kill room. None is in two
+KILL_ROOMS_BY_SPRITE = {(room.room, enemy.number): name for name, room in KILL_ROOMS.items() for enemy in room.enemies}
 KILL_CHECKS = {check: name for name, room in KILL_ROOMS.items() for check in room.checks}  # check -> its kill room
 
 

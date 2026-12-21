@@ -29,12 +29,12 @@ from data.doors_data import (
 from data.doors_sprite_data import REACHABLE
 from data.worlds_data import World, dungeon_worlds
 from gui.Doors import layout, rooms, seed_settings, style
-from gui.Doors.room_map import CheckSpot, CheckState, DoorDot, DoorState, RoomLook, RoomMap
+from gui.Doors.room_map import ENEMY_DROP, CheckSpot, CheckState, DoorDot, DoorState, RoomLook, RoomMap
 from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGAHNIM_Y, BOSS_ROOMS, beating
 from gui.Doors.seed_map import OWN_BOSSES
-from gui.Doors.checks import BIG_KEY_DROPS, DROPS, DROPS_BY_NAME, ENEMY_DROPS, Drop, checks
+from gui.Doors.checks import BIG_KEY_DROPS, DROPS, DROPS_BY_NAME, Drop, checks
 from gui.Doors.options import is_drop_check
-from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing, drops_nothing, has_to_be_killed, kind_at, kind_of, killing
+from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, KILL_ROOMS_BY_SPRITE, NA, ROOMS_BY_TILE, clearing, drops_nothing, has_to_be_killed, kind_at, kind_of, killing
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
 from gui.Doors.rules import (
@@ -173,15 +173,6 @@ class Player:
 class BossSpot:
     tile: Tile  # the boss room, or Agahnim's
     boss: str | None  # None until the player picks it. bosses.AGAHNIM in his room
-    x: float  # relative to the node's centre, world units
-    y: float
-
-
-@dataclass(frozen=True)
-class EnemySpot:
-    room: str  # the kill room, in gui/Doors/kill_rooms.py
-    number: int  # the enemy's place in the room's list of sprites
-    kind: str | None  # its kind, or NA; None for one not yet picked, in a seed with enemies shuffled
     x: float  # relative to the node's centre, world units
     y: float
 
@@ -2326,52 +2317,49 @@ class GraphModel(RoomMap):
         """The numbers of a kill room's enemies that the player's items do not kill; see _unkillable."""
         return self._unkilled[room]
 
-    def enemy_spots(self, node: Node) -> list[EnemySpot]:
-        """The enemies of the kill rooms on a node that have a square of their own, each where it stands. In a
-        seed with enemies shuffled, every one; in any other, those the player's items do not kill. Not one that
-        has a square as a check, which shows it. None on a pill, or on a dark room not yet seen lit."""
-        if node in self.compact or self.is_hidden_dark(node.tile):
-            return []
-        split = self.rooms.part_count(node.tile) > 1
-        checks = self.checks_drawn(node)
-        squares = {spot.name for spot in checks}
-        reach = CHECK_SIZE / 2
-        spots = []
-        for name in ROOMS_BY_TILE.get(node.tile, ()):
-            room = KILL_ROOMS[name]
-            for enemy, kind in zip(room.enemies, self.enemy_kinds(name)):
-                drop = ENEMY_DROPS.get((room.room, enemy.number))
-                if drop is not None and drop.name in squares:
-                    continue
-                if not self.enemy_shuffle and enemy.number not in self._unkilled[name]:
-                    continue
-                # In a split supertile each is on the part it is drawn in
-                if split and self.player_node(node.tile, enemy.x, enemy.y) != node:
-                    continue
-                x, y = (enemy.x / 512 - 0.5) * THUMB, (enemy.y / 512 - 0.5) * THUMB
-                # One that drops a key stands where the key's square is: it goes beside that
-                if any(abs(check.x - x) < reach and abs(check.y - y) < reach for check in checks):
-                    x += CHECK_SIZE
-                spots.append(EnemySpot(name, enemy.number, kind, x, y))
-        return spots
+    def is_enemy_to_kill(self, spot: CheckSpot) -> bool:
+        """In a seed with enemies shuffled, of every enemy of a kill room; in any other, of those the player's
+        items do not kill."""
+        return spot.sprite in KILL_ROOMS_BY_SPRITE and (self.enemy_shuffle or self.is_unkilled(spot))
+
+    def is_unkilled(self, spot: CheckSpot) -> bool:
+        if spot.sprite is None or spot.sprite not in KILL_ROOMS_BY_SPRITE:
+            return False
+        return spot.sprite[1] in self._unkilled[KILL_ROOMS_BY_SPRITE[spot.sprite]]
 
     def check_spots(self, node: Node) -> list[CheckSpot]:
-        """The checks drawn on a node, and its pots and enemies that are checks in the seed. None on a pill, or on a
-        dark room not yet seen lit."""
+        """The checks on a node, its pots and enemies that are checks in the seed, and its kill rooms' enemies:
+        one square for each, where it stands. None on a pill, or on a dark room not yet seen lit."""
         if node in self.compact or self.is_hidden_dark(node.tile):
             return []
         split = self.rooms.part_count(node.tile) > 1
+
+        def in_node(x: int, y: int) -> tuple[float, float]:
+            return (x / 512 - 0.5) * THUMB, (y / 512 - 0.5) * THUMB
+
         spots = []
         for name in CHECKS_BY_TILE.get(node.tile, ()):
             check = checks[name]
             # A split supertile's checks each go on the part they are in
             if not split or self._check_node(name) == node:
                 kind = "big key" if name in BIG_KEY_DROPS else check["flags"][0][0]
-                spots.append(CheckSpot(name, (check["x"] / 512 - 0.5) * THUMB, (check["y"] / 512 - 0.5) * THUMB, kind))
+                sprite = check.get("sprite")
+                # A key's square is the square of the enemy that drops it
+                if sprite in KILL_ROOMS_BY_SPRITE:
+                    spots.append(self.enemy_spot(name, *in_node(check["x"], check["y"]), kind, sprite))
+                else:
+                    spots.append(CheckSpot(name, *in_node(check["x"], check["y"]), kind))
         for drop in DROPS.get(node.tile, ()):
             # In a split supertile each is on the part it is drawn in
             if self.is_drop_check(drop) and (not split or self.player_node(node.tile, drop.x, drop.y) == node):
-                spots.append(self.drop_spot(drop, (drop.x / 512 - 0.5) * THUMB, (drop.y / 512 - 0.5) * THUMB))
+                spots.append(self.drop_spot(drop, *in_node(drop.x, drop.y)))
+        with_a_square = {spot.sprite for spot in spots}
+        for name in ROOMS_BY_TILE.get(node.tile, ()):
+            room = KILL_ROOMS[name]
+            for enemy in room.enemies:
+                sprite = (room.room, enemy.number)
+                if sprite not in with_a_square and (not split or self.player_node(node.tile, enemy.x, enemy.y) == node):
+                    spots.append(self.enemy_spot(None, *in_node(enemy.x, enemy.y), ENEMY_DROP, sprite))
         return spots
 
     def _check_node(self, name: str) -> Node:

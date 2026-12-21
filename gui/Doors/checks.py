@@ -16,7 +16,7 @@ bit is listed for those as well, in case a version of the rom sets that instead.
 
 from collections.abc import Mapping
 from types import SimpleNamespace
-from typing import Any, NamedTuple, TypedDict
+from typing import Any, NamedTuple, NotRequired, TypedDict
 
 from data.new_location_data import underworld_items
 from gui.Doors.randomizer import dungeon_regions
@@ -46,6 +46,8 @@ class Check(TypedDict):
     x: int  # position in the supertile, 0..512
     y: int
     flags: list[tuple[str, int, int]]
+    # Of a key an enemy drops: the enemy's room and its place in the room's list of sprites, as Drop has them
+    sprite: NotRequired[tuple[int, int]]
 
 
 def is_check_drawn(settings: Mapping[str, Any], is_cleared: bool) -> bool:
@@ -78,16 +80,15 @@ def key_drops() -> dict[str, Check]:
             room = where
             (index,) = [k for k, pot in enumerate(PotShuffle.vanilla_pots[room]) if pot.item == PotItem.Key]
             x, y = pot_place(PotShuffle.vanilla_pots[room][index])
-            flag = ("pot", room, 0x8000 >> index)
+            found[name] = {"tile": tile_of(room), "x": x, "y": y, "flags": [("pot", room, 0x8000 >> index)]}
         else:
             # An enemy: (address, room, its place in the room's list)
             assert isinstance(where, tuple)
             _, room, index = where
             x, y = sprite_place(enemies[room][index])
             # Overlords are in the enemy list but have no bit
-            index -= sum(1 for sprite in enemies[room][:index] if sprite.sub_type == 0x07)
-            flag = ("enemy", room, 0x8000 >> index)
-        found[name] = {"tile": tile_of(room), "x": x, "y": y, "flags": [flag]}
+            bit = index - sum(1 for sprite in enemies[room][:index] if sprite.sub_type == 0x07)
+            found[name] = {"tile": tile_of(room), "x": x, "y": y, "flags": [("enemy", room, 0x8000 >> bit)], "sprite": (room, index)}
     return found
 
 

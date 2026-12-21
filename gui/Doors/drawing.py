@@ -11,10 +11,9 @@ from dataclasses import dataclass
 from data.doors_sprite_data import POT
 from gui.Doors import style
 from gui.Doors.bosses import AGAHNIM
-from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, GraphModel
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
-from gui.Doors.checks import DROPS_BY_NAME
-from gui.Doors.kill_rooms import KILL_ROOMS, has_to_be_killed, shown_as
+from gui.Doors.kill_rooms import has_to_be_killed, shown_as
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
 from gui.Doors.room_map import CheckSpot, DoorOutside, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
@@ -54,7 +53,6 @@ CHECK_PICTURES = {
     "big key": Picture("item", BIG_KEY_PICTURE),
     "pot drop": POT_ICON,
 }
-ENEMY_DROP = "enemy drop"  # the CheckSpot.kind of an enemy that the seed makes a check of
 
 
 @dataclass(frozen=True)
@@ -360,14 +358,6 @@ def player_at(model: RoomMap, drawn: Container[Node]) -> Vector | None:
     return x + (player.x / SUPERTILE - 0.5) * THUMB, y + (player.y / SUPERTILE - 0.5) * THUMB
 
 
-def check_style(model: RoomMap, check: CheckSpot) -> style.CheckStyle:
-    return style.CHECK_COLLECTED if model.is_cleared(check) else style.CHECK_STYLES[model.check_state(check.name)]
-
-
-def check_picture_opacity(model: RoomMap, check: CheckSpot) -> float:
-    return COLLECTED_OPACITY if model.is_cleared(check) else 1.0
-
-
 def check_picture_height(kind: str) -> float:
     """The height of the picture drawn in a check's square, in world units. kind: CheckSpot.kind. The picture is
     smaller than the square, so that the square's fill colour shows around it. A pot's picture is opaque, so it gets
@@ -375,18 +365,23 @@ def check_picture_height(kind: str) -> float:
     return CHECK_SIZE - 2 * (2.0 if CHECK_PICTURES.get(kind) == POT_ICON else 1.5)
 
 
-def check_picture(check: CheckSpot) -> Picture | None:
-    """The picture in a check's square: by its kind, or of the enemy it is. None for a kind that has none."""
-    if check.kind == ENEMY_DROP:
-        return enemy_kind_picture(DROPS_BY_NAME[check.name].room, check.enemy)
-    return CHECK_PICTURES.get(check.kind)
+def check_picture(model: RoomMap, check: CheckSpot) -> Picture | None:
+    """The picture in a square: by the check's kind, or of the enemy it is. None for a kind that has none. An
+    enemy that drops a key has the key while its square is a check's, until the player has picked its kind in a
+    seed with enemies shuffled."""
+    of_kind = CHECK_PICTURES.get(check.kind)
+    if check.sprite is None:
+        return of_kind
+    is_picked = model.settings["enemy_shuffle"] and check.enemy is not None
+    if of_kind is not None and model.is_drawn_as_check(check) and not is_picked:
+        return of_kind
+    return enemy_kind_picture(check.sprite[0], check.enemy)
 
 
 def enemy_kind_picture(room: int, kind: str | None) -> Picture | None:
-    """The picture of an enemy in a room, for the square of one that is a check and of a kill room's alike. A skull
-    while its kind is not known. None for N/A.
+    """The picture of an enemy in a room. A skull while its kind is not known. None for N/A.
 
-    room: the game's number for the room. kind: as kill_rooms.kind_of has it."""
+    room: the game's number for the room. kind: as kill_rooms.kind_at has it."""
     if kind is None:
         return SKULL_ICON
     shown = shown_as(room, kind)
@@ -394,18 +389,19 @@ def enemy_kind_picture(room: int, kind: str | None) -> Picture | None:
 
 
 def check_square(model: RoomMap, check: CheckSpot) -> Square:
-    look = check_style(model, check)
-    return Square(look.fill, look.outline, check_picture(check), check_picture_height(check.kind), check_picture_opacity(model, check))
-
-
-def enemy_square(model: GraphModel, enemy: EnemySpot) -> Square:
-    """The square of a kill room's enemy. Red while the enemy is in model.unkilled(enemy.room). One that need not
-    be killed has the PLATE_NA fill."""
-    killed = enemy.number not in model.unkilled(enemy.room)
-    needs_no_killing = enemy.kind is not None and not has_to_be_killed(enemy.kind)
-    fill = style.PLATE_NA if needs_no_killing else style.PLATE if killed else style.PLATE_BLOCKED
-    picture = enemy_kind_picture(KILL_ROOMS[enemy.room].room, enemy.kind)
-    return Square(fill, style.OUTLINE if killed else style.BLOCKED, picture, check_picture_height(ENEMY_DROP), 1.0)
+    """A square's look. A check's is by whether it is done with and whether the player can collect it. That of an
+    enemy drawn for its kill room (RoomMap.is_drawn_as_check says which it is) is red while the player's items do
+    not kill it, and has the PLATE_NA fill if it need not be killed."""
+    picture, height = check_picture(model, check), check_picture_height(check.kind)
+    if model.is_drawn_as_check(check):
+        assert check.name is not None
+        is_cleared = model.is_cleared(check)
+        look = style.CHECK_COLLECTED if is_cleared else style.CHECK_STYLES[model.check_state(check.name)]
+        return Square(look.fill, look.outline, picture, height, COLLECTED_OPACITY if is_cleared else 1.0)
+    is_killed = not model.is_unkilled(check)
+    needs_no_killing = check.enemy is not None and not has_to_be_killed(check.enemy)
+    fill = style.PLATE_NA if needs_no_killing else style.PLATE if is_killed else style.PLATE_BLOCKED
+    return Square(fill, style.OUTLINE if is_killed else style.BLOCKED, picture, height, 1.0)
 
 
 def boss_picture(boss: BossSpot) -> Picture:

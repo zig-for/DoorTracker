@@ -20,7 +20,7 @@ from data.worlds_data import dungeon_worlds
 from gui.Doors import caves, drawing, hover, overworld, seed_map, seed_settings, spoiler, style, view
 from gui.Doors.checks import CAVE_DROPS, DROPS, Drop, checks
 from gui.Doors.choices import CLEAR, ways_in
-from gui.Doors.graph_model import THUMB, BossSpot, Edge, EnemySpot, GraphModel, Link, TileState
+from gui.Doors.graph_model import THUMB, BossSpot, Edge, GraphModel, Link, TileState
 from gui.Doors.mouse import DungeonMouse, MapMouse
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
@@ -264,10 +264,6 @@ class MapTab[Model: RoomMap, Mouse: MapMouse]:
         """(fill, edge) colours of a boss's plate."""
         raise NotImplementedError
 
-    def enemy_square(self, enemy: EnemySpot) -> drawing.Square:
-        """The square of a kill room's enemy."""
-        raise NotImplementedError
-
 
 class CavesTab(MapTab[caves.CaveRooms, MapMouse]):
     """The Caves tab. Its camera is not kept: the caves are fitted to the view whenever the tracker starts."""
@@ -328,9 +324,6 @@ class DungeonMap(MapTab[GraphModel, DungeonMouse]):
 
     def boss_plate(self, boss: BossSpot) -> tuple[str, str]:
         return drawing.boss_plate(self.model, boss)
-
-    def enemy_square(self, enemy: EnemySpot) -> drawing.Square:
-        return drawing.enemy_square(self.model, enemy)
 
     def changed(self) -> None:
         self.tracker.ui.map_changed(self.name)

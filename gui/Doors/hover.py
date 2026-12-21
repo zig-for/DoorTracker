@@ -1,9 +1,10 @@
 """The hover text for what is under the mouse on a map. Both UIs show it above the map."""
 
 from gui.Doors.drawing import is_beaten_agahnim, one_way
-from gui.Doors.graph_model import BossSpot, Edge, EnemySpot, GraphModel
+from gui.Doors.graph_model import BossSpot, Edge, GraphModel
+from gui.Doors.kill_rooms import KILL_ROOMS_BY_SPRITE
 from gui.Doors.logic import Progress
-from gui.Doors.room_map import RoomMap
+from gui.Doors.room_map import CheckSpot, RoomMap
 from gui.Doors.rooms import ENTRANCES_BY_NODE, EdgeKind
 
 
@@ -33,12 +34,16 @@ def check_text(progress: Progress, check: str) -> str:
     return check + ("   (collected)" if check in progress.collected else "")
 
 
+def square_text(progress: Progress, spot: CheckSpot) -> str:
+    """Of a square on a room: its check, or for an enemy that is none, its kill room and its kind."""
+    if spot.name is not None:
+        return check_text(progress, spot.name)
+    assert spot.sprite is not None
+    return f"{KILL_ROOMS_BY_SPRITE[spot.sprite]}: {spot.enemy or '?'}"
+
+
 def boss_text(progress: Progress, boss: BossSpot) -> str:
     return f"Boss: {boss.boss or '?'}" + ("   (beaten)" if is_beaten_agahnim(progress, boss) else "")
-
-
-def enemy_text(enemy: EnemySpot) -> str:
-    return f"{enemy.room}: {enemy.kind or '?'}"
 
 
 def linking_text(door: str) -> str:
