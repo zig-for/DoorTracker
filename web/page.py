@@ -411,13 +411,12 @@ class Page:
             for dot in model.door_dots(node)
         ]
         look = model.room_look(node)
-        door_outside = look.way_in and overworld.door_outside_preview(self.tracker.overworld.model, look.way_in)
         return {
             "picture": None if look.plain else room_path(node.tile, look.trimmed),
             "plain": look.plain,
             "hasBorder": look.has_border,
             # For an entrance's node: the square to draw in it, as overworld.preview_in_world_file gives it, or None
-            "doorOutside": door_outside and overworld.preview_in_world_file(door_outside),
+            "doorOutside": look.outside and overworld.preview_in_world_file(look.outside.surroundings),
             "pieces": sorted(model.pieces(node), key=lambda piece: (piece[1], piece[0])),
             "colour": look.colour,
             "pale": look.pale,

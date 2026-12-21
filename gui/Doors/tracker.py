@@ -5,7 +5,6 @@ DoorsTracker.py (desktop) and web/page.py (web) each implement UI and Storage fo
 
 import argparse
 import asyncio
-import functools
 import traceback
 from collections.abc import Coroutine, Generator, Iterable, Mapping
 from contextlib import contextmanager
@@ -812,7 +811,7 @@ class Tracker:
         self._find_reach()
         for dungeon in self.maps.values():
             dungeon.model.reach_found = self.find_reach
-            dungeon.model.door_in_preview = functools.partial(overworld.door_in_preview, self.overworld.model)
+            dungeon.model.way_in_outside = self.overworld.model.way_in_outside
 
     # ---------------------------------------------------------------------- reach
 

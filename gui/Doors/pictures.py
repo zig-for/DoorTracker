@@ -81,7 +81,7 @@ def overworld(inverted: bool) -> Image.Image:
 
 
 def door_outside(preview: tuple[float, float, float], inverted: bool) -> Image.Image:
-    """The square of a world's picture that overworld.door_outside_preview gave, at the file's full size."""
+    """The square of a world's picture that overworld.surroundings_preview gave, at the file's full size."""
     world, file_left, file_top, file_side = preview_in_world_file(preview)
     picture = _read_world(world_picture_files(inverted)[world])
     return picture.crop((file_left, file_top, file_left + file_side, file_top + file_side)).convert("RGB")

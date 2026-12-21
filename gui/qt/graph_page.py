@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import drawing, hover, mouse, overworld, pictures
+from gui.Doors import drawing, hover, mouse, pictures
 from gui.Doors.drawing import BOSS_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, View
@@ -192,7 +192,7 @@ class Assets:
         self._overworld: dict[bool, QPixmap] = {}  # whether the seed is inverted -> the picture of its overworld
         # (whether the seed is inverted, (left, top, width, height) in that picture) -> that part of it
         self._overworld_tiles: dict[tuple[bool, tuple[int, int, int, int]], QPixmap] = {}
-        # (overworld.door_outside_preview's square, whether the seed is inverted, how many times the square is
+        # (overworld.surroundings_preview's square, whether the seed is inverted, how many times the square is
         # halved) -> its picture: see door_preview
         self._door_previews: dict[tuple[tuple[float, float, float], bool, int], QPixmap] = {}
 
@@ -210,7 +210,7 @@ class Assets:
         return self._overworld_tiles[place]
 
     def door_preview(self, preview: tuple[float, float, float], inverted: bool, wanted_px: float) -> QPixmap:
-        """The square of the overworld's picture that overworld.door_outside_preview gave, in a seed that is inverted
+        """The square of the overworld's picture that overworld.surroundings_preview gave, in a seed that is inverted
         or is not, for drawing wanted_px wide.
 
         The painter's own smoothing skips pixels when it shrinks a picture to under half its size. So the square is
@@ -317,7 +317,6 @@ class RoomItem(QGraphicsItem):
         self.hidden = look.hidden
         self.compact = node in model.compact
         self.plain = look.plain
-        self.way_in = look.way_in
         self.title = look.title
         self.has_border = look.has_border
         self.pinned = node in model.fixed
@@ -348,11 +347,10 @@ class RoomItem(QGraphicsItem):
             painter.fillRect(first, self.pale)
             # An entrance's node shows the surroundings of its door outside. Asked each time: the door is known
             # once the overworld's map has it
-            outside = self.page.tracker.overworld.model
-            preview = overworld.door_outside_preview(outside, self.way_in) if self.way_in else None
-            if preview is not None:
+            outside = self.page.model.room_look(self.node).outside if self.plain else None
+            if outside is not None:
                 wanted_px = first.width() * lod * painter.device().devicePixelRatioF()
-                square = self.page.assets.door_preview(preview, outside.is_inverted, wanted_px)
+                square = self.page.assets.door_preview(outside.surroundings, self.page.tracker.overworld.model.is_inverted, wanted_px)
                 # Enlarged, it is drawn with hard edges: smoothed it blurs
                 painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, wanted_px <= square.width())
                 painter.drawPixmap(first, square, QRectF(square.rect()))

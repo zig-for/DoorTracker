@@ -18,7 +18,7 @@ from typing import NamedTuple
 from data.interior_rooms import room_pieces
 from gui.Doors import style
 from gui.Doors.checks import CAVE_CHECKS, DROPS_BY_NAME, Check, Drop
-from gui.Doors.overworld import DROPS_BY_ENTRANCE, CHECKS, ENTRANCES, INTERIOR_DOORS, Entrance, Overworld, regions_of_cave, surroundings_preview
+from gui.Doors.overworld import DROPS_BY_ENTRANCE, CHECKS, ENTRANCES, INTERIOR_DOORS, Entrance, Overworld, outside_of, regions_of_cave
 from gui.Doors.overworld_reach import Reached
 from gui.Doors.room_map import THUMB, WORLD_UNITS_PER_PIXEL, CheckSpot, CheckState, DoorDot, DoorOutside, DoorState, Frame, RoomLook, RoomMap, in_node
 from gui.Doors.rooms import SUPERTILE, Box, Node, Tile, room_of, tile_of
@@ -351,6 +351,7 @@ class CaveRooms(RoomMap):
         """Work out what the map goes by: which rooms are shown and where, and what the player can get to. The
         tracker calls this when the overworld's map, the items held, the checks collected or a setting changed."""
         self.reached = self.overworld.reached()
+        self._entrances_into = self.overworld.entrances_into()
         placed = placed_caves(rooms_shown(self.overworld), self.view)[0]
         if placed is not self._placed:
             self._placed = placed
@@ -395,7 +396,7 @@ class CaveRooms(RoomMap):
     def entrance_leading_to(self, door: str) -> Entrance | None:
         """The entrance on the overworld that leads in by a door. None until it has been found, if the seed shuffles
         the entrances."""
-        return next((entrance for name, entrance in self.overworld.entrances.items() if self.overworld.leads_to(name) == door), None)
+        return self._entrances_into.get(door)
 
     def door_state(self, door: str) -> DoorState:
         """A door's dot is a linked door's once the entrance that leads in by it is found, red while the player
@@ -417,7 +418,7 @@ class CaveRooms(RoomMap):
 
     def door_outside(self, door: str) -> DoorOutside | None:
         entrance = self.entrance_leading_to(door)
-        return None if entrance is None else DoorOutside(entrance.name, surroundings_preview(entrance))
+        return None if entrance is None else outside_of(entrance)
 
     # ---------------------------------------------------------------- checks
 

@@ -86,9 +86,9 @@ class RoomLook:
     # True for the node of an entrance. It is drawn as a box in the pale colour, with no room's picture and no title:
     # the entrance's marker and name are drawn on it as a DoorIcon
     plain: bool = False
-    # For the node of an entrance, with the Exit Preview setting on: the entrance's LobbyDoor.way_in. The UI draws
-    # overworld.door_outside_preview of it in the box, where there is one
-    way_in: str | None = None
+    # For the node of an entrance, with the Exit Preview setting on: where the entrance's door is outside, once that
+    # is known. The UI draws its surroundings in the box
+    outside: DoorOutside | None = None
     has_border: bool = True  # False: no border is drawn around the room
 
 
@@ -103,10 +103,12 @@ class Frame:
 
 @dataclass(frozen=True)
 class DoorOutside:
-    """Where a door leads outside, shown while the mouse is on the door's dot."""
+    """Where a door leads outside: shown while the mouse is on the door's dot, and in the node of a dungeon's
+    entrance. overworld.outside_of gives it."""
 
     entrance: str  # the entrance on the overworld
     surroundings: tuple[float, float, float]  # overworld.surroundings_preview's square of the overworld's picture
+    door: tuple[float, float]  # where the entrance is in that square, as 0..1 fractions of its side
 
 
 class RoomMap:

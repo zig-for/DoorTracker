@@ -1206,9 +1206,9 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
 
 def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     def square(model, way_in):
-        preview = overworld.door_outside_preview(model, way_in)
-        assert preview is not None
-        return preview
+        outside = model.way_in_outside(way_in)
+        assert outside is not None
+        return outside.surroundings
 
     def middle_of_square(model, way_in):
         left, top, side = square(model, way_in)
@@ -1223,7 +1223,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     assert middle_of_square(unshuffled, thieves_town) == on_picture(ENTRANCES["Thieves Town"])
     # In a seed that shuffles the entrances, the square is of the door found to lead to the entrance
     shuffled = shuffled_overworld()
-    assert overworld.door_outside_preview(shuffled, "Swamp") is None
+    assert shuffled.way_in_outside("Swamp") is None
     shuffled.record("Chicken House", "Swamp Palace")
     assert middle_of_square(shuffled, "Swamp") == on_picture(ENTRANCES["Chicken House"])
     # A square that would go over the edge of the door's screen stays on it. Eastern Palace and the Chicken House are
@@ -1237,10 +1237,10 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     assert overworld.screen_on_picture(ENTRANCES["Eastern Palace"]) == (384, 192, 128)
     assert overworld.screen_on_picture(ENTRANCES["Chicken House"]) == (0, 192, 128)
     assert overworld.screen_on_picture(ENTRANCES["Swamp Palace"]) == (512 + 192, 448, 64)
-    # The node of an entrance on a dungeon's map names the entrance to ask for
+    # The node of an entrance on a dungeon's map has where its door is outside
     model = tracker.maps["Tower_of_Hera"].model
     (entrance_node,) = model.entrance_nodes()
-    assert model.room_look(entrance_node).way_in == "Hera"
+    assert model.room_look(entrance_node).outside == tracker.overworld.model.way_in_outside("Hera")
     # The entrance's marker is then not drawn, and a click on the node is a click on the marker
     hera = tracker.maps["Tower_of_Hera"]
     assert overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
@@ -1259,7 +1259,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     box_with_preview = model.box(entrance_node)
     tracker.set_option("exit_preview", False)
     assert swamp.port_offset(way_in_from_outside) == (0, 0)
-    assert model.room_look(entrance_node).way_in is None and model.box(entrance_node) != box_with_preview
+    assert model.room_look(entrance_node).outside is None and model.box(entrance_node) != box_with_preview
     assert not overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
     assert hera.mouse.marker_under(mouse.Hit(node=entrance_node)) == mouse.Hit(node=entrance_node)
 

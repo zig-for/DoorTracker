@@ -140,7 +140,7 @@ def test_a_door_shows_the_entrance_found_to_lead_in_by_it(tracker):
     tracker.outside_changed()
     outside = cave_map.door_outside(door)
     assert outside is not None and outside.entrance == "Kakariko Shop"
-    assert outside.surroundings == overworld.surroundings_preview(ENTRANCES["Kakariko Shop"])
+    assert outside == overworld.outside_of(ENTRANCES["Kakariko Shop"])
     assert cave_map.door_state(door) is not DoorState.UNROUTED and "Kakariko Shop" in hover.door_text(cave_map, door)
 
 

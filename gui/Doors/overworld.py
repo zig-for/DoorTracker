@@ -33,7 +33,7 @@ from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, 
 from gui.Doors.logic import BEAT_AGAHNIM, Progress, holds
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
-from gui.Doors.room_map import CHECK_SIZE, CheckState, DoorState
+from gui.Doors.room_map import CHECK_SIZE, CheckState, DoorOutside, DoorState
 from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE, WAY_IN_TEXTS
 from gui.Doors.seed_drops import SeedDrops
 from gui.Doors.seed_map import DROP_LANDINGS
@@ -85,7 +85,7 @@ ENTRANCE_ICON_SIDE = 11  # of the icon an entrance is marked with, or of its che
 LAMP_CIRCLE_FILL, LAMP_CIRCLE_MARGIN, LAMP_CIRCLE_OUTLINE = "black", 2, 2
 # The line between two entrances of a cave: its width, and the width of the edge along each side of it
 CAVE_LINE_WIDTH, CAVE_LINE_EDGE = 3, 1
-# The side of the square around an entrance's door that a dungeon's map shows: see door_outside_preview. A screen of
+# The side of the square around an entrance's door that a dungeon's map shows: see surroundings_preview. A screen of
 # the game is 64 picture pixels wide
 DOOR_PREVIEW_SIDE = 48
 # The line of a cave that can only be walked through one way has chevrons along it that point the way. How far apart
@@ -856,9 +856,22 @@ class Overworld:
         """The entrance on the overworld that leads to a way into a dungeon, by the way in's name on the dungeons'
         maps. None for any other name, and until that entrance has been found if the seed shuffles it."""
         interior = DUNGEON_WAYS_IN.get(way_in)
-        if interior is None:
-            return None
-        return next((entrance for name, entrance in self.entrances.items() if self.leads_to(name) == interior), None)
+        return None if interior is None else self.entrances_into().get(interior)
+
+    def entrances_into(self) -> dict[str, Entrance]:
+        """What an entrance leads to, as leads_to gives it -> the entrance that leads there. The first, for what
+        several lead to."""
+        found: dict[str, Entrance] = {}
+        for name, entrance in self.entrances.items():
+            leads_to = self.leads_to(name)
+            if leads_to is not None:
+                found.setdefault(leads_to, entrance)
+        return found
+
+    def way_in_outside(self, way_in: str) -> DoorOutside | None:
+        """Where a way into a dungeon is outside: outside_of what door_outside gives, and None where that is."""
+        entrance = self.door_outside(way_in)
+        return None if entrance is None else outside_of(entrance)
 
     def reset(self) -> None:
         self.found = {}
@@ -923,7 +936,7 @@ class FillPastPicture:
 
 
 def preview_in_world_file(preview: tuple[float, float, float]) -> tuple[int, int, int, int]:
-    """Where door_outside_preview's square is in the file of its world's picture: (0 for the light world's file and 1
+    """Where surroundings_preview's square is in the file of its world's picture: (0 for the light world's file and 1
     for the dark world's, left, top, side), in the file's pixels. A file is at the game's size and has the border on
     the world's outer sides: the light world's on its left, the dark world's on its right, and both above and below."""
     left, top, side = preview
@@ -946,18 +959,12 @@ def screen_on_picture(entrance: Entrance) -> tuple[float, float, float]:
     return left, top, side / GAME_PIXELS_PER_PICTURE_PIXEL
 
 
-def door_outside_preview(overworld: Overworld, way_in: str) -> tuple[float, float, float] | None:
-    """The square of the overworld's picture that a dungeon's map draws in the node of one of its entrances: the
-    surroundings of the entrance's door outside. (left, top, side) in picture pixels. None where door_outside is.
-
-    The door is in the middle of the square, unless that would take the square over the edge of the screen the door
-    is on: the square shows nothing of the screens next to it."""
-    entrance = overworld.door_outside(way_in)
-    return None if entrance is None else surroundings_preview(entrance)
-
-
 def surroundings_preview(entrance: Entrance) -> tuple[float, float, float]:
-    """The square of the overworld's picture with the surroundings of an entrance: see door_outside_preview."""
+    """The square of the overworld's picture with the surroundings of an entrance, which a map of rooms draws for a
+    door that leads out by it. (left, top, side) in picture pixels.
+
+    The entrance is in the middle of the square, unless that would take the square over the edge of the screen the
+    entrance is on: the square shows nothing of the screens next to it."""
     x, y = picture_point(entrance.in_dark_world, entrance.x, entrance.y)
     screen_left, screen_top, screen_side = screen_on_picture(entrance)
     left = min(max(x - DOOR_PREVIEW_SIDE / 2, screen_left), screen_left + screen_side - DOOR_PREVIEW_SIDE)
@@ -965,15 +972,11 @@ def surroundings_preview(entrance: Entrance) -> tuple[float, float, float]:
     return left, top, DOOR_PREVIEW_SIDE
 
 
-def door_in_preview(overworld: Overworld, way_in: str) -> tuple[float, float] | None:
-    """Where the door is in door_outside_preview's square, as 0..1 fractions of the square's side. None where that
-    is."""
-    preview, entrance = door_outside_preview(overworld, way_in), overworld.door_outside(way_in)
-    if preview is None or entrance is None:
-        return None
-    left, top, side = preview
+def outside_of(entrance: Entrance) -> DoorOutside:
+    """What a map of rooms shows of the overworld for a door that leads out by an entrance."""
+    left, top, side = surroundings_preview(entrance)
     x, y = picture_point(entrance.in_dark_world, entrance.x, entrance.y)
-    return (x - left) / side, (y - top) / side
+    return DoorOutside(entrance.name, (left, top, side), ((x - left) / side, (y - top) / side))
 
 
 def marker_is_hidden(overworld: Overworld, model: GraphModel, door: str) -> bool:

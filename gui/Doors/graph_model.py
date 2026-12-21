@@ -27,7 +27,7 @@ from data.doors_data import (
 from data.doors_sprite_data import REACHABLE
 from data.worlds_data import World, dungeon_worlds
 from gui.Doors import layout, rooms, seed_settings, style
-from gui.Doors.room_map import THUMB, CheckSpot, CheckState, DoorDot, DoorState, RoomLook, RoomMap, in_node
+from gui.Doors.room_map import THUMB, CheckSpot, CheckState, DoorDot, DoorOutside, DoorState, RoomLook, RoomMap, in_node
 from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGAHNIM_Y, BOSS_ROOMS, beating
 from gui.Doors.seed_drops import SeedDrops
 from gui.Doors.seed_map import OWN_BOSSES
@@ -101,7 +101,7 @@ JOIN_GAP = 4  # gap between joined rooms
 ENTRANCE_BOX: Box = (-14.0, -14.0, 14.0, 16.0)  # the node of an entrance: its marker, a square or a triangle, with a margin
 ENTRANCE_NAME: Box = (-30.0, 16.0, 30.0, 30.0)  # where an entrance's name is drawn, under its node
 # With the Exit Preview setting on, the node of an entrance is a square that shows the surroundings of the entrance's
-# door outside, where that door is known (overworld.door_outside_preview), with the door in the middle
+# door outside, where that door is known (RoomLook.outside), with the door in the middle
 PREVIEW_ENTRANCE_BOX: Box = (-28.0, -28.0, 28.0, 28.0)
 # The centre of the entrance's marker in that node: in its lower half, so that the door outside shows above it. Its
 # name is as far under the marker as in a node without a preview
@@ -252,10 +252,9 @@ class GraphModel(RoomMap):
         self.ways_in_joined: dict[str, frozenset[str]] = {}
         # Called whenever _find_reach has run. The tracker sets it, to work out what that changes outside the dungeon
         self.reach_found: Callable[[], None] | None = None
-        # Way into the dungeon, by an entrance's way_in -> where its door outside is in the picture of its
-        # surroundings that the entrance's node shows, as 0..1 fractions of the picture's side. None where
-        # overworld.door_outside_preview is. The tracker sets it
-        self.door_in_preview: Callable[[str], tuple[float, float] | None] | None = None
+        # Way into the dungeon, by an entrance's way_in -> where its door is outside, which the entrance's node
+        # shows. None until that is known. The tracker sets it, to Overworld.way_in_outside
+        self.way_in_outside: Callable[[str], DoorOutside | None] = lambda way_in: None
         self.reset()
 
     @property
@@ -1620,8 +1619,8 @@ class GraphModel(RoomMap):
     def room_look(self, node: Node) -> RoomLook:
         if node in ENTRANCES_BY_NODE:
             colour = style.dungeon_colour(self.dungeon_name)
-            way_in = self.entrance_nodes()[node].way_in if self.settings.get("exit_preview") else None
-            return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, way_in=way_in)
+            outside = self.way_in_outside(self.entrance_nodes()[node].way_in) if self.settings.get("exit_preview") else None
+            return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, outside=outside)
         hidden = self.is_hidden_dark(node.tile)
         colour = style.dungeon_colour(supertile(node.tile).dungeon)
         trimmed = bool(self.settings.get("trim_rooms")) and has_dead_rooms(node.tile)
@@ -1641,13 +1640,13 @@ class GraphModel(RoomMap):
         """Door position relative to its node's centre, world units."""
         node = self.rooms.node(door)
         entrance = self.entrance_nodes().get(node)
-        if entrance is not None and self.door_in_preview is not None and self.settings.get("exit_preview"):
+        if entrance is not None and self.settings.get("exit_preview"):
             # The way in from outside is on the door in the picture of its surroundings, which is not always in
             # the picture's middle
-            in_preview = self.door_in_preview(entrance.way_in)
-            if in_preview is not None:
+            outside = self.way_in_outside(entrance.way_in)
+            if outside is not None:
                 left, top, right, bottom = self.box(node)
-                return left + in_preview[0] * (right - left), top + in_preview[1] * (bottom - top)
+                return left + outside.door[0] * (right - left), top + outside.door[1] * (bottom - top)
         fx, fy = door_fraction(door)
         if door in SHUFFLED_LANDINGS and self.settings.get("drop_shuffle"):
             fx, fy = SHUFFLED_LANDINGS[door].x, SHUFFLED_LANDINGS[door].y
