@@ -4,25 +4,43 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 
 from gui.Doors import caves, drawing, overworld, style
+from gui.Doors.checks import Drop
 from gui.Doors.overworld import ENTRANCES, View
 
 # A view with a panel over each of its right corners
 VIEW = View(800, 700, 130, 24, 200, 160)
 
 
-def room_with_a_check(model, view):
-    """The first room drawn that has a pot or an enemy that is a check, as placed in a view."""
-    return next(placed for placed in caves.placed_rooms(caves.rooms_shown(model), view) if caves.drop_checks(model, placed.room))
+def enemy_drawn(model, view):
+    """The first room drawn that has an enemy that is a check, as placed in a view, and that enemy."""
+    return next(
+        (placed, check)
+        for placed in caves.placed_rooms(caves.rooms_shown(model), view)
+        for check in caves.checks_drawn(model, placed.room)
+        if isinstance(check, Drop)
+    )
 
 
-def test_a_caves_rooms_are_shown_while_a_setting_makes_a_check_of_something_in_it(tracker):
+def test_a_cave_is_shown_while_it_has_a_check_or_a_setting_makes_a_check_of_something_in_it(tracker):
     model = tracker.overworld.model
-    assert caves.rooms_shown(model) == ()
+    caves_with_checks = {room.name for room in caves.ROOMS if room.checks}
+    assert {room.name for room in caves.rooms_shown(model)} == caves_with_checks
     tracker.set_option("enemy_drop_mode", "underworld")
-    caves_with_enemies = {room.name for room in caves.rooms_shown(model)}
-    assert caves_with_enemies == {room.name for room in caves.ROOMS if any(drop.kind == "enemy" for drop in room.drops)}
-    tracker.set_option("pottery_mode", "lottery")
-    assert {room.name for room in caves.rooms_shown(model)} > caves_with_enemies
+    caves_with_enemies = {room.name for room in caves.ROOMS if any(drop.kind == "enemy" for drop in room.drops)}
+    assert {room.name for room in caves.rooms_shown(model)} == caves_with_checks | caves_with_enemies
+    assert not caves_with_enemies <= caves_with_checks
+
+
+def test_hide_cleared_icons_leaves_out_collected_checks_and_caves_with_nothing_left(tracker):
+    model = tracker.overworld.model
+    tracker.set_option("hide_cleared", True)
+    (room,) = [room for room in caves.ROOMS if room.name == "Mimic Cave"]
+    (chest,) = room.checks
+    assert caves.checks_drawn(model, room) == [chest] and room in caves.rooms_shown(model)
+    tracker.set_collected(chest.name, True)
+    assert caves.checks_drawn(model, room) == [] and room not in caves.rooms_shown(model)
+    tracker.set_option("hide_cleared", False)
+    assert caves.checks_drawn(model, room) == [chest] and room in caves.rooms_shown(model)
 
 
 def test_the_rooms_are_drawn_in_the_view_clear_of_each_other_and_of_the_panels(tracker):
@@ -43,8 +61,7 @@ def test_the_rooms_are_drawn_in_the_view_clear_of_each_other_and_of_the_panels(t
 def test_a_pot_or_enemy_is_a_check_square_where_a_click_finds_it_and_grey_once_collected(tracker):
     tracker.set_option("enemy_drop_mode", "underworld")
     model = tracker.overworld.model
-    placed = room_with_a_check(model, VIEW)
-    enemy = caves.drop_checks(model, placed.room)[0]
+    placed, enemy = enemy_drawn(model, VIEW)
     point = placed.view_point(enemy)
     assert caves.spot_at(model, *point, VIEW) == enemy
     assert placed.x <= point[0] <= placed.x + placed.width and placed.y <= point[1] <= placed.y + placed.height
@@ -87,8 +104,7 @@ def test_the_desktop_tab_marks_the_enemy_clicked_collected_and_a_right_click_tak
     app.processEvents()
     page, model = window.caves_page, window.tracker.overworld.model
     assert window.tracker.shown == caves.TAB
-    placed = room_with_a_check(model, page.view())
-    enemy = caves.drop_checks(model, placed.room)[0]
+    placed, enemy = enemy_drawn(model, page.view())
     on_enemy = QPoint(*(round(length) for length in placed.view_point(enemy)))
     QTest.mouseMove(page, on_enemy)
     app.processEvents()

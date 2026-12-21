@@ -808,7 +808,8 @@ function drawCaves() {
   context.imageSmoothingEnabled = false;
   for (const check of view.checks) {
     drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
-    const image = picture(check.picture);
+    // Only a pot's or an enemy's square has a picture
+    const image = check.picture && picture(check.picture);
     if (!image) continue;
     const tall = check.picture_height, wide = tall * image.naturalWidth / image.naturalHeight;
     context.globalAlpha = check.picture_opacity;

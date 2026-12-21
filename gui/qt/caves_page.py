@@ -74,6 +74,8 @@ class CavesPage(QWidget):
             draw_map_text(painter, name)
         for check in scene.checks:
             draw_square(painter, check.x, check.y, check.side, check.fill, check.edge, check.outline)
+            if check.picture is None:
+                continue
             pixmap = self.top.assets.pixmap_of(check.picture)
             assert pixmap is not None
             tall = check.picture_height
@@ -101,7 +103,7 @@ class CavesPage(QWidget):
 
     def mousePressEvent(self, event):
         spot = self._spot_at(event.position())
-        if isinstance(spot, Drop) and event.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
+        if isinstance(spot, (caves.CaveCheck, Drop)) and event.button() in (Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton):
             # A click marks it collected, and a right click takes that back
             self.tracker.set_collected(spot.name, event.button() == Qt.MouseButton.LeftButton)
 

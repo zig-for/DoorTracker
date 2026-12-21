@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 from data.interior_rooms import room_pieces
+from data.new_location_data import underworld_items
 from gui.Doors import drawing, hover, style
 from gui.Doors.checks import Drop
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckState, DoorState
@@ -24,6 +25,7 @@ from gui.Doors.overworld import (
     CHARACTER_WIDTH,
     DIGIT_HEIGHT,
     DROPS_BY_ENTRANCE,
+    CHECKS,
     ENTRANCES,
     INTERIOR_DOORS,
     Entrance,
@@ -33,7 +35,7 @@ from gui.Doors.overworld import (
     regions_of_cave,
     surroundings_preview,
 )
-from gui.Doors.rooms import SUPERTILE, Tile, tile_of
+from gui.Doors.rooms import SUPERTILE, Tile, room_of, tile_of
 
 TAB = "Caves"  # the name of the tab
 MARGIN, CAVE_GAP = 10, 22  # around all the caves, and between two of them, in view pixels
@@ -67,11 +69,19 @@ class Door(NamedTuple):
     y: int
 
 
+class CaveCheck(NamedTuple):
+    """A check in a cave or a house that is one in every seed: a chest, or an item a person gives."""
+
+    name: str  # the randomizer's name for the location
+    x: int  # in the supertile, 0..512
+    y: int
+
+
 @dataclass(frozen=True)
 class Room:
     """One cave's part of one of the game's rooms. The game draws several rooms in one supertile: those of other
-    small caves, and rooms it does not use. The cave's are those with a pot, an enemy or a door of the cave, and
-    those a door inside the supertile joins to them."""
+    small caves, and rooms it does not use. The cave's are those with a check, a pot, an enemy or a door of the
+    cave, and those a door inside the supertile joins to them."""
 
     number: int  # the game's number for the room
     left: int  # the box around the cave's rooms drawn, in the supertile's pixels
@@ -79,6 +89,7 @@ class Room:
     width: int
     height: int
     name: str  # the cave's
+    checks: tuple[CaveCheck, ...]
     drops: tuple[Drop, ...]
     doors: tuple[Door, ...]
     pieces: tuple[tuple[int, int, int, int], ...]  # each of the cave's rooms drawn, as (left, top, width, height)
@@ -88,13 +99,13 @@ class Room:
         return tile_of(self.number)
 
 
-def _pieces(number: int, spots: Iterable[Drop | Door]) -> set[int]:
-    """The rooms drawn in a supertile that pots, enemies or doors are in, and those a door inside the supertile
-    joins to them, each by its place in room_pieces. A spot outside every room drawn is in the nearest: a door is at
-    the edge of its room. One room's box can be inside another's, and then the inner one is meant."""
+def _pieces(number: int, spots: Iterable[CaveCheck | Drop | Door]) -> set[int]:
+    """The rooms drawn in a supertile that checks, pots, enemies or doors are in, and those a door inside the
+    supertile joins to them, each by its place in room_pieces. A spot outside every room drawn is in the nearest: a
+    door is at the edge of its room. One room's box can be inside another's, and then the inner one is meant."""
     boxes, joins = room_pieces[number]
 
-    def distance_and_area(box: tuple[int, int, int, int], spot: Drop | Door) -> tuple[float, int]:
+    def distance_and_area(box: tuple[int, int, int, int], spot: CaveCheck | Drop | Door) -> tuple[float, int]:
         left, top, right, bottom = box
         return math.hypot(max(left - spot.x, 0, spot.x - right), max(top - spot.y, 0, spot.y - bottom)), (right - left) * (bottom - top)
 
@@ -112,32 +123,41 @@ def _name(entrances: list[str]) -> str:
 
 
 def _rooms() -> tuple[Room, ...]:
-    """Each cave's part of each room with a pot, an enemy or a door of the cave.
+    """Each cave's part of each room with a check, a pot, an enemy or a door of the cave.
 
-    DROPS_BY_ENTRANCE has a cave's drops under one or more of its entrances. In a room, the drops of two entrances
-    are one part if the entrances are of one cave: one can be walked to from the other, or their drops are in the
-    same room drawn."""
-    # Room -> its parts so far, each as (the entrances, the regions of their caves, the drops)
-    parts_by_room: dict[int, list[tuple[list[str], set[str], list[Drop]]]] = {}
+    A cave's checks and drops are listed under one or more of its entrances. In a room, those of two entrances are
+    one part if the entrances are of one cave: one can be walked to from the other, or they are in the same room
+    drawn."""
+    # Entrance -> what is listed under it, each with its room
+    listed: dict[str, list[tuple[int, CaveCheck | Drop]]] = {}
+    places = {name: (tile, spot) for tile, spots in underworld_items.items() for name, spot in spots.items()}
+    for check in CHECKS.values():
+        if check.entrance is not None:
+            tile, spot = places[check.name]
+            listed.setdefault(check.entrance, []).append((room_of(tile), CaveCheck(check.name, int(spot["x"]), int(spot["y"]))))
     for entrance, drops_of_entrance in DROPS_BY_ENTRANCE.items():
+        listed.setdefault(entrance, []).extend((drop.room, drop) for drop in drops_of_entrance)
+    # Room -> its parts so far, each as (the entrances, the regions of their caves, the checks and drops)
+    parts_by_room: dict[int, list[tuple[list[str], set[str], list[CaveCheck | Drop]]]] = {}
+    for entrance, listed_under_entrance in listed.items():
         regions = set(regions_of_cave(entrance))
-        for number in dict.fromkeys(drop.room for drop in drops_of_entrance):
-            entrances, drops = [entrance], [drop for drop in drops_of_entrance if drop.room == number]
+        for number in dict.fromkeys(number for number, _spot in listed_under_entrance):
+            entrances, spots = [entrance], [spot for number_of_spot, spot in listed_under_entrance if number_of_spot == number]
             parts = parts_by_room.setdefault(number, [])
-            for part in [part for part in parts if part[1] & regions or _pieces(number, part[2]) & _pieces(number, drops)]:
+            for part in [part for part in parts if part[1] & regions or _pieces(number, part[2]) & _pieces(number, spots)]:
                 parts.remove(part)
-                entrances, regions, drops = part[0] + entrances, part[1] | regions, part[2] + drops
-            parts.append((entrances, set(regions), drops))
+                entrances, regions, spots = part[0] + entrances, part[1] | regions, part[2] + spots
+            parts.append((entrances, set(regions), spots))
     regions_by_entrance = {entrance: regions_of_cave(entrance) for entrance in ENTRANCES}
-    # Cave -> its parts, each as (the room, the drops, the doors), and cave -> its entrances
-    parts_by_cave: dict[str, list[tuple[int, list[Drop], list[Door]]]] = {}
+    # Cave -> its parts, each as (the room, the checks and drops, the doors), and cave -> its entrances
+    parts_by_cave: dict[str, list[tuple[int, list[CaveCheck | Drop], list[Door]]]] = {}
     entrances_by_cave: dict[str, list[str]] = {}
     for number, parts in parts_by_room.items():
-        for entrances, regions, drops in parts:
-            # Named after every entrance of the cave, not only those its drops are listed under
+        for entrances, regions, spots in parts:
+            # Named after every entrance of the cave, not only those its checks and drops are listed under
             of_cave = [entrance for entrance in ENTRANCES if entrance in entrances or regions_by_entrance[entrance] & regions]
             cave = _name(of_cave)
-            parts_by_cave.setdefault(cave, []).append((number, drops, []))
+            parts_by_cave.setdefault(cave, []).append((number, spots, []))
             entrances_by_cave.setdefault(cave, []).extend(entrance for entrance in of_cave if entrance not in entrances_by_cave[cave])
     # The door of each of a cave's entrances is drawn too: in the part of its room, or in a part of its own
     for cave, parts in parts_by_cave.items():
@@ -153,25 +173,32 @@ def _rooms() -> tuple[Room, ...]:
             part[2].append(Door(entrance, x, y))
     rooms = []
     for cave, parts in parts_by_cave.items():
-        for number, drops, doors in parts:
-            boxes = [room_pieces[number][0][piece] for piece in sorted(_pieces(number, [*drops, *doors]))]
+        for number, spots, doors in parts:
+            boxes = [room_pieces[number][0][piece] for piece in sorted(_pieces(number, [*spots, *doors]))]
             lefts, tops, rights, bottoms = zip(*boxes, strict=True)
             left, top = min(lefts), min(tops)
             pieces = tuple((box[0], box[1], box[2] - box[0], box[3] - box[1]) for box in boxes)
-            rooms.append(Room(number, left, top, max(rights) - left, max(bottoms) - top, cave, tuple(drops), tuple(doors), pieces))
+            checks = tuple(spot for spot in spots if isinstance(spot, CaveCheck))
+            drops = tuple(spot for spot in spots if isinstance(spot, Drop))
+            rooms.append(Room(number, left, top, max(rights) - left, max(bottoms) - top, cave, checks, drops, tuple(doors), pieces))
     return tuple(rooms)
 
 
 ROOMS = _rooms()
 
 
-def drop_checks(overworld: Overworld, room: Room) -> list[Drop]:
-    return [drop for drop in room.drops if overworld.is_drop_check(drop)]
+def checks_drawn(overworld: Overworld, room: Room) -> list[CaveCheck | Drop]:
+    """What has a check's square in a room: its checks, and its pots and enemies that are checks in the seed. With
+    the Hide Cleared Icons setting on, those collected have none."""
+    checks = [*room.checks, *(drop for drop in room.drops if overworld.is_drop_check(drop))]
+    if overworld.settings["hide_cleared"]:
+        checks = [check for check in checks if check.name not in overworld.progress.collected]
+    return checks
 
 
 def rooms_shown(overworld: Overworld) -> tuple[Room, ...]:
-    """Every room of each cave that has a pot or an enemy that is a check."""
-    caves_with_checks = {room.name for room in ROOMS if drop_checks(overworld, room)}
+    """Every room of each cave that has a check's square in one of its rooms."""
+    caves_with_checks = {room.name for room in ROOMS if checks_drawn(overworld, room)}
     return tuple(room for room in ROOMS if room.name in caves_with_checks)
 
 
@@ -192,7 +219,7 @@ class PlacedRoom:
     def height(self) -> float:
         return self.room.height * self.scale
 
-    def view_point(self, spot: Drop | Door) -> tuple[float, float]:
+    def view_point(self, spot: CaveCheck | Drop | Door) -> tuple[float, float]:
         return self.x + (spot.x - self.room.left) * self.scale, self.y + (spot.y - self.room.top) * self.scale
 
 
@@ -354,7 +381,7 @@ def _door_radius(scale: float) -> float:
     return _check_side(scale) / 2
 
 
-Spot = Drop | Door  # what the mouse can be over
+Spot = CaveCheck | Drop | Door  # what the mouse can be over
 
 
 def spot_at(overworld: Overworld, x: float, y: float, view: View) -> Spot | None:
@@ -362,7 +389,7 @@ def spot_at(overworld: Overworld, x: float, y: float, view: View) -> Spot | None
     past."""
     closest: tuple[float, Spot] | None = None
     for placed in placed_rooms(rooms_shown(overworld), view):
-        spots: list[tuple[Spot, float]] = [(drop, _check_side(placed.scale) / 2) for drop in drop_checks(overworld, placed.room)]
+        spots: list[tuple[Spot, float]] = [(check, _check_side(placed.scale) / 2) for check in checks_drawn(overworld, placed.room)]
         spots += [(door, _door_radius(placed.scale)) for door in placed.room.doors]
         for spot, half_side in spots:
             spot_x, spot_y = placed.view_point(spot)
@@ -392,16 +419,16 @@ class RoomPicture:
 
 @dataclass(frozen=True)
 class CheckSquare:
-    """The square of a pot or an enemy, centred on (x, y), drawn as a check's is on a dungeon's map: green to
-    collect, red while the player cannot get to its part of the cave, grey once collected, with a pot or a skull
-    in it."""
+    """The square of a check, a pot or an enemy, centred on (x, y), drawn as a check's is on a dungeon's map: green
+    to collect, red while the player cannot get to it, grey once collected. A pot's or an enemy's has a pot or a
+    skull in it, and picture is None for any other."""
 
     x: float
     y: float
     side: float
     fill: str
     edge: str
-    picture: drawing.Picture
+    picture: drawing.Picture | None
     picture_height: float
     picture_opacity: float
     outline: float = CHECK_OUTLINE
@@ -501,15 +528,21 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
         for left, top, width, height in room.pieces:
             x, y = placed.x + (left - room.left) * placed.scale, placed.y + (top - room.top) * placed.scale
             rooms.append(RoomPicture(room.tile, (left, top, width, height), x, y, width * placed.scale, height * placed.scale))
-        for drop in drop_checks(overworld, room):
-            is_collected = drop.name in overworld.progress.collected
-            state = CheckState.OPEN if drop.region in regions_reached else CheckState.BLOCKED
+        for check in checks_drawn(overworld, room):
+            is_collected = check.name in overworld.progress.collected
+            if isinstance(check, Drop):
+                state = CheckState.OPEN if check.region in regions_reached else CheckState.BLOCKED
+            elif check.name not in reached.connected_locations:
+                state = CheckState.UNROUTED
+            else:
+                state = CheckState.OPEN if check.name in reached.locations else CheckState.BLOCKED
             colours = style.CHECK_COLLECTED if is_collected else style.CHECK_STYLES[state]
-            side = _check_side(placed.scale) + (HOT_CHECK_GROWTH if drop == under_mouse else 0)
-            picture_height = side * drawing.check_picture_height(drop.kind) / CHECK_SIZE
+            side = _check_side(placed.scale) + (HOT_CHECK_GROWTH if check == under_mouse else 0)
+            # A pot or an enemy has its picture in the square
+            picture = drawing.COUNT_PICTURES[check.kind] if isinstance(check, Drop) else None
+            picture_height = side * drawing.check_picture_height(check.kind) / CHECK_SIZE if isinstance(check, Drop) else 0.0
             picture_opacity = drawing.COLLECTED_OPACITY if is_collected else 1.0
-            picture = drawing.COUNT_PICTURES[drop.kind]
-            checks.append(CheckSquare(*placed.view_point(drop), side, colours.fill, colours.outline, picture, picture_height, picture_opacity))
+            checks.append(CheckSquare(*placed.view_point(check), side, colours.fill, colours.outline, picture, picture_height, picture_opacity))
         for door in room.doors:
             entrance = entrance_leading_to(overworld, door)
             corners = drawing.LANDING_CORNERS if ENTRANCES[door.entrance].is_hole else ()
@@ -529,8 +562,10 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
 
 
 def status_text(overworld: Overworld, spot: Spot | None) -> str:
-    """The status line's text for the pot, enemy or door under the mouse."""
+    """The status line's text for the check, pot, enemy or door under the mouse."""
     if isinstance(spot, Door):
         entrance = entrance_leading_to(overworld, spot)
         return f"{spot.entrance}: {'entrance not found' if entrance is None else f'entered from {entrance.name}'}"
-    return "" if spot is None else f"{spot.what}: {hover.check_text(overworld.progress, spot.name)}"
+    if isinstance(spot, Drop):
+        return f"{spot.what}: {hover.check_text(overworld.progress, spot.name)}"
+    return "" if spot is None else hover.check_text(overworld.progress, spot.name)

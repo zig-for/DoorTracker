@@ -662,7 +662,7 @@ class Page:
                 "boxes": [dataclasses.asdict(box) for box in scene.boxes],
                 "rooms": [{**dataclasses.asdict(room), "picture": room_path(room.tile)} for room in scene.rooms],
                 "names": [dataclasses.asdict(name) for name in scene.names],
-                "checks": [{**dataclasses.asdict(check), "picture": picture_path(check.picture)} for check in scene.checks],
+                "checks": [{**dataclasses.asdict(check), "picture": check.picture and picture_path(check.picture)} for check in scene.checks],
                 "doors": [dataclasses.asdict(door) for door in scene.doors],
                 # surroundings: the square to draw, as overworld.preview_in_world_file gives it
                 "outsidePreview": preview and {**dataclasses.asdict(preview), "surroundings": overworld.preview_in_world_file(preview.surroundings)},
@@ -689,5 +689,5 @@ class Page:
         """button: the MouseEvent.button of the click. A click marks the pot or enemy collected, and a right click
         takes that back."""
         spot = caves.spot_at(self.tracker.overworld.model, x, y, overworld.View(*view))
-        if isinstance(spot, caves.Drop) and button in (LEFT_BUTTON, RIGHT_BUTTON):
+        if isinstance(spot, (caves.CaveCheck, caves.Drop)) and button in (LEFT_BUTTON, RIGHT_BUTTON):
             self.tracker.set_collected(spot.name, button == LEFT_BUTTON)
