@@ -60,6 +60,10 @@ class CavesPage(QWidget):
         painter.fillRect(self.rect(), QColor(caves.BACKGROUND))
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         scene = caves.scene(model, self.view(), self._spot_under_mouse)
+        for box in scene.boxes:
+            painter.setPen(QPen(QColor(box.edge), box.outline))
+            painter.setBrush(QColor(box.fill))
+            painter.drawRoundedRect(QRectF(box.x, box.y, box.width, box.height), box.radius, box.radius)
         for room in scene.rooms:
             # The supertile's pixmap is of the size that suits the size drawn, and the part is cut from it
             supertile = self.top.assets.tile(room.tile, room.width * SUPERTILE / room.part[2])

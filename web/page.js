@@ -791,6 +791,15 @@ function drawCaves() {
   context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
+  for (const box of view.boxes) {
+    context.beginPath();
+    context.roundRect(box.x, box.y, box.width, box.height, box.radius);
+    context.fillStyle = box.fill;
+    context.fill();
+    context.strokeStyle = box.edge;
+    context.lineWidth = box.outline;
+    context.stroke();
+  }
   for (const room of view.rooms) {
     const supertile = picture(room.picture);
     if (supertile) context.drawImage(supertile, ...room.part, room.x, room.y, room.width, room.height);

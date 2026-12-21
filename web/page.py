@@ -659,6 +659,7 @@ class Page:
         return json.dumps(
             {
                 "background": caves.BACKGROUND,
+                "boxes": [dataclasses.asdict(box) for box in scene.boxes],
                 "rooms": [{**dataclasses.asdict(room), "picture": room_path(room.tile)} for room in scene.rooms],
                 "names": [dataclasses.asdict(name) for name in scene.names],
                 "checks": [{**dataclasses.asdict(check), "picture": picture_path(check.picture)} for check in scene.checks],

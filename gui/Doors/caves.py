@@ -36,7 +36,10 @@ from gui.Doors.overworld import (
 from gui.Doors.rooms import SUPERTILE, Tile, tile_of
 
 TAB = "Caves"  # the name of the tab
-MARGIN, CAVE_GAP = 6, 22  # around all the caves, and between two of them, in view pixels
+MARGIN, CAVE_GAP = 10, 22  # around all the caves, and between two of them, in view pixels
+# Each cave is in a box: how far the box is from the cave's name and rooms, its corners' radius, and its colours
+CAVE_BOX_PADDING, CAVE_BOX_RADIUS, CAVE_BOX_OUTLINE = 6, 5, 1
+CAVE_BOX_FILL, CAVE_BOX_EDGE = "#282020", "#6b5a5a"  # the fill is the colour around most rooms in their pictures
 CAVE_ROOM_GAP = 8  # between two rooms of one cave, in the game's pixels
 # The caves whose rooms are drawn side by side, the lowest supertile first, where the other caves' rooms on supertiles
 # next to each other are drawn edge to edge: this one's are three supertiles one above the other, of small rooms
@@ -44,7 +47,7 @@ CAVES_SIDE_BY_SIDE = frozenset({"Paradox Cave"})
 LARGEST_SCALE = 3.0  # view pixels per pixel of the game, at most
 NAME_HEIGHT = 10  # of a cave's name, at most
 NAME_STRIP = NAME_HEIGHT + 6  # the height of the strip above a cave's rooms that its name is in, in view pixels
-BACKGROUND = "#282020"  # of the tab: the colour around most of the caves' rooms in their pictures
+BACKGROUND = "#191414"  # of the tab, between the caves' boxes
 # A pot or an enemy is drawn as a check's square, as large in its room as a check is in a dungeon's room: the square's
 # side in the game's pixels, the least it is in view pixels, and how much larger it is under the mouse
 CHECK_SIDE, LEAST_CHECK_SIDE, HOT_CHECK_GROWTH = CHECK_SIZE * SUPERTILE / THUMB, 9, 4
@@ -454,9 +457,24 @@ def _outside_preview(overworld: Overworld, view: View, door: Door, x: float, y: 
 
 
 @dataclass(frozen=True)
+class CaveBox:
+    """The box around a cave's name and rooms, with rounded corners."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+    radius: float = CAVE_BOX_RADIUS
+    fill: str = CAVE_BOX_FILL
+    edge: str = CAVE_BOX_EDGE
+    outline: float = CAVE_BOX_OUTLINE
+
+
+@dataclass(frozen=True)
 class Scene:
     """Everything drawn in the tab, in the order it is drawn."""
 
+    boxes: tuple[CaveBox, ...]
     rooms: tuple[RoomPicture, ...]
     names: tuple[MapText, ...]  # each cave's, at the top of its rooms
     checks: tuple[CheckSquare, ...]
@@ -469,9 +487,12 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
     outside_preview = None
     reached = overworld.reached()
     regions_reached = reached.regions
+    boxes = []
     for cave in placed_caves(rooms_shown(overworld), view):
-        # A name that would reach the next cave's is drawn smaller
-        name_height = min(NAME_HEIGHT, (cave.width + CAVE_GAP / 2) / (CHARACTER_WIDTH * (len(cave.cave.name) + 1)))
+        box_height = NAME_STRIP + cave.cave.height * cave.scale + CAVE_BOX_PADDING
+        boxes.append(CaveBox(cave.x - CAVE_BOX_PADDING, cave.y - CAVE_BOX_PADDING / 2, cave.width + 2 * CAVE_BOX_PADDING, box_height + CAVE_BOX_PADDING / 2))
+        # A name too wide for the cave's box is drawn smaller
+        name_height = min(NAME_HEIGHT, (cave.width + CAVE_BOX_PADDING) / (CHARACTER_WIDTH * (len(cave.cave.name) + 1)))
         # It is over the middle of the cave, moved right where it would go past the left of the view
         name_x = max(cave.x + cave.width / 2, MARGIN + name_height * CHARACTER_WIDTH * len(cave.cave.name) / 2)
         names.append(MapText(name_x, cave.y + 2 + NAME_HEIGHT * (1 + DIGIT_HEIGHT) / 2, cave.cave.name, name_height))
@@ -504,7 +525,7 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
                 look = dataclasses.replace(look, radius=look.radius + HOT_CHECK_GROWTH / 2, outline=style.HOT_DOT_OUTLINE)
                 outside_preview = _outside_preview(overworld, view, door, door_x, door_y)
             doors.append(DoorDot(door_x, door_y, look))
-    return Scene(tuple(rooms), tuple(names), tuple(checks), tuple(doors), outside_preview)
+    return Scene(tuple(boxes), tuple(rooms), tuple(names), tuple(checks), tuple(doors), outside_preview)
 
 
 def status_text(overworld: Overworld, spot: Spot | None) -> str:
