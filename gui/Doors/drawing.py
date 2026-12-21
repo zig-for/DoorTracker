@@ -13,7 +13,8 @@ from gui.Doors import style
 from gui.Doors.bosses import AGAHNIM
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
-from gui.Doors.kill_rooms import NA
+from gui.Doors.checks import DROPS_BY_NAME
+from gui.Doors.kill_rooms import NA, shown_as
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
 from gui.Doors.room_map import CheckSpot, DoorOutside, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
@@ -363,10 +364,11 @@ def check_picture_height(kind: str) -> float:
 
 
 def check_picture(check: CheckSpot) -> Picture | None:
-    """The picture in a check's square: by its kind, or the enemy the player picked for it. None for a kind that
-    has none, and for an enemy picked as N/A."""
+    """The picture in a check's square: by its kind, or of the enemy it is once that is known. None for a kind that
+    has none, and for an enemy that has none."""
     if check.enemy is not None:
-        return None if check.enemy == NA else Picture("enemy", check.enemy)
+        shown = shown_as(DROPS_BY_NAME[check.name].room, check.enemy)
+        return Picture("enemy", shown) if shown else None
     return CHECK_PICTURES.get(check.kind)
 
 

@@ -5,10 +5,11 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QToolButton
 
 from data.doors_sprite_data import REACHABLE, dungeon_lobbies
-from gui.Doors import kill_rooms, seed_settings
+from gui.Doors import drawing, kill_rooms, seed_settings
+from gui.Doors.checks import ENEMY_DROPS
 from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, CheckState, DoorState
-from gui.Doors.kill_rooms import KILL_ROOMS, NA, PICKS, ROOMS_BY_TILE, clearing
+from gui.Doors.kill_rooms import KILL_ROOMS, NA, PICKS, PICTURED, ROOMS_BY_TILE, clearing
 from gui.Doors.logic import SWORDLESS, holds
 from gui.Doors.rules import boss_rules
 from gui.qt.pickers import EnemyPicker
@@ -33,8 +34,14 @@ def pick_kind(model, room, number, kind):
     model.held_changed()
 
 
-def test_everything_an_enemy_can_be_picked_as_has_a_picture():
-    assert {file.stem for file in kill_rooms.PICTURES.glob("*.png")} == set(PICKS)
+def test_an_enemy_can_be_picked_as_anything_enemy_shuffle_can_place():
+    assert {"Stalfos", "Beamos", "DebirandoPit", "Wallmaster"} <= set(PICKS)
+    assert {file.stem for file in kill_rooms.PICTURES.glob("*.png")} == set(PICTURED)
+
+
+def test_a_kind_that_need_not_be_killed_leaves_a_kill_room_as_it_is():
+    assert clearing("GT Tile Room", ("Terrorpin", "Beamos"), False) == clearing("GT Tile Room", ("Terrorpin", NA), False)
+    assert clearing("GT Tile Room", ("AntiFairy", "DebirandoPit"), False) is True
 
 
 def test_a_kind_left_out_as_the_twin_of_another_takes_the_same_to_kill():
@@ -148,6 +155,16 @@ def test_a_kill_rooms_way_out_takes_killing_the_enemies_it_has():
     assert model.door_state(way) is DoorState.BLOCKED
     hold(model, frozenset({"Bow"}))
     assert model.door_state(way) is DoorState.OPEN
+
+
+def test_without_enemies_shuffled_an_enemys_square_is_of_its_kind_in_the_original_game():
+    model = mimic_room("PoD Mimics 1 SW")
+    drop = ENEMY_DROPS[(KILL_ROOMS[ROOM].room, RED)]
+    assert drawing.check_picture(model.drop_spot(drop, 0.0, 0.0)) == drawing.Picture("enemy", "RedMimic")
+    hold(model, frozenset({"Fighter Sword"}))
+    assert model.check_state(drop.name) is CheckState.BLOCKED
+    hold(model, frozenset({"Bow"}))
+    assert model.check_state(drop.name) is CheckState.OPEN
 
 
 def test_with_enemies_shuffled_a_kill_room_takes_killing_the_enemies_picked_for_it():
@@ -308,6 +325,6 @@ def test_the_enemy_picker_has_every_kind_na_and_clear(window):
     picker = EnemyPicker(window, window.assets)
     buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
     assert set(buttons) == {*PICKS, NA, CLEAR}
-    assert not [pick for pick in PICKS if buttons[pick].icon().isNull()]
+    assert not [pick for pick in PICTURED if buttons[pick].icon().isNull()]
     buttons["Stalfos"].click()
     assert picker.choice == "Stalfos"

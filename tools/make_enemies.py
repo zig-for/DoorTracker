@@ -1,4 +1,4 @@
-"""Generate data/enemies: a picture at game size of each kind of enemy a kill room can hold, from the pictures of
+"""Generate data/enemies: a picture at game size of each kind of enemy that can be picked, from the pictures of
 StripesOO7's ALttP PopTracker pack, https://github.com/StripesOO7/alttp-ap-poptracker-pack (as of its commit
 5f57a21), which are Zelda Wiki's.
 
@@ -13,9 +13,9 @@ sys.path.insert(0, str(ROOT))
 
 from PIL import Image, ImageOps  # noqa: E402
 
-from gui.Doors.kill_rooms import PICKS  # noqa: E402
+from gui.Doors.kill_rooms import PICTURED  # noqa: E402
 
-# What an enemy can be picked as -> the pack's name for its picture
+# A kind an enemy can be picked as -> the pack's name for its picture
 PICTURES = {
     "Raven": "Raven",
     "Vulture": "Vulture",
@@ -84,6 +84,30 @@ PICTURES = {
     "Stal": "Stal",
     "GreenMimic": "Mimic",
     "RedMimic": "Mimic",
+    "Cucco": "Cucco",
+    "AntiFairy": "Anti-Fairy",
+    "Toppo": "New folder/Toppo",
+    "SparkCW": "Spark (clockwise)",
+    "SparkCCW": "Spark (counter-clockwise)",
+    "RollerVerticalUp": "Roller (vertical up)",
+    "RollerVerticalDown": "Roller (vertical down)",
+    "RollerHorizontalLeft": "Roller (horizontal)",
+    "RollerHorizontalRight": "Roller (horizontal)",
+    "Beamos": "Beamos",
+    "DebirandoPit": "Devalant (non-shooter)",
+    "Keese": "Keese",
+    "BigSpike": "New folder/Giant Blade Trap",
+    "FirebarCW": "Fire Bar (clockwise)",
+    "FirebarCCW": "Fire Bar (counter-clockwise)",
+    "Firesnake": "Fire Snake",
+    "AntiFairyCircle": "Anti-Fairy Circle",
+    "SpikeBlock": "Spike Trap",
+    "Wallmaster": "Wallmaster",
+    "Bumper": "Bumper",
+    "Kyameron": "Kyameron",
+    "Chainchomp": "Chain Chomp",
+    "BunnyBeam": "Bunny Beam",
+    "Faerie": "Fairy",
 }
 # The pack has one picture for the two Mimics, its left half red and its right green: which half each is
 MIMIC_HALVES = {"RedMimic": "left", "GreenMimic": "right"}
@@ -124,7 +148,7 @@ def main():
     def read(name: str) -> Image.Image:
         return game_size(Image.open(pack / f"{name}.png").convert("RGBA"))
 
-    assert set(PICTURES) == set(PICKS), set(PICTURES) ^ set(PICKS)
+    assert set(PICTURES) == set(PICTURED), set(PICTURES) ^ set(PICTURED)
     for kind, name in PICTURES.items():
         picture = read(name)
         if kind in MIMIC_HALVES:

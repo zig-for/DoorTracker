@@ -16,7 +16,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from gui.Doors.checks import Drop, is_check_drawn
-from gui.Doors.kill_rooms import drops_nothing, picked_kind
+from gui.Doors.kill_rooms import drops_nothing, kind_of
 from gui.Doors.logic import Progress
 from gui.Doors.rooms import MIRROR_ROUTE, Box, Node
 
@@ -48,7 +48,7 @@ class CheckSpot:
     # drops, "big key" for a big key one drops, "pot drop" and "enemy drop" for a pot and an enemy that the seed
     # makes a check of. Any other kind has no picture
     kind: str
-    enemy: str | None = None  # for an "enemy drop": the kind the player picked for the enemy, or kill_rooms.NA
+    enemy: str | None = None  # for an "enemy drop": the enemy's kind, as kill_rooms.kind_of has it
 
 
 class CheckState(Enum):
@@ -188,10 +188,10 @@ class RoomMap:
 
     def drop_spot(self, drop: Drop, x: float, y: float) -> CheckSpot:
         """The square of a pot or an enemy that is a check. x, y: relative to its node's centre, world units."""
-        return CheckSpot(drop.name, x, y, f"{drop.kind} drop", picked_kind(drop, self.settings, self.progress))
+        return CheckSpot(drop.name, x, y, f"{drop.kind} drop", kind_of(drop, self.settings, self.progress))
 
     def is_cleared(self, spot: CheckSpot) -> bool:
-        """Whether a check is done with: collected, or an enemy picked as a kind that drops nothing."""
+        """Whether a check is done with: collected, or an enemy of a kind that drops nothing."""
         return spot.name in self.progress.collected or (spot.enemy is not None and drops_nothing(spot.enemy))
 
     def checks_drawn(self, node: Node) -> list[CheckSpot]:

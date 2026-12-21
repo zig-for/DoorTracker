@@ -31,7 +31,7 @@ from ALttPDoorRandomizer.source.enemizer.SpriteSheets import init_sprite_require
 from ALttPDoorRandomizer.source.logic.Rule import RuleType  # noqa: E402
 from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa: E402
 
-# One for each of PICKS, by its name. The game draws some kinds from either of two sheets of graphics, whichever
+# One for each of PICTURED, by its name. The game draws some kinds from either of two sheets of graphics, whichever
 # the room has, and they look different on each: the picture of one of those is half of each look
 PICTURES = Path(__file__).parent.parent.parent / "data" / "enemies"
 # In place of a kind: anything that need not be killed, like a Beamos
@@ -49,20 +49,29 @@ _REQUIREMENTS = init_sprite_requirements()
 
 
 def _picks() -> list[str]:
-    """What an enemy can be picked as: the kinds that enemy shuffle can put in a kill room and that have to be
-    killed there, by the randomizer's names for them, in the game's order."""
+    """What an enemy can be picked as: every kind that enemy shuffle can put in a dungeon or a cave, as
+    find_candidate_sprites in Enemizer.py has it, by the randomizer's names for them, in the game's order."""
     found = set()
     for requirement in _REQUIREMENTS.values():
         # A dict is a kind that differs by room, which is not an enemy: the shopkeeper
-        if isinstance(requirement, dict) or requirement.overlord or not requirement.good_for_shutter(set()):
+        if isinstance(requirement, dict) or requirement.static or requirement.dont_use or not requirement.uw_valid:
             continue
-        stats = _STATS.get(requirement.sprite)
-        if stats is not None and not stats.ignore_for_kill_room and requirement.sprite.name not in TWINS:
+        if requirement.sprite.name not in TWINS:
             found.add(requirement.sprite)
     return [kind.name for kind in sorted(found, key=lambda kind: kind.value)]
 
 
 PICKS = _picks()
+# The kinds of PICKS that the pack the pictures are from has none of
+WITHOUT_PICTURE = frozenset({"Statue", "FakeMasterSword"})
+PICTURED = [kind for kind in PICKS if kind not in WITHOUT_PICTURE]
+
+
+def shown_as(room: int, kind: str) -> str | None:
+    """The kind whose picture shows an enemy of a kind in a room. None for one with no picture, and for NA."""
+    if kind == NA or kind in WITHOUT_PICTURE:
+        return None
+    return MIMICS.get(kind, kind) if room in MIMIC_ROOMS else TWINS.get(kind, kind)
 
 
 @dataclass(frozen=True)
@@ -112,8 +121,7 @@ def _rooms() -> dict[str, KillRoom]:
             # One that neither counts nor can be changed never has to be killed: a statue that shoots
             if sprite.sub_type != SpriteType.Overlord and (counts or _shuffled(sprite)):
                 original = sprite.kind.name if counts else NA
-                picture = MIMICS.get(original, original) if room in MIMIC_ROOMS else TWINS.get(original, original)
-                enemies.append(Enemy(number, *sprite_place(sprite), original, picture))
+                enemies.append(Enemy(number, *sprite_place(sprite), original, shown_as(room, original) or original))
         # Not the caves, and not a room with none: it is listed for a seed with enemies' health shuffled
         if tile_of(room) in SUPERTILES and enemies:
             assert all(check in checks for check in opens.get("checks", ())), name
@@ -208,7 +216,7 @@ def clearing(name: str, kinds: tuple[str, ...], swordless: bool) -> Rule:
     room = KILL_ROOMS[name]
     pairs = []
     for enemy, kind in zip(room.enemies, kinds, strict=True):
-        if kind != NA:
+        if kind != NA and _has_to_be_killed(EnemySprite[kind]):
             # As enemy shuffle leaves it: where it was, with another kind
             sprite = _SPRITES[room.room][enemy.number].copy()
             sprite.kind = EnemySprite[kind]
@@ -217,6 +225,15 @@ def clearing(name: str, kinds: tuple[str, ...], swordless: bool) -> Rule:
         return True
     world = _world(swordless)
     return _by_any_choice(lambda: EnemyLogic.defeat_rule_multiple(world, 1, pairs))
+
+
+def _has_to_be_killed(kind: EnemySprite) -> bool:
+    """Whether an enemy of a kind counts among those a kill room has to be cleared of. Not one that
+    get_challenge_rule in Rules.py leaves out, nor one that cannot be killed: a roller. Enemy shuffle puts none
+    of those where an enemy has to be killed, and the randomizer has no kill rule for them."""
+    requirement = _REQUIREMENTS.get((kind, 0))
+    cannot_be_killed = requirement is not None and not isinstance(requirement, dict) and not requirement.killable
+    return not _STATS[kind].ignore_for_kill_room and not cannot_be_killed
 
 
 def _by_any_choice(make_rule: Callable[[], Any]) -> Rule:
@@ -244,7 +261,7 @@ def _by_any_choice(make_rule: Callable[[], Any]) -> Rule:
 def killing(room: int, slot: int, kind: str, swordless: bool) -> Rule:
     """What killing one enemy for what it drops takes, as the randomizer's drop_rules has it.
 
-    room, slot: where it is, as Drop has it. kind: what enemy shuffle made of it, one of PICKS.
+    room, slot: where it is, as Drop has it. kind: its kind, one that drops (see drops_nothing).
     """
     sprite = _SPRITES[room][slot].copy()
     sprite.kind = EnemySprite[kind]
@@ -252,20 +269,23 @@ def killing(room: int, slot: int, kind: str, swordless: bool) -> Rule:
     return _by_any_choice(lambda: EnemyLogic.defeat_rule_single(world, 1, sprite, _REGION))
 
 
-def picked_kind(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> str | None:
-    """The kind the player picked for an enemy that can be a check, one of PICKS or NA. None for one not picked, and
-    for any in a seed without enemies shuffled."""
-    if drop.kind != "enemy" or not settings["enemy_shuffle"]:
+def kind_of(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> str | None:
+    """The kind of an enemy that can be a check. In a seed with enemies shuffled, what the player picked for it:
+    one of PICKS or NA, or None for one not picked. In any other seed, its kind in the original game. None for a
+    pot."""
+    if drop.kind != "enemy":
         return None
-    return progress.enemy_kinds.get((drop.room, drop.slot))
+    if settings["enemy_shuffle"]:
+        return progress.enemy_kinds.get((drop.room, drop.slot))
+    return _SPRITES[drop.room][drop.slot].kind.name
 
 
 def drops_nothing(kind: str) -> bool:
-    """Whether an enemy of a kind drops nothing, which makes it no check. kind: one of PICKS, or NA."""
+    """Whether an enemy of a kind drops nothing, which makes it no check. kind: the randomizer's name for it, or NA."""
     return kind == NA or not _STATS[EnemySprite[kind]].drop_flag
 
 
 def is_picked_not_to_drop(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> bool:
     """Whether the player picked a kind for an enemy that drops nothing."""
-    kind = picked_kind(drop, settings, progress)
+    kind = kind_of(drop, settings, progress)
     return kind is not None and drops_nothing(kind)

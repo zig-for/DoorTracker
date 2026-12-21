@@ -34,7 +34,7 @@ from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGA
 from gui.Doors.seed_map import OWN_BOSSES
 from gui.Doors.checks import BIG_KEY_DROPS, DROPS, DROPS_BY_NAME, ENEMY_DROPS, Drop, checks
 from gui.Doors.options import is_drop_check
-from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing, killing, picked_kind
+from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing, drops_nothing, kind_of, killing, shown_as
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
 from gui.Doors.rules import (
@@ -1544,9 +1544,9 @@ class GraphModel(RoomMap):
         player picked a kind for, in a seed with enemies shuffled."""
         drop = DROPS_BY_NAME.get(name)
         if drop is not None:
-            kind = picked_kind(drop, self.settings, self.progress)
+            kind = kind_of(drop, self.settings, self.progress)
             if drop.region in self._reachable_as_link:
-                kills = kind in (None, NA) or holds(killing(drop.room, drop.slot, kind, self.settings["swordless"]), self._held, self._reachable)
+                kills = kind is None or drops_nothing(kind) or holds(killing(drop.room, drop.slot, kind, self.settings["swordless"]), self._held, self._reachable)
                 return CheckState.OPEN if kills else CheckState.BLOCKED
             return CheckState.BLOCKED if drop.region in self._routed else CheckState.UNROUTED
         region = check_regions[name]
@@ -2373,7 +2373,7 @@ class GraphModel(RoomMap):
                     # One that has a square as a check is picked there, and the square shows its kind
                     drop = ENEMY_DROPS.get((room.room, enemy.number))
                     if drop is None or drop.name not in squares:
-                        shown.append((enemy.number, kind, None if kind == NA else kind))
+                        shown.append((enemy.number, kind, kind and shown_as(room.room, kind)))
                 elif enemy.number in self._unkilled[name]:
                     shown.append((enemy.number, kind, enemy.picture))
             places = plate_places(len(shown), (x / 512 - 0.5) * THUMB, (y / 512 - 0.5) * THUMB, checks)

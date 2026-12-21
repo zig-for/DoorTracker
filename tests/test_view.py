@@ -9,7 +9,7 @@ from data.doors_sprite_data import POT, REACHABLE, dungeon_lobbies
 from gui.Doors import mouse
 from gui.Doors.bosses import BOSSES
 from gui.Doors.choices import WAY_IN_TEXTS
-from gui.Doors.kill_rooms import PICKS, PICTURES
+from gui.Doors.kill_rooms import PICTURED, PICTURES
 from gui.Doors.mouse import Hit
 from gui.Doors.rooms import DOORS, SUPERTILES, has_dead_rooms
 from gui.qt.graph_page import DoorsItem, IconItem, PlayerItem
@@ -147,7 +147,7 @@ def test_the_window_has_each_picture_at_the_size_it_draws_it(window):
         drawn = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
         return [drawn.pixelColor(x, y).rgba() for y in range(drawn.height()) for x in range(drawn.width())]
 
-    for kind in PICKS:
+    for kind in PICTURED:
         assert pixels(assets.enemy(kind).toImage()) == pixels(QImage(str(PICTURES / f"{kind}.png"))), kind
 
 

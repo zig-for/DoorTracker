@@ -84,7 +84,7 @@ def test_an_enemy_is_a_check_in_its_room_that_a_click_collects_and_a_right_click
     cave_map = tracker.caves.model
     node, enemy = enemy_drawn(cave_map)
     assert any(left <= enemy.x <= right and top <= enemy.y <= bottom for left, top, right, bottom in cave_map.pieces(node))
-    assert drawing.check_picture(enemy) == drawing.SKULL_ICON
+    assert drawing.check_picture(enemy) == drawing.Picture("enemy", "MiniMoldorm")
     assert drawing.check_style(cave_map, enemy) != style.CHECK_COLLECTED
     asyncio.run(tracker.caves.mouse.left_click(Hit(node=node, check=enemy.name)))
     assert enemy.name in tracker.progress.collected and drawing.check_style(cave_map, enemy) == style.CHECK_COLLECTED

@@ -133,5 +133,5 @@ def boss(name: str) -> Image.Image:
 
 
 def enemy(kind: str) -> Image.Image:
-    """kind: one of kill_rooms.PICKS."""
+    """kind: one of kill_rooms.PICTURED."""
     return _read(kill_rooms.PICTURES / f"{kind}.png").copy()

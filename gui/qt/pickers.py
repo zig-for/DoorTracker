@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QTabWidget, QToolBut
 from gui.Doors import overworld, rooms
 from gui.Doors.bosses import BOSSES
 from gui.Doors.choices import CLEAR, ENEMY_CHOICES, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, interior_choices, tile_pages
-from gui.Doors.kill_rooms import PICKS
+from gui.Doors.kill_rooms import PICTURED
 
 
 class Picker(QDialog):
@@ -185,7 +185,7 @@ class EnemyPicker(Picker):
     def __init__(self, parent, assets):
         super().__init__(parent, "Enemy")
         for place, kind in enumerate(ENEMY_CHOICES):
-            button = self._button(kind, assets.enemy(kind) if kind in PICKS else None, self.SIDE)
+            button = self._button(kind, assets.enemy(kind) if kind in PICTURED else None, self.SIDE)
             # A fixed size, so that the buttons that have no picture match the others
             button.setFixedSize(self.SIDE + 8, self.SIDE + 8)
             self.grid.addWidget(button, place // self.ACROSS, place % self.ACROSS)
