@@ -411,7 +411,7 @@ def test_an_unlinked_door_is_unrouted_until_the_map_leads_to_it_and_blocked_unti
 
 def test_a_door_on_screen_changes_colour_when_the_items_held_do(window, app):
     door = "TR Hub NE"
-    window.select_dungeon("Turtle_Rock")
+    window.select_tab("Turtle_Rock")
     page = window.pages["Turtle_Rock"]
     page.model.add_tile(DOORS[door].tile, has_been_lit=True)
     # Marked as a place the player can get to: getting to one of Turtle Rock's entrances takes a lot more
@@ -818,7 +818,7 @@ def test_a_drop_or_the_mirror_route_is_no_way_in_until_the_player_can_get_to_it_
 
 
 def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):
-    window.select_dungeon("Hyrule_Castle")
+    window.select_tab("Hyrule_Castle")
     page = window.pages["Hyrule_Castle"]
     page.fit_view()
     app.processEvents()
@@ -841,7 +841,7 @@ def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):
 def test_a_check_is_named_on_hover_and_collected_by_clicking(window, app):
     name = "Eastern Palace - Compass Chest"
     tile = checks[name]["tile"]
-    window.select_dungeon("Eastern_Palace")
+    window.select_tab("Eastern_Palace")
     page = window.pages["Eastern_Palace"]
     page.model.add_tile(tile, has_been_lit=True)
     page.rebuild()

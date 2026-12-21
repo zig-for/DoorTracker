@@ -72,7 +72,7 @@ globalThis.page = {
   },
   showMenu(entries, pictures) { return showContextMenu(...menuAt, JSON.parse(entries), JSON.parse(pictures)); },
   highlightDungeon(name) { for (const tab of $("tabs").children) tab.classList.toggle("player", tab.dataset.name === name); },
-  selectDungeon(name) { showTab(name); },
+  selectTab(name) { showTab(name); },
   showAutosave(on) { $("autosave").ariaChecked = String(on); },
   showOption(name, value, enabled) {
     settings[name] = JSON.parse(value);

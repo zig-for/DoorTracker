@@ -43,7 +43,7 @@ def see_seed(tracker, seed):
 def test_a_change_is_saved_and_the_next_window_gets_the_map_back(open_window, tmp_path, monkeypatch):
     monkeypatch.setattr(tracker_module, "SAVE_DELAY", 0)
     first = open_window(tmp_path)
-    first.select_dungeon(TAB)
+    first.select_tab(TAB)
     first.tracker.start_autosave()
     see_seed(first.tracker, "0102030405")
     dungeon = first.tracker.maps[TAB]

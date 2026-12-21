@@ -573,7 +573,7 @@ def test_falling_down_a_hole_in_the_dark_world_records_the_interior_the_game_nam
 
 def test_the_desktop_tab_passes_the_mouse_to_the_marker_under_it(window, app, monkeypatch):
     window.tracker.set_option("entrance_shuffle", "crossed")
-    window.select_dungeon(overworld.TAB)
+    window.select_tab(overworld.TAB)
     app.processEvents()
     page = window.overworld_page
     assert window.tracker.shown == overworld.TAB

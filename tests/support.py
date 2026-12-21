@@ -80,8 +80,8 @@ class FakeUI:
         assert picked is None or picked in entries
         return picked
 
-    def select_dungeon(self, dungeon):
-        self.tracker.show(dungeon)
+    def select_tab(self, name):
+        self.tracker.show(name)
 
     def save_after(self, seconds):
         self.save_delay = seconds

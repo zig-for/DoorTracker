@@ -93,7 +93,7 @@ def test_a_panels_tab_opens_it_and_closes_the_one_that_was_open(window):
 
 def test_only_a_standard_seed_has_zelda_to_deliver(window):
     # The throne room's tapestry is closed in a standard seed until Zelda is delivered
-    window.select_dungeon("Hyrule_Castle")
+    window.select_tab("Hyrule_Castle")
     page = window.current_page()
     model, behind = page.model, "Hyrule Castle Throne Room N"
     model.add_tile(DOORS[behind].tile, has_been_lit=True)
@@ -270,7 +270,7 @@ def test_options_changed_in_one_window_are_set_in_the_next(open_window, tmp_path
         "pottery_mode": "nonempty",
     }
     first = open_window(tmp_path)
-    first.select_dungeon(TAB)
+    first.select_tab(TAB)
     for name, value in changed.items():
         first.tracker.set_option(name, value)
     first.resize(first.width(), 600)

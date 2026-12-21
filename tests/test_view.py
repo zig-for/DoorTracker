@@ -28,7 +28,7 @@ class At:
 
 
 def page_with_map(window, app):
-    window.select_dungeon("Turtle_Rock")
+    window.select_tab("Turtle_Rock")
     page = window.pages["Turtle_Rock"]
     grow(page.model, 5)
     page.rebuild()
@@ -79,7 +79,7 @@ def test_a_file_naming_doors_this_version_does_not_know_is_still_drawn(window, a
 
 
 def test_a_hole_that_lands_where_the_original_games_does_is_not_picked_to_link(window, app):
-    window.select_dungeon("Ice_Palace")
+    window.select_tab("Ice_Palace")
     page = window.pages["Ice_Palace"]
     hole = "Ice Bomb Drop Hole"
     for as_they_were in (True, False):
@@ -230,7 +230,7 @@ def test_the_player_marker_is_hidden_when_there_is_no_player(window, app):
 
 
 def test_the_player_marker_follows_an_arrival_in_another_part_of_a_split_supertile(window, app):
-    window.select_dungeon("Turtle_Rock")
+    window.select_tab("Turtle_Rock")
     page = window.pages["Turtle_Rock"]
     model = page.model
     tile = next(tile for tile, record in SUPERTILES.items() if record.dungeon == "Turtle_Rock" and len(record.parts) > 1)

@@ -148,7 +148,7 @@ class UI(Protocol):
 
     # Switch to the dungeon's tab. Whenever a tab is switched to, the dungeon's or the overworld's, call Tracker.show
     # with its name
-    def select_dungeon(self, dungeon: str) -> None: ...
+    def select_tab(self, name: str) -> None: ...
 
     # Call Tracker.autosave_due after this many seconds, replacing any pending call
     def save_after(self, seconds: float) -> None: ...
@@ -1554,8 +1554,8 @@ class Tracker:
             self._player_dungeon = name
             self.ui.highlight_dungeon(name)
 
-    def select_dungeon(self, name: str) -> None:
-        self.ui.select_dungeon(name)
+    def select_tab(self, name: str) -> None:
+        self.ui.select_tab(name)
 
     def player_sprite_read(self, heads: list[bytes]) -> None:
         """heads: the player's head sprite in the palettes of green, blue and red mail, read from the ROM; see

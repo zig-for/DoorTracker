@@ -244,7 +244,7 @@ class TrackerUI(Protocol):
 
     def highlight_dungeon(self, name: str | None) -> None: ...
 
-    def select_dungeon(self, name: str) -> None: ...
+    def select_tab(self, name: str) -> None: ...
 
 
 @dataclass
@@ -498,7 +498,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             if data["dungeon"] not in dungeon_ids.keys() or data["indoors"] != "01":
                 if stay.previous_dungeon in dungeon_ids and data["indoors"] == "00":
                     # Out of the dungeon by any way: a door, the mirror or a defeated boss
-                    ui.select_dungeon(OVERWORLD_TAB)
+                    ui.select_tab(OVERWORLD_TAB)
                 if (
                     stay.previous_dungeon in dungeon_ids
                     and data["indoors"] == "00"
@@ -522,7 +522,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
 
             if not stay.tab_changed:
                 stay.tab_changed = True
-                ui.select_dungeon(dungeon_ids[data["dungeon"]])
+                ui.select_tab(dungeon_ids[data["dungeon"]])
 
             if data["transitioning"] != "00":
                 if data["submodule"] not in IN_ROOM_STAIRS:

@@ -109,7 +109,7 @@ def test_a_door_shows_the_entrance_found_to_lead_in_by_it(tracker):
 
 def test_the_desktop_tab_names_the_enemy_under_the_mouse_and_a_click_collects_it(window, app):
     window.tracker.set_option("enemy_drop_mode", "underworld")
-    window.select_dungeon(caves.TAB)
+    window.select_tab(caves.TAB)
     app.processEvents()
     page = window.caves_page
     assert window.tracker.shown == caves.TAB

@@ -139,7 +139,7 @@ class MainWindow(QMainWindow):
         self._tab_arrow, self._no_tab_arrow = tab_arrows(self.tab_bar.palette().color(QPalette.ColorRole.WindowText))
         self.highlight_dungeon(None)
         if settings["tab"] in self._tab_names:
-            self._select_tab(settings["tab"])
+            self.select_tab(settings["tab"])
         self._build_menus()
 
     def _add_tab(self, name: str, page: QWidget) -> None:
@@ -267,11 +267,8 @@ class MainWindow(QMainWindow):
     def current_tab(self) -> str:
         return self.current_page().map_tab.name
 
-    def _select_tab(self, name: str) -> None:
+    def select_tab(self, name: str) -> None:
         self.tab_bar.set_current(self._tab_names.index(name))
-
-    def select_dungeon(self, dungeon: str) -> None:
-        self._select_tab(dungeon)
 
     def highlight_dungeon(self, dungeon: str | None) -> None:
         self.tab_bar.set_icons(TAB_ARROW, [self._tab_arrow if name == dungeon else self._no_tab_arrow for name in self._tab_names])

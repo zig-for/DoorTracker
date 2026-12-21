@@ -243,8 +243,8 @@ class Page:
     def highlight_dungeon(self, dungeon: str | None) -> None:
         js_page.highlightDungeon(dungeon or "")
 
-    def select_dungeon(self, dungeon: str) -> None:
-        js_page.selectDungeon(dungeon)
+    def select_tab(self, name: str) -> None:
+        js_page.selectTab(name)
 
     def save_after(self, seconds: float) -> None:
         self.cancel_save()

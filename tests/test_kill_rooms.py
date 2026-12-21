@@ -79,7 +79,7 @@ def test_no_enemy_is_drawn_over_a_check():
 
 def test_a_click_on_an_enemy_beside_a_check_is_on_the_enemy_however_far_out_the_view_is(window, app):
     room = "Hyrule Dungeon Armory Boomerang"  # its enemy is the one that drops a key
-    window.select_dungeon("Hyrule_Castle")
+    window.select_tab("Hyrule_Castle")
     page = window.pages["Hyrule_Castle"]
     page.model.add_tile(KILL_ROOMS[room].tile, has_been_lit=True)
     window.tracker.set_option("enemy_shuffle", True)
@@ -216,7 +216,7 @@ def test_the_enemies_picked_are_saved_and_go_with_their_supertile():
 
 
 def test_an_enemy_is_named_on_hover_and_its_kind_picked_by_clicking(window, app, monkeypatch):
-    window.select_dungeon("Palace_of_Darkness")
+    window.select_tab("Palace_of_Darkness")
     page = window.pages["Palace_of_Darkness"]
     page.model.add_tile(KILL_ROOMS[ROOM].tile, has_been_lit=True)
     window.tracker.set_option("enemy_shuffle", True)
@@ -272,7 +272,7 @@ def test_without_enemies_shuffled_the_original_enemies_that_cannot_be_killed_are
 
 
 def test_the_enemies_on_screen_change_when_the_items_held_do(window, app):
-    window.select_dungeon("Palace_of_Darkness")
+    window.select_tab("Palace_of_Darkness")
     page = window.pages["Palace_of_Darkness"]
     page.model.add_tile(KILL_ROOMS[ROOM].tile, has_been_lit=True)
     page.rebuild()
