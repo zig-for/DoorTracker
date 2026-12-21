@@ -60,6 +60,7 @@ Start SNI and launch the tracker. The tracker will automatically connect to SNI 
 - Click the boss in a boss room - Pick which boss the seed put there. It shows a skull with a `?` until you do. Right click to undo
 - Click Agahnim in his room - Mark him beaten. Right click to undo
 - Seed -> `Enemy Shuffle` - Set for a seed with enemies shuffled
+- Right click an enemy's square - With `Enemy Shuffle`, pick which enemy it is
 - Double click the background (or right click -> Add supertile here) - Add a supertile from the EG map
 - Double click an unlinked door - Add a supertile next to that door
 - Right click a card -> Remove supertile… - Remove it, after a confirmation. There is deliberately no shortcut for this

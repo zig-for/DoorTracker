@@ -439,7 +439,7 @@ class CaveRooms(RoomMap):
 
     def check_spots(self, node: Node) -> list[CheckSpot]:
         return [
-            CheckSpot(check.name, *_in_node(check.x, check.y), f"{check.kind} drop" if isinstance(check, Drop) else "chest")
+            self.drop_spot(check, *_in_node(check.x, check.y)) if isinstance(check, Drop) else CheckSpot(check.name, *_in_node(check.x, check.y), "chest")
             for check in checks_of(self.overworld, ROOMS_BY_NODE[node])
         ]
 

@@ -152,6 +152,9 @@ class Progress:
     items: frozenset[str] = STARTING_ITEMS
     small_keys: dict[str, int] = field(default_factory=dict)  # by dungeon tab
     collected: set[str] = field(default_factory=set)  # checks, pots and enemy drops, by name in gui/Doors/checks.py
+    # (room, place in the room's list of sprites) -> the kind the player picked for that enemy in a seed with
+    # enemies shuffled: one of kill_rooms.PICKS, or kill_rooms.NA
+    enemy_kinds: dict[tuple[int, int], str] = field(default_factory=dict)
 
 
 def items_held(save: bytes) -> frozenset[str]:

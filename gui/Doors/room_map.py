@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from gui.Doors.checks import is_check_drawn
+from gui.Doors.checks import Drop, is_check_drawn
+from gui.Doors.kill_rooms import drops_nothing, picked_kind
 from gui.Doors.logic import Progress
 from gui.Doors.rooms import MIRROR_ROUTE, Box, Node
 
@@ -47,6 +48,7 @@ class CheckSpot:
     # drops, "big key" for a big key one drops, "pot drop" and "enemy drop" for a pot and an enemy that the seed
     # makes a check of. Any other kind has no picture
     kind: str
+    enemy: str | None = None  # for an "enemy drop": the kind the player picked for the enemy, or kill_rooms.NA
 
 
 class CheckState(Enum):
@@ -54,7 +56,6 @@ class CheckState(Enum):
     BLOCKED = "blocked"  # takes items the player does not hold, to collect or on every route to it
     UNROUTED = "unrouted"  # nothing on the map leads to it yet
     UNROUTED_BLOCKED = "unrouted, blocked"  # nor does the player hold the items it takes to collect
-
 
 @dataclass(frozen=True)
 class RoomLook:
@@ -185,9 +186,17 @@ class RoomMap:
     def check_spots(self, node: Node) -> list[CheckSpot]:
         return []
 
+    def drop_spot(self, drop: Drop, x: float, y: float) -> CheckSpot:
+        """The square of a pot or an enemy that is a check. x, y: relative to its node's centre, world units."""
+        return CheckSpot(drop.name, x, y, f"{drop.kind} drop", picked_kind(drop, self.settings, self.progress))
+
+    def is_cleared(self, spot: CheckSpot) -> bool:
+        """Whether a check is done with: collected, or an enemy picked as a kind that drops nothing."""
+        return spot.name in self.progress.collected or (spot.enemy is not None and drops_nothing(spot.enemy))
+
     def checks_drawn(self, node: Node) -> list[CheckSpot]:
         """Those of a node's checks that have a square: see is_check_drawn."""
-        return [spot for spot in self.check_spots(node) if is_check_drawn(spot.name, self.settings, self.progress.collected)]
+        return [spot for spot in self.check_spots(node) if is_check_drawn(self.settings, self.is_cleared(spot))]
 
     def check_state(self, name: str) -> CheckState:
         raise NotImplementedError

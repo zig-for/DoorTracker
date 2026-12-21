@@ -633,10 +633,10 @@ def test_a_pot_the_seed_makes_a_check_has_a_square_in_its_room_that_a_click_coll
     assert pots <= spots().keys()
     name = min(pots)
     node, spot = spots()[name]
-    assert spot.kind == "pot drop" and drawing.check_picture(spot.kind) == drawing.POT_ICON
+    assert spot.kind == "pot drop" and drawing.check_picture(spot) == drawing.POT_ICON
     assert any(left <= spot.x <= right and top <= spot.y <= bottom for left, top, right, bottom in model.pieces(node))
     asyncio.run(dungeon.mouse.left_click(Hit(node=node, check=name)))
-    assert name in tracker.progress.collected and drawing.check_style(model, name) == CHECK_COLLECTED
+    assert name in tracker.progress.collected and drawing.check_style(model, spot) == CHECK_COLLECTED
 
 
 def test_a_dungeons_counts_have_the_pots_and_enemies_that_are_checks():

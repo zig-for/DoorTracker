@@ -9,13 +9,15 @@ sees them, so the player picks. Until then an enemy is not known, and counts as 
 In any other seed a room's enemies are the original game's, and only those the player cannot kill are shown.
 """
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
-from gui.Doors.checks import checks, sprite_place
-from gui.Doors.logic import READABLE, Rule, combine, enough_magic
+from gui.Doors.checks import Drop, checks, sprite_place
+from gui.Doors.logic import READABLE, Progress, Rule, combine, enough_magic
 from gui.Doors.rooms import SUPERTILES, Tile, tile_of
 
 # After gui.Doors.rooms, which goes by gui.Doors.randomizer: that makes these importable
@@ -214,6 +216,11 @@ def clearing(name: str, kinds: tuple[str, ...], swordless: bool) -> Rule:
     if not pairs:
         return True
     world = _world(swordless)
+    return _by_any_choice(lambda: EnemyLogic.defeat_rule_multiple(world, 1, pairs))
+
+
+def _by_any_choice(make_rule: Callable[[], Any]) -> Rule:
+    """One of the randomizer's kill rules, as met by any of the rules it can come to by its random choices."""
     found = []
     paths: list[tuple[int, ...]] = [()]
     # The randomizer's module makes its choices by its own random numbers: ours stand in for them for as long as
@@ -224,10 +231,41 @@ def clearing(name: str, kinds: tuple[str, ...], swordless: bool) -> Rule:
             path = paths.pop()
             choices = _Choices(path)
             setattr(EnemyLogic, "random", choices)
-            found.append(_rule(EnemyLogic.defeat_rule_multiple(world, 1, pairs)))
+            found.append(_rule(make_rule()))
             # Every other choice it could have made after the ones it was told to
             for at in range(len(path), len(choices.sizes)):
                 paths += [(*path, *[0] * (at - len(path)), other) for other in range(1, choices.sizes[at])]
     finally:
         setattr(EnemyLogic, "random", its_own)
     return combine("any", found)
+
+
+@cache
+def killing(room: int, slot: int, kind: str, swordless: bool) -> Rule:
+    """What killing one enemy for what it drops takes, as the randomizer's drop_rules has it.
+
+    room, slot: where it is, as Drop has it. kind: what enemy shuffle made of it, one of PICKS.
+    """
+    sprite = _SPRITES[room][slot].copy()
+    sprite.kind = EnemySprite[kind]
+    world = _world(swordless)
+    return _by_any_choice(lambda: EnemyLogic.defeat_rule_single(world, 1, sprite, _REGION))
+
+
+def picked_kind(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> str | None:
+    """The kind the player picked for an enemy that can be a check, one of PICKS or NA. None for one not picked, and
+    for any in a seed without enemies shuffled."""
+    if drop.kind != "enemy" or not settings["enemy_shuffle"]:
+        return None
+    return progress.enemy_kinds.get((drop.room, drop.slot))
+
+
+def drops_nothing(kind: str) -> bool:
+    """Whether an enemy of a kind drops nothing, which makes it no check. kind: one of PICKS, or NA."""
+    return kind == NA or not _STATS[EnemySprite[kind]].drop_flag
+
+
+def is_picked_not_to_drop(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> bool:
+    """Whether the player picked a kind for an enemy that drops nothing."""
+    kind = picked_kind(drop, settings, progress)
+    return kind is not None and drops_nothing(kind)

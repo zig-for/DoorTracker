@@ -15,7 +15,7 @@ from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, 
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
-from gui.Doors.room_map import DoorOutside, RoomMap
+from gui.Doors.room_map import CheckSpot, DoorOutside, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
@@ -347,8 +347,12 @@ def player_at(model: RoomMap, drawn: Container[Node]) -> Vector | None:
     return x + (player.x / SUPERTILE - 0.5) * THUMB, y + (player.y / SUPERTILE - 0.5) * THUMB
 
 
-def check_style(model: RoomMap, check: str) -> style.CheckStyle:
-    return style.CHECK_COLLECTED if check in model.progress.collected else style.CHECK_STYLES[model.check_state(check)]
+def check_style(model: RoomMap, check: CheckSpot) -> style.CheckStyle:
+    return style.CHECK_COLLECTED if model.is_cleared(check) else style.CHECK_STYLES[model.check_state(check.name)]
+
+
+def check_picture_opacity(model: RoomMap, check: CheckSpot) -> float:
+    return COLLECTED_OPACITY if model.is_cleared(check) else 1.0
 
 
 def check_picture_height(kind: str) -> float:
@@ -358,9 +362,12 @@ def check_picture_height(kind: str) -> float:
     return CHECK_SIZE - 2 * (2.0 if CHECK_PICTURES.get(kind) == POT_ICON else 1.5)
 
 
-def check_picture(kind: str) -> Picture | None:
-    """The picture in a check's square, by CheckSpot.kind. None for a kind that has none."""
-    return CHECK_PICTURES.get(kind)
+def check_picture(check: CheckSpot) -> Picture | None:
+    """The picture in a check's square: by its kind, or the enemy the player picked for it. None for a kind that
+    has none, and for an enemy picked as N/A."""
+    if check.enemy is not None:
+        return None if check.enemy == NA else Picture("enemy", check.enemy)
+    return CHECK_PICTURES.get(check.kind)
 
 
 def boss_picture(boss: BossSpot) -> Picture:

@@ -10,6 +10,7 @@ from data.vanilla_data import vanilla_layout_optimized
 from data.worlds_data import World
 from gui.Doors import overworld
 from gui.Doors.door_icons import ICON_ROWS
+from gui.Doors.kill_rooms import NA, PICKS
 from gui.Doors.rooms import SUPERTILES, WAY_IN_TEXTS, Tile
 
 from ALttPDoorRandomizer.source.dungeon.RoomHeader import vanilla_headers  # noqa: E402
@@ -34,6 +35,8 @@ def ways_in(world: World, lobbies: bool = True, drops: Sequence[str] = ()) -> di
 # What the picker for what an entrance leads to, and the picker for its icon, give for their Clear button
 CLEAR = "Clear"
 assert CLEAR not in overworld.LEADS_TO_NAMES | overworld.ENTRANCE_ICONS, "Clear is the name of an interior, a kind or an icon"
+# The enemy picker's buttons, in order: each kind has its picture, and N/A and Clear, which is for not known, their text
+ENEMY_CHOICES = (*PICKS, NA, CLEAR)
 
 
 @dataclass(frozen=True)

@@ -654,15 +654,15 @@ class DoorsItem(QGraphicsItem):
         # Checks are squares, under the door dots: green to find, red when the player's items do not get it,
         # hollow when the map does not lead to it yet, grey once collected
         for check in self.checks:
-            style = drawing.check_style(page.model, check.name)
+            style = drawing.check_style(page.model, check)
             draw_square(painter, check.x, check.y, CHECK_SIZE, style.fill, style.outline, 1.5)
             # A key in a pot has a pot in its square, and one an enemy drops a key: fainter once collected. The
             # square's colour shows through around them
-            shown = page.assets.pixmap_of(drawing.check_picture(check.kind))
+            shown = page.assets.pixmap_of(drawing.check_picture(check))
             if shown is not None:
                 tall = drawing.check_picture_height(check.kind)
                 wide = tall * shown.width() / shown.height()
-                painter.setOpacity(drawing.COLLECTED_OPACITY if check.name in page.model.progress.collected else 1.0)
+                painter.setOpacity(drawing.check_picture_opacity(page.model, check))
                 draw_pixel_art(painter, QRectF(check.x - wide / 2, check.y - tall / 2, wide, tall), shown)
                 painter.setOpacity(1.0)
         self._paint_plates(painter)

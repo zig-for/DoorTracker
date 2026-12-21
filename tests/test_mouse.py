@@ -5,13 +5,14 @@ import asyncio
 from data.doors_sprite_data import dungeon_lobbies
 from gui.Doors import drawing, hover, mouse
 from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, BOSS_ROOMS
-from gui.Doors.checks import checks
+from gui.Doors.checks import DROPS, checks
 from gui.Doors.kill_rooms import KILL_ROOMS
 from gui.Doors.logic import BEAT_AGAHNIM
 from gui.Doors.mouse import Hit
 from gui.Doors.rooms import SUPERTILES, Node
 from gui.Doors.tracker import YES
-from support import grow, new_tracker, next_link, open_doors, positions
+from gui.Doors.style import CHECK_COLLECTED
+from support import grow, hold, new_tracker, next_link, open_doors, positions
 
 
 def a_map(dungeon="Turtle_Rock", picks=(), answers=()):
@@ -70,14 +71,52 @@ def test_an_enemys_kind_is_picked_by_clicking_only_in_a_seed_with_enemies_shuffl
     enemy = (room, KILL_ROOMS[room].enemies[0].number)
     dungeon = a_map("Palace_of_Darkness", picks=["Stalfos"])
     hit = Hit(node=Node(*KILL_ROOMS[room].tile), enemy=enemy)
+    kinds = dungeon.tracker.progress.enemy_kinds
     click(dungeon, hit)
-    assert dungeon.model.enemies == {} and dungeon.tracker.ui.offered == []
+    assert kinds == {} and dungeon.tracker.ui.offered == []
 
     dungeon.tracker.set_option("enemy_shuffle", True)
     click(dungeon, hit)
-    assert dungeon.model.enemies == {enemy: "Stalfos"}
+    assert kinds == {(KILL_ROOMS[room].room, enemy[1]): "Stalfos"}
     right_click(dungeon, hit)
-    assert dungeon.model.enemies == {}
+    assert kinds == {}
+
+
+def test_with_enemies_shuffled_a_right_click_on_an_enemys_square_picks_its_kind_until_it_is_collected():
+    tile = KILL_ROOMS["PoD Mimics 1"].tile
+    dungeon = a_map("Palace_of_Darkness", picks=["Stalfos", "Raven", mouse.CLEAR])
+    tracker, model = dungeon.tracker, dungeon.model
+    model.add_tile(tile, has_been_lit=True)
+    tracker.set_option("enemy_drop_mode", "underworld")
+    tracker.set_option("enemy_shuffle", True)
+    hold(model, frozenset())
+
+    def square():
+        return next(spot for node in model.nodes() for spot in model.checks_drawn(node) if spot.name == drop.name)
+
+    drop = next(drop for drop in DROPS[tile] if drop.kind == "enemy")
+    hit = Hit(node=Node(*tile), check=drop.name)
+    counted = len(tracker.drop_checks(tile))
+    assert drawing.check_picture(square()) == drawing.SKULL_ICON
+
+    # A kind that drops: the square has its picture, and is blocked until the player can kill it
+    right_click(dungeon, hit)
+    assert tracker.progress.enemy_kinds == {(drop.room, drop.slot): "Stalfos"}
+    assert drawing.check_picture(square()) == drawing.Picture("enemy", "Stalfos")
+    assert drawing.check_style(model, square()) != CHECK_COLLECTED and len(tracker.drop_checks(tile)) == counted
+    # One that drops nothing is no check: drawn as a collected one, not counted, and no click collects it
+    right_click(dungeon, hit)
+    assert drawing.check_style(model, square()) == CHECK_COLLECTED and len(tracker.drop_checks(tile)) == counted - 1
+    click(dungeon, hit)
+    assert tracker.progress.collected == set()
+    # Clear is back to not known
+    right_click(dungeon, hit)
+    assert tracker.progress.enemy_kinds == {} and drawing.check_picture(square()) == drawing.SKULL_ICON
+
+    # Once collected, a right click takes that back, as on any check
+    click(dungeon, hit)
+    right_click(dungeon, hit)
+    assert tracker.progress.collected == set() and len(tracker.ui.offered) == 3
 
 
 def test_dragging_an_entrances_marker_moves_the_entrances_node():

@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import overworld
 from gui.Doors.bosses import AGAHNIM_ROOM
+from gui.Doors.checks import DROPS_BY_NAME
+from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import Edge
+from gui.Doors.kill_rooms import KILL_ROOMS, is_picked_not_to_drop
 from gui.Doors.rooms import DROPS_IN, ENTRANCES_BY_NODE, MIRROR_ROUTE, Node, Tile
 
 if TYPE_CHECKING:
@@ -56,10 +59,23 @@ class MapMouse:
         raise NotImplementedError
 
     async def left_click(self, hit: Hit) -> None:
-        if hit.check is not None:
-            self.tab.tracker.set_collected(hit.check, True)
-        else:
+        tracker = self.tab.tracker
+        if hit.check is None:
             await self._left_click_off_a_check(hit)
+        elif not self._is_picked_not_to_drop(hit.check):
+            tracker.set_collected(hit.check, True)
+
+    def _is_picked_not_to_drop(self, check: str) -> bool:
+        tracker = self.tab.tracker
+        drop = DROPS_BY_NAME.get(check)
+        return drop is not None and is_picked_not_to_drop(drop, tracker.settings, tracker.progress)
+
+    async def pick_enemy_kind(self, room: int, slot: int) -> None:
+        """Open the enemy picker for an enemy, and set its kind to what is picked. room, slot: as Drop has them."""
+        tracker = self.tab.tracker
+        kind = await tracker.ui.pick_enemy()
+        if kind:
+            tracker.set_enemy_kind(room, slot, None if kind == CLEAR else kind)
 
     async def _left_click_off_a_check(self, hit: Hit) -> None:
         return None
@@ -76,7 +92,13 @@ class MapMouse:
         Returns FIT or RELAYOUT if the user picked that entry from a menu. The UI performs those two, because it owns
         the view and shows a wait cursor during a relayout."""
         if hit.check is not None:
-            self.tab.tracker.set_collected(hit.check, False)
+            tracker = self.tab.tracker
+            drop = DROPS_BY_NAME.get(hit.check)
+            # In a seed with enemies shuffled, an enemy's kind is picked on its square until it is collected
+            if drop is not None and drop.kind == "enemy" and tracker.settings["enemy_shuffle"] and hit.check not in tracker.progress.collected:
+                await self.pick_enemy_kind(drop.room, drop.slot)
+            else:
+                tracker.set_collected(hit.check, False)
             return None
         return await self._right_click_off_a_check(hit, x, y)
 
@@ -183,9 +205,8 @@ class DungeonMouse(MapMouse):
         elif hit.enemy is not None:
             # Without enemy shuffle the enemies are vanilla, so there is nothing to pick
             if dungeon.model.enemy_shuffle:
-                kind = await dungeon.tracker.ui.pick_enemy()
-                if kind:
-                    dungeon.set_enemy(*hit.enemy, kind)
+                room, number = hit.enemy
+                await self.pick_enemy_kind(KILL_ROOMS[room].room, number)
         elif hit == Hit():
             dungeon.cancel_link()
 
@@ -210,7 +231,8 @@ class DungeonMouse(MapMouse):
             dungeon.set_boss(hit.boss, None)
         elif hit.enemy is not None:
             if model.enemy_shuffle:
-                dungeon.set_enemy(*hit.enemy, None)
+                room, number = hit.enemy
+                dungeon.tracker.set_enemy_kind(KILL_ROOMS[room].room, number, None)
         elif hit.icon is not None:
             dungeon.remove_annotation(hit.icon)
         elif hit.door is not None:

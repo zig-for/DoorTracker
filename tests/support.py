@@ -228,6 +228,8 @@ def new_model(tab="Turtle_Rock", **flags):
         "prefer_fill_map": False,
         "trim_rooms": True,
         "split_rooms": True,
+        "show_checks": True,
+        "hide_cleared": False,
         # A boss room's boss is not known until it is picked
         "boss_shuffle": True,
     }

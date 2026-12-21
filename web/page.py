@@ -19,9 +19,9 @@ from pyodide.ffi import JsException
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import caves, drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
-from gui.Doors.choices import CLEAR, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
+from gui.Doors.choices import CLEAR, ENEMY_CHOICES, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge
-from gui.Doors.kill_rooms import NA, PICKS
+from gui.Doors.kill_rooms import PICKS
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
@@ -280,8 +280,7 @@ class Page:
                 # Boss and enemy choices, in the format menus.js's pickPicture takes
                 "bosses": [{"value": name, "title": name, "picture": boss_path(name)} for name in BOSSES],
                 "enemies": [
-                    *({"value": kind, "title": kind, "picture": enemy_path(kind)} for kind in PICKS),
-                    {"value": NA, "title": NA, "text": NA},
+                    {"value": kind, "title": kind, **({"picture": enemy_path(kind)} if kind in PICKS else {"text": kind})} for kind in ENEMY_CHOICES
                 ],
                 "icons": [icon_choice(name, row, column) for row, names in enumerate(ICON_ROWS) for column, name in enumerate(names)],
                 "tilePages": [
@@ -441,16 +440,16 @@ class Page:
         return {**dataclasses.asdict(box), "entrance": outside.entrance, "surroundings": overworld.preview_in_world_file(outside.surroundings)}
 
     def _check(self, check: CheckSpot) -> dict:
-        look = drawing.check_style(self.model, check.name)
+        look = drawing.check_style(self.model, check)
         return {
             "name": check.name,
             "x": check.x,
             "y": check.y,
             "fill": look.fill,
             "edge": look.outline,
-            "picture": picture_path(drawing.check_picture(check.kind)),
+            "picture": picture_path(drawing.check_picture(check)),
             "pictureHeight": drawing.check_picture_height(check.kind),
-            "pictureOpacity": drawing.COLLECTED_OPACITY if check.name in self.tracker.progress.collected else 1,
+            "pictureOpacity": drawing.check_picture_opacity(self.model, check),
             "text": hover.check_text(self.model.progress, check.name),
         }
 

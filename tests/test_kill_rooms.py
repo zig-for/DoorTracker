@@ -6,12 +6,13 @@ from PySide6.QtWidgets import QToolButton
 
 from data.doors_sprite_data import REACHABLE, dungeon_lobbies
 from gui.Doors import kill_rooms, seed_settings
+from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, CheckState, DoorState
 from gui.Doors.kill_rooms import KILL_ROOMS, NA, PICKS, ROOMS_BY_TILE, clearing
 from gui.Doors.logic import SWORDLESS, holds
 from gui.Doors.rules import boss_rules
 from gui.qt.pickers import EnemyPicker
-from support import At, hold, model_leading_to, new_model
+from support import At, hold, model_leading_to, new_model, new_tracker
 
 # In the original game: a red mimic, which dies only to arrows, and two green ones
 ROOM = "PoD Mimics 1"
@@ -24,6 +25,12 @@ def mimic_room(way_in, **flags):
     model.add_tile(KILL_ROOMS[ROOM].tile, has_been_lit=True)
     model.annotate(way_in, REACHABLE, [])
     return model
+
+
+def pick_kind(model, room, number, kind):
+    """Make this the kind picked for one of a kill room's enemies."""
+    model.progress.enemy_kinds[(KILL_ROOMS[room].room, number)] = kind
+    model.held_changed()
 
 
 def test_everything_an_enemy_can_be_picked_as_has_a_picture():
@@ -149,9 +156,9 @@ def test_with_enemies_shuffled_a_kill_room_takes_killing_the_enemies_picked_for_
     hold(model, frozenset({"Fighter Sword"}))
     # Nothing is known of its enemies yet
     assert model.door_state(way) is DoorState.OPEN
-    model.set_enemy(ROOM, RED, "RedMimic")
+    pick_kind(model, ROOM, RED, "RedMimic")
     assert model.door_state(way) is DoorState.BLOCKED
-    model.set_enemy(ROOM, RED, "Stalfos")
+    pick_kind(model, ROOM, RED, "Stalfos")
     assert model.door_state(way) is DoorState.OPEN
     # What was picked is for a seed with enemies shuffled
     model.settings["enemy_shuffle"] = False
@@ -164,12 +171,12 @@ def test_only_the_enemies_the_items_do_not_kill_are_marked():
     room = "Tower Gold Knights"
     first, second = (enemy.number for enemy in KILL_ROOMS[room].enemies)
     hold(model, frozenset({"Fighter Sword", "Ice Rod"}))
-    model.set_enemy(room, first, "RedMimic")
-    model.set_enemy(room, second, "Stalfos")
+    pick_kind(model, room, first, "RedMimic")
+    pick_kind(model, room, second, "Stalfos")
     assert model.unkilled(room) == {first}
     # Each of these dies to what is held, but the randomizer's rule for the two together asks for more
-    model.set_enemy(room, first, "Raven")
-    model.set_enemy(room, second, "Buzzblob")
+    pick_kind(model, room, first, "Raven")
+    pick_kind(model, room, second, "Buzzblob")
     assert model.unkilled(room) == {first, second}
     hold(model, frozenset({"Bow"}))
     assert model.unkilled(room) == set()
@@ -205,14 +212,19 @@ def test_a_kill_rooms_chest_takes_killing_its_enemies():
     assert model.check_state(name) is CheckState.OPEN
 
 
-def test_the_enemies_picked_are_saved_and_go_with_their_supertile():
-    model = mimic_room("PoD Mimics 1 SW")
-    model.set_enemy(ROOM, RED, "Stalfos")
-    loaded = new_model("Palace_of_Darkness")
-    loaded.load(model.save())
-    assert loaded.enemies == {(ROOM, RED): "Stalfos"}
-    assert loaded.remove_tile(KILL_ROOMS[ROOM].tile) is True
-    assert loaded.enemies == {}
+def test_the_kinds_picked_are_saved_and_an_older_files_are_loaded():
+    sprite = (KILL_ROOMS[ROOM].room, RED)
+    tracker = new_tracker()
+    tracker.set_enemy_kind(*sprite, "Stalfos")
+    loaded = new_tracker()
+    loaded.load_data(tracker.tracker_data())
+    assert loaded.progress.enemy_kinds == {sprite: "Stalfos"}
+    # An older file has them in each dungeon's entry, by kill room
+    older = new_tracker().tracker_data()
+    del older["enemy_kinds"]
+    older["Palace_of_Darkness"]["enemies"] = {ROOM: {RED: "Raven"}}
+    loaded.load_data(older)
+    assert loaded.progress.enemy_kinds == {sprite: "Raven"}
 
 
 def test_an_enemy_is_named_on_hover_and_its_kind_picked_by_clicking(window, app, monkeypatch):
@@ -238,21 +250,22 @@ def test_an_enemy_is_named_on_hover_and_its_kind_picked_by_clicking(window, app,
     asked = []
     monkeypatch.setattr(window, "pick_enemy", pick_enemy)
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=on_it)
-    assert page.model.enemies == {(ROOM, RED): NA}
+    kinds = window.tracker.progress.enemy_kinds
+    assert kinds == {(KILL_ROOMS[ROOM].room, RED): NA}
     page.set_hover(page.hit_at(At(on_it)))
     assert page.status.text() == f"{ROOM}: {NA}"
     QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=on_it)
-    assert page.model.enemies == {}
+    assert kinds == {}
 
     # In any other seed the enemy there is the original game's, which no click changes
-    page.model.set_enemy(ROOM, RED, "Stalfos")
+    window.tracker.set_enemy_kind(KILL_ROOMS[ROOM].room, RED, "Stalfos")
     window.tracker.set_option("enemy_shuffle", False)
     page.set_hover(page.hit_at(At(on_it)))
     assert page.status.text() == f"{ROOM}: RedEyegoreMimic"
     asked.clear()
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=on_it)
     QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=on_it)
-    assert not asked and page.model.enemies == {(ROOM, RED): "Stalfos"}
+    assert not asked and kinds == {(KILL_ROOMS[ROOM].room, RED): "Stalfos"}
 
 
 def test_without_enemies_shuffled_the_original_enemies_that_cannot_be_killed_are_drawn():
@@ -291,10 +304,10 @@ def test_the_enemies_on_screen_change_when_the_items_held_do(window, app):
     assert on_screen() == ["RedMimic", "GreenMimic", "GreenMimic"]
 
 
-def test_the_enemy_picker_has_every_kind_and_na(window):
+def test_the_enemy_picker_has_every_kind_na_and_clear(window):
     picker = EnemyPicker(window, window.assets)
     buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
-    assert set(buttons) == {*PICKS, NA}
+    assert set(buttons) == {*PICKS, NA, CLEAR}
     assert not [pick for pick in PICKS if buttons[pick].icon().isNull()]
     buttons["Stalfos"].click()
     assert picker.choice == "Stalfos"

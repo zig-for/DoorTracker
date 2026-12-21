@@ -14,7 +14,7 @@ the randomizer's own pot or enemy table, numbered by the pot's or enemy's place 
 bit is listed for those as well, in case a version of the rom sets that instead.
 """
 
-from collections.abc import Container, Mapping
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any, NamedTuple, TypedDict
 
@@ -48,10 +48,11 @@ class Check(TypedDict):
     flags: list[tuple[str, int, int]]
 
 
-def is_check_drawn(name: str, settings: Mapping[str, Any], collected: Container[str]) -> bool:
-    """Whether a check has its square on a map: with the Checks setting on, and not once it is collected with the
-    Hide Cleared Icons setting on. Every tab asks this, of its checks and of the pots and enemies that are checks."""
-    return bool(settings["show_checks"]) and not (settings["hide_cleared"] and name in collected)
+def is_check_drawn(settings: Mapping[str, Any], is_cleared: bool) -> bool:
+    """Whether a check has its square on a map: with the Checks setting on, and not once it is cleared with the
+    Hide Cleared Icons setting on. Every tab asks this, of its checks and of the pots and enemies that are checks.
+    is_cleared: whether it is collected, or is an enemy picked as a kind that drops nothing."""
+    return bool(settings["show_checks"]) and not (settings["hide_cleared"] and is_cleared)
 
 
 def pot_place(pot) -> tuple[int, int]:
@@ -191,3 +192,4 @@ checks = read()
 DROPS, CAVE_DROPS = drops()
 # Every pot and enemy that some seeds make a check of, in a dungeon or a cave, by its name
 DROPS_BY_NAME = {drop.name: drop for by_place in (DROPS, CAVE_DROPS) for found in by_place.values() for drop in found}
+ENEMY_DROPS = {(drop.room, drop.slot): drop for drop in DROPS_BY_NAME.values() if drop.kind == "enemy"}  # by Drop.room and Drop.slot

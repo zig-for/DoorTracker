@@ -24,6 +24,7 @@ from gui.Doors.graph_model import THUMB, BossSpot, Edge, EnemySpot, GraphModel, 
 from gui.Doors.mouse import DungeonMouse, MapMouse
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
+from gui.Doors.kill_rooms import KILL_ROOMS, is_picked_not_to_drop
 from gui.Doors.logic import (
     BEAT_AGAHNIM,
     BIG_KEYS,
@@ -526,10 +527,6 @@ class DungeonMap(MapTab[GraphModel, DungeonMouse]):
         self.model.set_boss(tile, boss)
         self.changed()
 
-    def set_enemy(self, room: str, number: int, kind: str | None) -> None:
-        self.model.set_enemy(room, number, kind)
-        self.changed()
-
     def unavailable_tiles(self) -> set[Tile]:
         """The supertiles that cannot be added: already on this map, or on as many maps as eg_tile_multiuse allows."""
         used: dict[Tile, int] = {}
@@ -941,6 +938,7 @@ class Tracker:
         if self.seed_hash is not None:
             data["seed_hash"] = self.seed_hash
         data["collected"] = sorted(self.progress.collected)
+        data["enemy_kinds"] = {f"{room}__{slot}": kind for (room, slot), kind in sorted(self.progress.enemy_kinds.items())}
         data["items"], data["small_keys"] = sorted(self.progress.items), dict(self.progress.small_keys)
         data["seed"] = {name: self.settings[name] for name in seed_settings.DEFAULTS}
         if self.game_drops is not None:
@@ -985,6 +983,15 @@ class Tracker:
         blank = Progress()
 
         self.seed_hash, self.progress.collected = data.get("seed_hash"), set(data.get("collected") or [])
+        self.progress.enemy_kinds = {}
+        for place, kind in (data.get("enemy_kinds") or {}).items():
+            room, slot = place.split("__")
+            self.progress.enemy_kinds[(int(room), int(slot))] = kind
+        # Older files have the kinds in each dungeon's entry, by kill room
+        for name in self.maps:
+            for kill_room, kinds in (data.get(name, {}).get("enemies") or {}).items():
+                for number, kind in kinds.items():
+                    self.progress.enemy_kinds[(KILL_ROOMS[kill_room].room, int(number))] = kind
         self.progress.items = blank.items if items is None else frozenset(items) - OLD_ITEMS
         self.progress.small_keys = blank.small_keys if items is None else dict(keys or {})
         self._adopt_seed = self.cheat_wanted = False
@@ -1006,7 +1013,7 @@ class Tracker:
         self.ui.held_changed()
 
     def _clear_map(self) -> None:
-        self.progress.collected = set()
+        self.progress.collected, self.progress.enemy_kinds = set(), {}
         self._forget_game()
         self._set_game_drops(None)
         with self.several_maps_changing():
@@ -1343,6 +1350,16 @@ class Tracker:
         self.ui.held_changed()
         self.save_later()
 
+    def set_enemy_kind(self, room: int, slot: int, kind: str | None) -> None:
+        """Say which kind an enemy is in a seed with enemies shuffled: one of kill_rooms.PICKS, or NA. None for not
+        known. room, slot: the game's number for its room, and its place in the room's list of sprites."""
+        if kind is None:
+            self.progress.enemy_kinds.pop((room, slot), None)
+        else:
+            self.progress.enemy_kinds[(room, slot)] = kind
+        # What a kill room's doors and checks take goes by the kinds, as it does by the items held
+        self.set_held(self.progress.items, self.progress.small_keys)
+
     def set_beaten_agahnim(self, beaten: bool) -> None:
         """Say whether Agahnim is beaten in Castle Tower: a click on him in his room."""
         items = self.progress.items | {BEAT_AGAHNIM} if beaten else self.progress.items - {BEAT_AGAHNIM}
@@ -1374,8 +1391,9 @@ class Tracker:
         return [drop for drop in self.drop_checks(tile) if drop.name not in self.progress.collected]
 
     def drop_checks(self, tile: Tile) -> list[Drop]:
-        """The pots and enemies of a supertile that are checks, collected or not. See drops_left."""
-        return [drop for drop in DROPS.get(tile, ()) if self.is_drop_check(drop)]
+        """The pots and enemies of a supertile that are checks, collected or not. See drops_left. Not an enemy
+        picked as a kind that drops nothing."""
+        return [drop for drop in DROPS.get(tile, ()) if self.is_drop_check(drop) and not is_picked_not_to_drop(drop, self.settings, self.progress)]
 
     def is_drop_check(self, drop: Drop) -> bool:
         """Whether a pot or an enemy is a check in the seed: by game_drops once a game has been read for the map,

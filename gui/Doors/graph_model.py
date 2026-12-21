@@ -32,9 +32,9 @@ from gui.Doors import layout, rooms, seed_settings, style
 from gui.Doors.room_map import CheckSpot, CheckState, DoorDot, DoorState, RoomLook, RoomMap
 from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGAHNIM_Y, BOSS_ROOMS, beating
 from gui.Doors.seed_map import OWN_BOSSES
-from gui.Doors.checks import BIG_KEY_DROPS, DROPS, DROPS_BY_NAME, Drop, checks
+from gui.Doors.checks import BIG_KEY_DROPS, DROPS, DROPS_BY_NAME, ENEMY_DROPS, Drop, checks
 from gui.Doors.options import is_drop_check
-from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing
+from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing, killing, picked_kind
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
 from gui.Doors.rules import (
@@ -321,8 +321,6 @@ class GraphModel(RoomMap):
         self.bosses: dict[Tile, str] = {}  # boss room -> its boss, as the player picked it or as the seed has it
         self.bosses_revealed: set[Tile] = set()  # the boss rooms that have had the seed's own boss: see reveal_bosses
         self.edited = False
-        # (kill room, enemy's number) -> the kind the player picked for it: one of kill_rooms.PICKS, or NA
-        self.enemies: dict[tuple[str, int], str] = {}
         self.revealed = False  # the map is the seed's own, put here by show_seed
         self.kept_expanded: set[Node] = set()  # see toggle_expanded
 
@@ -864,9 +862,9 @@ class GraphModel(RoomMap):
         sanctuary_start_entrance: the dungeon entrance a start in the sanctuary comes in by, where the seed says. If
         it is one of this dungeon's, MIRROR_ROUTE is linked to its door. With none, the link the player made stays.
         What can be walked to from the entrances is this dungeon: the links there are kept, and every room is lit.
-        A boss room still on the map keeps its boss, and a kill room its enemies.
+        A boss room still on the map keeps its boss.
         """
-        bosses, bosses_revealed, enemies = self.bosses, self.bosses_revealed, self.enemies
+        bosses, bosses_revealed = self.bosses, self.bosses_revealed
         notes = {door: icon for door, icon in self.special_doors.items() if door not in self.lobby_door_names()}
         landed_drops: list[tuple[str, str]] = []  # (the door landed at, the drop)
         if self.shuffles_drops_in():
@@ -913,7 +911,6 @@ class GraphModel(RoomMap):
             state.has_been_lit = True
         self.bosses = {tile: boss for tile, boss in bosses.items() if tile in self.tiles}
         self.bosses_revealed = bosses_revealed & set(self.tiles)
-        self.enemies = {(room, number): kind for (room, number), kind in enemies.items() if KILL_ROOMS[room].tile in self.tiles}
         self.edited = True
         self.relayout()
         self._find_reach()
@@ -964,7 +961,6 @@ class GraphModel(RoomMap):
         self.placed_drops -= doors
         self.bosses.pop(tile, None)
         self.bosses_revealed.discard(tile)
-        self.enemies = {(room, number): kind for (room, number), kind in self.enemies.items() if KILL_ROOMS[room].tile != tile}
         del self.tiles[tile]
         for node in [n for n in self.pos if n.tile == tile]:
             del self.pos[node]
@@ -1080,7 +1076,6 @@ class GraphModel(RoomMap):
             column, row = str(key).split("__")
             self.bosses[(int(column), int(row))] = boss
         self.bosses_revealed = {(int(column), int(row)) for column, row in (key.split("__") for key in data.get("bosses_revealed") or [])}
-        self.enemies = {(room, int(number)): kind for room, picked in (data.get("enemies") or {}).items() for number, kind in picked.items()}
         # A file from before placed_drops was saved has the drops that were placed in its used_entrances
         self.placed_drops = set(data.get("placed_drops", data.get("used_entrances") or []))
         self.tiles = {}
@@ -1151,9 +1146,6 @@ class GraphModel(RoomMap):
 
     def save(self) -> dict[str, Any]:
         position = {link: n for n, link in enumerate(self.door_links)}
-        enemies: dict[str, dict[int, str]] = {}
-        for (room, number), kind in self.enemies.items():
-            enemies.setdefault(room, {})[number] = kind
         return {
             "door_links": [{"door": link.door, "linked_door": link.linked_door} for link in self.door_links],
             # Joined links as positions in door_links, in claim order, so load rebuilds the same blocks
@@ -1169,7 +1161,6 @@ class GraphModel(RoomMap):
             "special_doors": dict(self.special_doors),
             "bosses": {f"{x}__{y}": boss for (x, y), boss in self.bosses.items()},
             "bosses_revealed": sorted(f"{x}__{y}" for x, y in self.bosses_revealed),
-            "enemies": enemies,
             "revealed": self.revealed,
             "placed_drops": sorted(self.placed_drops),
             "expanded": sorted(f"{n.x}__{n.y}__{n.part}" for n in self.kept_expanded),
@@ -1549,11 +1540,14 @@ class GraphModel(RoomMap):
 
     def check_state(self, name: str) -> CheckState:
         """Whether a check can be collected, as far as the map and the player's items say. Of a pot or an enemy,
-        whether the player can walk to its region: what killing an enemy takes is not looked at."""
+        whether the player can walk to its region: what killing an enemy takes is looked at only for one the
+        player picked a kind for, in a seed with enemies shuffled."""
         drop = DROPS_BY_NAME.get(name)
         if drop is not None:
+            kind = picked_kind(drop, self.settings, self.progress)
             if drop.region in self._reachable_as_link:
-                return CheckState.OPEN
+                kills = kind in (None, NA) or holds(killing(drop.room, drop.slot, kind, self.settings["swordless"]), self._held, self._reachable)
+                return CheckState.OPEN if kills else CheckState.BLOCKED
             return CheckState.BLOCKED if drop.region in self._routed else CheckState.UNROUTED
         region = check_regions[name]
         rule = check_rules.get(name, True)
@@ -2285,11 +2279,11 @@ class GraphModel(RoomMap):
 
     def enemy_kinds(self, room: str) -> list[str | None]:
         """The kind of each of a kill room's enemies, in their order, or NA: the original game's, or in a seed
-        with enemies shuffled as the player picked it, and None until they have."""
-        enemies = KILL_ROOMS[room].enemies
+        with enemies shuffled as the player picked it (progress.enemy_kinds), and None until they have."""
+        kill_room = KILL_ROOMS[room]
         if not self.enemy_shuffle:
-            return [enemy.original for enemy in enemies]
-        return [self.enemies.get((room, enemy.number)) for enemy in enemies]
+            return [enemy.original for enemy in kill_room.enemies]
+        return [self.progress.enemy_kinds.get((kill_room.room, enemy.number)) for enemy in kill_room.enemies]
 
     def kill_rule(self, room: str) -> Rule:
         """What killing a kill room's enemies takes. One not known could be anything: it is taken as one that
@@ -2366,6 +2360,7 @@ class GraphModel(RoomMap):
             return []
         split = self.rooms.part_count(node.tile) > 1
         checks = self.check_spots(node)
+        squares = {spot.name for spot in self.checks_drawn(node)}
         spots = []
         for name in ROOMS_BY_TILE.get(node.tile, ()):
             room = KILL_ROOMS[name]
@@ -2375,21 +2370,15 @@ class GraphModel(RoomMap):
             shown = []
             for enemy, kind in zip(room.enemies, self.enemy_kinds(name)):
                 if self.enemy_shuffle:
-                    shown.append((enemy.number, kind, None if kind == NA else kind))
+                    # One that has a square as a check is picked there, and the square shows its kind
+                    drop = ENEMY_DROPS.get((room.room, enemy.number))
+                    if drop is None or drop.name not in squares:
+                        shown.append((enemy.number, kind, None if kind == NA else kind))
                 elif enemy.number in self._unkilled[name]:
                     shown.append((enemy.number, kind, enemy.picture))
             places = plate_places(len(shown), (x / 512 - 0.5) * THUMB, (y / 512 - 0.5) * THUMB, checks)
             spots += [EnemySpot(name, number, kind, picture, *place) for (number, kind, picture), place in zip(shown, places)]
         return spots
-
-    def set_enemy(self, room: str, number: int, kind: str | None) -> None:
-        """Say which kind one of a kill room's enemies is: one of kill_rooms.PICKS, or NA. None for not known."""
-        if kind is None:
-            self.enemies.pop((room, number), None)
-        else:
-            self.enemies[(room, number)] = kind
-        self.edited = True
-        self._find_reach()
 
     def check_spots(self, node: Node) -> list[CheckSpot]:
         """The checks drawn on a node, and its pots and enemies that are checks in the seed. None on a pill, or on a
@@ -2407,7 +2396,7 @@ class GraphModel(RoomMap):
         for drop in DROPS.get(node.tile, ()):
             # In a split supertile each is on the part it is drawn in
             if self.is_drop_check(drop) and (not split or self.player_node(node.tile, drop.x, drop.y) == node):
-                spots.append(CheckSpot(drop.name, (drop.x / 512 - 0.5) * THUMB, (drop.y / 512 - 0.5) * THUMB, f"{drop.kind} drop"))
+                spots.append(self.drop_spot(drop, (drop.x / 512 - 0.5) * THUMB, (drop.y / 512 - 0.5) * THUMB))
         return spots
 
     def _check_node(self, name: str) -> Node:

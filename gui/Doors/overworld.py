@@ -31,6 +31,7 @@ from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, S
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
 from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
+from gui.Doors.kill_rooms import is_picked_not_to_drop
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER, is_drop_check
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
@@ -605,8 +606,13 @@ class Overworld:
         self.dungeon_ways_in_joined: Callable[[], Sequence[Mapping[str, frozenset[str]]]] = list
 
     def drops_left_inside(self, interior: str | None) -> list[Drop]:
-        """The pots and the enemies of an interior's cave or house that are checks not collected yet."""
-        return [drop for drop in DROPS_BY_INTERIOR.get(interior, ()) if drop.name not in self.progress.collected and self.is_drop_check(drop)]
+        """The pots and the enemies of an interior's cave or house that are checks not collected yet. Not an enemy
+        picked as a kind that drops nothing."""
+        return [
+            drop
+            for drop in DROPS_BY_INTERIOR.get(interior, ())
+            if drop.name not in self.progress.collected and self.is_drop_check(drop) and not is_picked_not_to_drop(drop, self.settings, self.progress)
+        ]
 
     def has_drops_left(self, interior: str | None) -> bool:
         return bool(self.drops_left_inside(interior))
@@ -1129,7 +1135,7 @@ def entrances_drawn(overworld: Overworld) -> list[Entrance]:
 
 def checks_drawn(overworld: Overworld) -> list[Check]:
     """The checks that have a square: see is_check_drawn."""
-    return [check for check in CHECKS.values() if is_check_drawn(check.name, overworld.settings, overworld.progress.collected)]
+    return [check for check in CHECKS.values() if is_check_drawn(overworld.settings, check.name in overworld.progress.collected)]
 
 
 def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:
