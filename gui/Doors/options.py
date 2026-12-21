@@ -175,8 +175,9 @@ COUNTED = {"pot": "pottery_mode", "enemy": "enemy_drop_mode"}
 
 
 def is_drop_check(settings: Mapping[str, Any], drop: Drop) -> bool:
-    """Whether the Pottery or Enemy Drops setting makes a check of a pot or an enemy."""
-    return settings[COUNTED[drop.kind]] in drop.modes
+    """Whether the Pottery or Enemy Drops setting makes a check of a pot or an enemy. With Enemy Shuffle on, every
+    enemy that the shuffle can make a check is one: which of them the seed made checks is only in a game's table."""
+    return settings[COUNTED[drop.kind]] in drop.modes and (settings["enemy_shuffle"] or not drop.only_with_enemies_shuffled)
 
 
 # Every setting in the settings file, with its default. Other keys in the file are ignored

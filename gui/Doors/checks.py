@@ -29,7 +29,12 @@ from ALttPDoorRandomizer.BaseClasses import PotFlags, PotItem, RegionType  # noq
 from ALttPDoorRandomizer.MultiClient import location_table_boss, location_table_uw  # noqa: E402
 from ALttPDoorRandomizer.Regions import valid_pot_location  # noqa: E402
 from ALttPDoorRandomizer.source.dungeon.EnemyList import SpriteType, enemy_names, init_enemy_stats, valid_drop_location  # noqa: E402
+from ALttPDoorRandomizer.source.enemizer.Enemizer import get_randomize_able_sprites  # noqa: E402
+from ALttPDoorRandomizer.source.enemizer.SpriteSheets import init_sprite_requirements  # noqa: E402
 from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa: E402
+
+# The rooms whose enemies enemy shuffle leaves alone: the ones randomize_underworld_rooms in Enemizer.py skips
+ROOMS_ENEMY_SHUFFLE_SKIPS = frozenset({0, 1, 3, 6, 7, 0xD, 0x14, 0x20, 0x29, 0x30, 0x33, 0x4D, 0x5A, 0x90, 0xA4, 0xAC, 0xC8, 0xDE})
 
 KINDS = ("chest", "prize")  # what is placed by data/new_location_data.py
 # The keys dropped that are big keys: the rest are small
@@ -100,6 +105,9 @@ class Drop(NamedTuple):
     # only with pots shuffled as well: the tracker has no setting for that, so only a game's own table says so
     modes: frozenset[str]
     region: str  # the randomizer's region it is in
+    # An enemy that the original game's kind of makes no check, in a place where enemy shuffle can put a kind that
+    # does: a check only in a seed with enemies shuffled
+    only_with_enemies_shuffled: bool = False
 
 
 def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
@@ -109,9 +117,9 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
     found: dict[tuple[int, int], list[Drop]] = {}
     found_in_caves: dict[str, list[Drop]] = {}
 
-    def add(name: str, kind: str, room: int, place: int, x: int, y: int, what: str, modes: frozenset[str], region: str) -> None:
+    def add(name: str, kind: str, room: int, place: int, x: int, y: int, what: str, modes: frozenset[str], region: str, only_with_enemies_shuffled: bool = False) -> None:
         tile = tile_of(room)
-        drop = Drop(name, kind, room, 0x8000 >> place, x, y, what, modes, region)
+        drop = Drop(name, kind, room, 0x8000 >> place, x, y, what, modes, region, only_with_enemies_shuffled)
         if tile in SUPERTILES:
             found.setdefault(tile, []).append(drop)
         else:
@@ -134,14 +142,22 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
                 add(name, "pot", room, place, *pot_place(pot), what, frozenset() if pot.item == PotItem.Switch else modes, pot.room)
     # And of an enemy, asked of a seed with every enemy's drop shuffled
     seed = SimpleNamespace(dropshuffle={1: "underworld"}, data_tables={1: SimpleNamespace(enemy_stats=init_enemy_stats())})
-    for room, sprites in get_uw_enemy_table().room_map.items():
+    tables = SimpleNamespace(uw_enemy_table=get_uw_enemy_table(), sprite_requirements=init_sprite_requirements())
+    for room, sprites in tables.uw_enemy_table.room_map.items():
+        # The enemies whose kind enemy shuffle changes. One of them is a check if its new kind drops: setup_enemy_locations
+        # in EnemyList.py asks valid_drop_location after the shuffle
+        shuffled = set() if room in ROOMS_ENEMY_SHUFFLE_SKIPS else set(get_randomize_able_sprites(room, tables))
         place = 0
         for index, sprite in enumerate(sprites):
             # Overlords are in the list but have no bit
             if sprite.sub_type != SpriteType.Overlord:
-                if valid_drop_location(sprite, index, seed, 1):
+                is_check = bool(valid_drop_location(sprite, index, seed, 1))
+                # What valid_drop_location asks of an enemy besides whether its kind drops
+                has_key = sprite.drops_item and sprite.drop_item_kind in (0xE4, 0xE5)
+                can_be_check = index in shuffled and not has_key and not sprite.never_drop and not sprite.embedded
+                if is_check or can_be_check:
                     name = f"{sprite.region} Enemy #{index + 1}"
-                    add(name, "enemy", room, place, *sprite_place(sprite), enemy_names[sprite.kind], frozenset({"underworld"}), sprite.region)
+                    add(name, "enemy", room, place, *sprite_place(sprite), enemy_names[sprite.kind], frozenset({"underworld"}), sprite.region, not is_check)
                 place += 1
     return found, found_in_caves
 

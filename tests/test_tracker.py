@@ -837,6 +837,18 @@ def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker
     assert tracker.drops_left(tile) == [switch]
 
 
+def test_an_enemy_that_only_enemy_shuffle_can_make_drop_is_a_check_with_enemies_shuffled(tracker):
+    # A keese drops nothing, and enemy shuffle can put an enemy that does where it is
+    tile, keese = next((tile, drop) for tile, drops in DROPS.items() for drop in drops if drop.only_with_enemies_shuffled)
+    tracker.set_option("enemy_drop_mode", "underworld")
+    assert keese not in tracker.drops_left(tile)
+    tracker.set_option("enemy_shuffle", True)
+    assert keese in tracker.drops_left(tile)
+    # Once a game is read its table says, as of any other
+    tracker.drop_checks_read({name: bytes(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()})
+    assert keese not in tracker.drops_left(tile)
+
+
 def test_a_compass_alone_puts_the_seeds_boss_in_a_boss_room_already_on_the_map(tracker, monkeypatch):
     tracker.set_option("compass_reveals", True)
     tile, door = door_facing("No")

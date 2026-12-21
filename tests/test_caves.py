@@ -26,7 +26,7 @@ def test_a_cave_is_shown_while_it_has_a_check_or_a_setting_makes_a_check_of_some
     caves_with_checks = {room.name for room in caves.ROOMS if room.checks}
     assert {room.name for room in caves.rooms_shown(model)} == caves_with_checks
     tracker.set_option("enemy_drop_mode", "underworld")
-    caves_with_enemies = {room.name for room in caves.ROOMS if any(drop.kind == "enemy" for drop in room.drops)}
+    caves_with_enemies = {room.name for room in caves.ROOMS if any(drop.kind == "enemy" and not drop.only_with_enemies_shuffled for drop in room.drops)}
     assert {room.name for room in caves.rooms_shown(model)} == caves_with_checks | caves_with_enemies
     assert not caves_with_enemies <= caves_with_checks
 
