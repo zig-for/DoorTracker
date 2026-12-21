@@ -18,7 +18,7 @@ from gui.Doors.seed_settings import MEDALLIONS
 # After gui.Doors.randomizer, which makes the randomizer importable
 from ALttPDoorRandomizer.BaseClasses import Direction, DoorType  # noqa: E402
 from ALttPDoorRandomizer.DoorShuffle import default_one_way_connections  # noqa: E402
-from ALttPDoorRandomizer.source.dungeon.EnemyList import SpriteType  # noqa: E402
+from ALttPDoorRandomizer.source.dungeon.EnemyList import EnemySprite, SpriteType  # noqa: E402
 from ALttPDoorRandomizer.source.dungeon.RoomList import boss_rooms, gt_boss_room  # noqa: E402
 from ALttPDoorRandomizer.source.enemizer import Bossmizer  # noqa: E402
 from ALttPDoorRandomizer.source.overworld.EntranceData import door_addresses  # noqa: E402
@@ -109,6 +109,8 @@ ROOMS = 0x128
 SPRITE_READS = {"sprite_table_at": (snes_to_pc(SPRITE_TABLE_AT), 2)}
 LONGEST_SPRITE_LIST = 0x100  # more bytes than a room's list of sprites has
 MOST_SPRITES = 32  # more than a room has: the bits for each room in drop_checks' "overlords"
+# The overlord that drops wallmasters: enemy shuffle makes one of each enemy it turns into a wallmaster (Enemizer.py)
+WALLMASTER_OVERLORD = 0x09
 
 
 def _reads() -> dict[str, tuple[int, int]]:
@@ -228,8 +230,15 @@ def drop_checks(read: Mapping[str, bytes | bytearray]) -> dict[str, bytes]:
 
 def enemy_kinds(rooms: Mapping[int, list[tuple[int, int]]]) -> dict[tuple[int, int], int | None]:
     """An enemy, by its room and its place in the room's list of sprites -> its kind in the seed, by the game's
-    number for it. None for an overlord. rooms: what sprite_lists gives."""
-    return {(room, slot): None if sprite_type == SpriteType.Overlord else sprite for room, sprites in rooms.items() for slot, (sprite_type, sprite) in enumerate(sprites)}
+    number for it. A wallmaster for the overlord that drops them, and None for any other overlord. rooms: what
+    sprite_lists gives."""
+
+    def kind(sprite_type: int, sprite: int) -> int | None:
+        if sprite_type != SpriteType.Overlord:
+            return sprite
+        return int(EnemySprite["Wallmaster"].value) if sprite == WALLMASTER_OVERLORD else None
+
+    return {(room, slot): kind(*sprite) for room, sprites in rooms.items() for slot, sprite in enumerate(sprites)}
 
 
 @dataclass(frozen=True)

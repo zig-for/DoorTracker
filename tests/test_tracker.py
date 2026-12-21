@@ -14,7 +14,7 @@ from data.doors_data import dark_tiles, default_one_way_connections, door_coordi
 from data.doors_sprite_data import REACHABLE
 from data.doors_sprite_data import dungeon_lobbies as sprite_lobbies
 from gui.Doors import link_sprite, seed_map
-from gui.Doors.kill_rooms import KILL_ROOMS_BY_SPRITE, PICKS
+from gui.Doors.kill_rooms import KILL_ROOMS_BY_SPRITE, PICKS, pick_for
 from gui.Doors.checks import DROPS, QUADRANTS_SEEN
 from gui.Doors.graph_model import THUMB
 from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, STARTING_ITEMS
@@ -887,6 +887,16 @@ def test_an_enemy_that_only_enemy_shuffle_can_make_drop_is_a_check_with_enemies_
     assert tracker.drops.has_square(keese) and tracker.drops.is_cleared(keese.name)
 
 
+def test_an_enemy_the_game_has_as_a_check_is_one_with_enemy_shuffle_not_set(tracker):
+    # The seed shuffled its enemies and the Seed panel does not say so: a keese's place has an enemy that drops
+    tile, keese = next((tile, drop) for tile, drops in DROPS.items() for drop in drops if drop.only_with_enemies_shuffled)
+    tables = {name: bytearray(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}
+    tables["enemy"][keese.room * 2 : keese.room * 2 + 2] = keese.mask.to_bytes(2, "little")
+    tracker.drop_checks_read(seed_map.drop_checks(tables))
+    tracker.room_entered(keese.room, QUADRANTS_SEEN)
+    assert keese in drops_left(tracker, tile)
+
+
 def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_earlier(tracker):
     # A room with two enemies that are checks, to make a wallmaster of the first
     tile, (first, second) = next(
@@ -909,7 +919,9 @@ def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_ear
     tracker.drop_checks_read(seed_map.drop_checks(read))
     tracker.room_entered(first.room, QUADRANTS_SEEN)
     assert not tracker.drops.is_check(first) and tracker.drops.is_check(second)
-    collected = {name: bytearray(size) for name, (_, size) in sni_tracker.check_addresses.items()}
+    # Reveal All has the first as a wallmaster
+    assert pick_for(seed_map.enemy_kinds(seed_map.sprite_lists(read) or {}).get(first.sprite)) == "Wallmaster"
+    collected ={name: bytearray(size) for name, (_, size) in sni_tracker.check_addresses.items()}
     collected["enemy"][first.room * 2 : first.room * 2 + 2] = first.mask.to_bytes(2, "little")
     tracker.checks_read(collected)
     assert second.name in tracker.progress.collected and first.name not in tracker.progress.collected

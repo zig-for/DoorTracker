@@ -604,9 +604,9 @@ class Overworld:
         self.dungeon_ways_in_joined: Callable[[], Sequence[Mapping[str, frozenset[str]]]] = list
 
     def drops_left_inside(self, interior: str | None) -> list[Drop]:
-        """The pots and the enemies of an interior's cave or house that are checks not collected yet. Not an enemy
-        of a kind that drops nothing."""
-        return [drop for drop in DROPS_BY_INTERIOR.get(interior, ()) if drop.name not in self.progress.collected and self.drops.has_item(drop)]
+        """The pots and the enemies of an interior's cave or house that have a square and are not done with: what
+        the Caves tab goes by too."""
+        return [drop for drop in DROPS_BY_INTERIOR.get(interior, ()) if self.drops.has_square(drop) and not self.drops.is_cleared(drop.name)]
 
     def checks_left_inside(self, interior: str | None) -> list[str]:
         """The checks of an interior's cave or house that are not collected yet: its locations, and

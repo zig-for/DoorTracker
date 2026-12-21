@@ -118,9 +118,14 @@ class SeedDrops:
 
     def drops_nothing(self, drop: Drop) -> bool:
         """Whether an enemy is of a kind that drops nothing, or is_empty_in_game. Not one with a key: enemy shuffle
-        puts a kind that drops where one is."""
+        puts a kind that drops where one is. Nor one the player has seen to be a check whose kind is still the
+        original game's: the seed put another kind there, whatever the Enemy Shuffle setting says."""
+        if self.is_empty_in_game(drop):
+            return True
         kind = self.kind_of(drop)
-        return (drop.key is None and kind is not None and drops_nothing(kind)) or self.is_empty_in_game(drop)
+        if drop.sprite is None or drop.key is not None or kind is None or not drops_nothing(kind):
+            return False
+        return self.is_kind_picked(*drop.sprite) or not self.seen.get(drop.name, False)
 
     def has_item(self, drop: Drop) -> bool:
         """Whether a pot or an enemy is a check with something to collect: the dungeons' counts and the overworld
