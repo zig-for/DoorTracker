@@ -534,13 +534,10 @@ def _drops_by_entrance() -> dict[str, tuple[Drop, ...]]:
 
 DROPS_BY_ENTRANCE = _drops_by_entrance()
 assert sum(map(len, DROPS_BY_ENTRANCE.values())) == sum(map(len, CAVE_DROPS.values()))
-# Interior that only one entrance leads to, by display name -> those of its cave or house. With the entrances
-# shuffled, where the others are is not known: several entrances lead to an interior of their kind
-DROPS_BY_INTERIOR = {
-    interior: drops
-    for entrance, drops in DROPS_BY_ENTRANCE.items()
-    if (interior := INTERIOR_NAMES[ENTRANCES[entrance].own_interior]) in SINGLE_INTERIORS
-}
+# Interior, by display name -> those of its cave or house. One that several entrances lead to has the same pots
+# and enemies whichever of them the player comes in by
+DROPS_BY_INTERIOR = {INTERIOR_NAMES[ENTRANCES[entrance].own_interior]: drops for entrance, drops in DROPS_BY_ENTRANCE.items()}
+assert len(DROPS_BY_INTERIOR) == len(DROPS_BY_ENTRANCE)
 
 Spot = Entrance | Check | MedallionSpot
 

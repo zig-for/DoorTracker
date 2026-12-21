@@ -1573,7 +1573,15 @@ class Tracker:
     def room_entered(self, room: int, quarter: int) -> None:
         """room: the game's number of the room the player is in. quarter: the bit, of checks.QUADRANTS_SEEN, for
         the quarter of it they are in. Called on every reading taken indoors."""
-        self._drops_changed(self.drops.see({room: quarter}))
+        self._see_drops({room: quarter})
+
+    def _see_drops(self, quarters: Mapping[int, int]) -> None:
+        """Have drops record what the game says of the pots and enemies where the player has been: see
+        SeedDrops.see. Where that shows the seed shuffled its enemies, Enemy Shuffle is set, as a seed setting read
+        from the game is."""
+        self._drops_changed(self.drops.see(quarters))
+        if not self.settings["enemy_shuffle"] and self.drops.shows_enemies_shuffled():
+            self.set_option("enemy_shuffle", True)
 
     def checks_read(self, memory: Mapping[str, bytes]) -> None:
         """memory: the latest reading of the game's save data, as table name -> bytes, keyed as in
@@ -1594,7 +1602,7 @@ class Tracker:
             # The game's state replaces checks that were clicked by hand
             self._set_collected(collected)
         # The game marks the quarters of a room once the player has left it. Where they are is given by room_entered
-        self._drops_changed(self.drops.see({room: word("room", room) & QUADRANTS_SEEN for room in range(len(memory["room"]) // 2)}))
+        self._see_drops({room: word("room", room) & QUADRANTS_SEEN for room in range(len(memory["room"]) // 2)})
         # Seed settings read from the game override the Seed panel
         for name, value in seed_settings.read(memory["items"]).items():
             if self.settings[name] != value:

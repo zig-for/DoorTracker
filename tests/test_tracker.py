@@ -887,14 +887,17 @@ def test_an_enemy_that_only_enemy_shuffle_can_make_drop_is_a_check_with_enemies_
     assert tracker.drops.has_square(keese) and tracker.drops.is_cleared(keese.name)
 
 
-def test_an_enemy_the_game_has_as_a_check_is_one_with_enemy_shuffle_not_set(tracker):
-    # The seed shuffled its enemies and the Seed panel does not say so: a keese's place has an enemy that drops
+def test_a_check_where_a_keese_was_sets_enemy_shuffle(tracker):
+    # A keese drops nothing: the game has a check at its place only in a seed that shuffled its enemies
     tile, keese = next((tile, drop) for tile, drops in DROPS.items() for drop in drops if drop.only_with_enemies_shuffled)
     tables = {name: bytearray(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}
     tables["enemy"][keese.room * 2 : keese.room * 2 + 2] = keese.mask.to_bytes(2, "little")
     tracker.drop_checks_read(seed_map.drop_checks(tables))
+    assert not tracker.settings["enemy_shuffle"]
     tracker.room_entered(keese.room, QUADRANTS_SEEN)
-    assert keese in drops_left(tracker, tile)
+    assert tracker.settings["enemy_shuffle"]
+    # Its kind is for the player to pick, and it is a check to collect until they pick one that drops nothing
+    assert keese in drops_left(tracker, tile) and tracker.drops.kind_of(keese) is None
 
 
 def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_earlier(tracker):
