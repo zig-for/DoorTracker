@@ -36,10 +36,11 @@ from gui.Doors.overworld import (
 from gui.Doors.rooms import SUPERTILE, Tile, tile_of
 
 TAB = "Caves"  # the name of the tab
-MARGIN, CAVE_GAP = 6, 10  # around all the caves, and between two of them, in view pixels
+MARGIN, CAVE_GAP = 6, 22  # around all the caves, and between two of them, in view pixels
 CAVE_ROOM_GAP = 8  # between two rooms of one cave, in the game's pixels
 LARGEST_SCALE = 3.0  # view pixels per pixel of the game, at most
-NAME_HEIGHT = 10  # of a line of a room's names, at most
+NAME_HEIGHT = 10  # of a cave's name, at most
+NAME_STRIP = NAME_HEIGHT + 6  # the height of the strip above a cave's rooms that its name is in, in view pixels
 BACKGROUND = "#282020"  # of the tab: the colour around most of the caves' rooms in their pictures
 # A pot or an enemy is drawn as a check's square, as large in its room as a check is in a dungeon's room: the square's
 # side in the game's pixels, the least it is in view pixels, and how much larger it is under the mouse
@@ -259,7 +260,7 @@ def caves_of(rooms: tuple[Room, ...]) -> tuple[Cave, ...]:
 
 @dataclass(frozen=True)
 class PlacedCave:
-    """Where a cave's block is drawn."""
+    """Where a cave's block is drawn: its name's strip, and its rooms under that."""
 
     cave: Cave
     x: float
@@ -272,7 +273,8 @@ class PlacedCave:
 
     @property
     def rooms(self) -> tuple[PlacedRoom, ...]:
-        return tuple(PlacedRoom(room, self.x + left * self.scale, self.y + top * self.scale, self.scale) for room, left, top in self.cave.rooms)
+        rooms_y = self.y + NAME_STRIP
+        return tuple(PlacedRoom(room, self.x + left * self.scale, rooms_y + top * self.scale, self.scale) for room, left, top in self.cave.rooms)
 
 
 def _rows(caves: tuple[Cave, ...], view: View, scale: float) -> tuple[PlacedCave, ...] | None:
@@ -290,7 +292,7 @@ def _rows(caves: tuple[Cave, ...], view: View, scale: float) -> tuple[PlacedCave
     placed: list[PlacedCave] = []
     x, y, row_height = float(MARGIN), float(MARGIN), 0.0
     for cave in caves:
-        width, height = cave.width * scale, cave.height * scale
+        width, height = cave.width * scale, NAME_STRIP + cave.height * scale
         if width > view.width - 2 * MARGIN:
             return None
         while True:
@@ -459,9 +461,11 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
     reached = overworld.reached()
     regions_reached = reached.regions
     for cave in placed_caves(rooms_shown(overworld), view):
-        # A name wider than the cave is drawn smaller
-        name_height = min(NAME_HEIGHT, cave.width / (CHARACTER_WIDTH * (len(cave.cave.name) + 1)))
-        names.append(MapText(cave.x + cave.width / 2, cave.y + 2 + NAME_HEIGHT * (1 + DIGIT_HEIGHT) / 2, cave.cave.name, name_height))
+        # A name that would reach the next cave's is drawn smaller
+        name_height = min(NAME_HEIGHT, (cave.width + CAVE_GAP) / (CHARACTER_WIDTH * (len(cave.cave.name) + 1)))
+        # It is over the middle of the cave, moved right where it would go past the left of the view
+        name_x = max(cave.x + cave.width / 2, MARGIN + name_height * CHARACTER_WIDTH * len(cave.cave.name) / 2)
+        names.append(MapText(name_x, cave.y + 2 + NAME_HEIGHT * (1 + DIGIT_HEIGHT) / 2, cave.cave.name, name_height))
     for placed in placed_rooms(rooms_shown(overworld), view):
         room = placed.room
         for left, top, width, height in room.pieces:
