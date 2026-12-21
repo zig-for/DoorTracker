@@ -38,6 +38,9 @@ from gui.Doors.rooms import SUPERTILE, Tile, tile_of
 TAB = "Caves"  # the name of the tab
 MARGIN, CAVE_GAP = 6, 22  # around all the caves, and between two of them, in view pixels
 CAVE_ROOM_GAP = 8  # between two rooms of one cave, in the game's pixels
+# The caves whose rooms are drawn side by side, the lowest supertile first, where the other caves' rooms on supertiles
+# next to each other are drawn edge to edge: this one's are three supertiles one above the other, of small rooms
+CAVES_SIDE_BY_SIDE = frozenset({"Paradox Cave"})
 LARGEST_SCALE = 3.0  # view pixels per pixel of the game, at most
 NAME_HEIGHT = 10  # of a cave's name, at most
 NAME_STRIP = NAME_HEIGHT + 6  # the height of the strip above a cave's rooms that its name is in, in view pixels
@@ -232,6 +235,12 @@ def _groups(rooms: list[Room]) -> list[_Group]:
 def _cave(name: str, rooms: list[Room]) -> Cave:
     """A cave's groups of rooms side by side, the tallest first. A group shorter than the tallest is under the short
     group before it, where the two are no taller than the block."""
+    if name in CAVES_SIDE_BY_SIDE:
+        placed, x = [], 0
+        for room in sorted(rooms, key=lambda room: -room.tile[1]):
+            placed.append((room, x, 0))
+            x += room.width + CAVE_ROOM_GAP
+        return Cave(name, x - CAVE_ROOM_GAP, max(room.height for room in rooms), tuple(placed))
     tallest_first = sorted(_groups(rooms), key=lambda group: -group.height)
     block_height = tallest_first[0].height + CAVE_ROOM_GAP
     placed: list[tuple[Room, int, int]] = []
@@ -462,7 +471,7 @@ def scene(overworld: Overworld, view: View, under_mouse: Spot | None) -> Scene:
     regions_reached = reached.regions
     for cave in placed_caves(rooms_shown(overworld), view):
         # A name that would reach the next cave's is drawn smaller
-        name_height = min(NAME_HEIGHT, (cave.width + CAVE_GAP) / (CHARACTER_WIDTH * (len(cave.cave.name) + 1)))
+        name_height = min(NAME_HEIGHT, (cave.width + CAVE_GAP / 2) / (CHARACTER_WIDTH * (len(cave.cave.name) + 1)))
         # It is over the middle of the cave, moved right where it would go past the left of the view
         name_x = max(cave.x + cave.width / 2, MARGIN + name_height * CHARACTER_WIDTH * len(cave.cave.name) / 2)
         names.append(MapText(name_x, cave.y + 2 + NAME_HEIGHT * (1 + DIGIT_HEIGHT) / 2, cave.cave.name, name_height))
