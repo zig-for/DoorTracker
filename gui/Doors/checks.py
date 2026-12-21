@@ -37,9 +37,10 @@ from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa
 ROOMS_ENEMY_SHUFFLE_SKIPS = frozenset({0, 1, 3, 6, 7, 0xD, 0x14, 0x20, 0x29, 0x30, 0x33, 0x4D, 0x5A, 0x90, 0xA4, 0xAC, 0xC8, 0xDE})
 
 _TABLES = SimpleNamespace(uw_enemy_table=get_uw_enemy_table(), sprite_requirements=init_sprite_requirements())
+ORIGINAL_SPRITES = _TABLES.uw_enemy_table.room_map  # room -> its sprites in the original game
 # The enemies whose kind enemy shuffle changes, each by its room and its place in the room's list of sprites
 SHUFFLED_ENEMIES = frozenset(
-    (room, index) for room in _TABLES.uw_enemy_table.room_map if room not in ROOMS_ENEMY_SHUFFLE_SKIPS for index in get_randomize_able_sprites(room, _TABLES)
+    (room, index) for room in ORIGINAL_SPRITES if room not in ROOMS_ENEMY_SHUFFLE_SKIPS for index in get_randomize_able_sprites(room, _TABLES)
 )
 
 KINDS = ("chest", "prize")  # what is placed by data/new_location_data.py
@@ -177,7 +178,7 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
                 add(name, "pot", room, place, *pot_place(pot), what, frozenset() if pot.item == PotItem.Switch else modes, pot.room)
     # And of an enemy, asked of a seed with every enemy's drop shuffled
     seed = SimpleNamespace(dropshuffle={1: "underworld"}, data_tables={1: SimpleNamespace(enemy_stats=init_enemy_stats())})
-    for room, sprites in _TABLES.uw_enemy_table.room_map.items():
+    for room, sprites in ORIGINAL_SPRITES.items():
         place = 0
         for index, sprite in enumerate(sprites):
             # Overlords are in the list but have no bit

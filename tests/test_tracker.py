@@ -837,7 +837,7 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     assert not window.panels.controls["pottery_mode"].isEnabled()
     # A pot emptied is collected like any check, so it is kept with the map and gone with it
     assert pots[0].name in tracker.tracker_data()["collected"]
-    read_from_game = tracker.drops.tables
+    read_from_game = tracker.drops.game_checks
     tracker._clear_map()
     # What the player has seen is gone with the map too, until the game's next reading gives it again
     assert drops_left(tracker,room) == pots

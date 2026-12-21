@@ -1400,7 +1400,7 @@ class Tracker:
         """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while a game is read: its
         tables say which drops are checks, and are given again on every reading. Otherwise setting one drops what
         was seen of a game's."""
-        return not (option in COUNTED.values() and self.game_seed is not None and self.drops.tables is not None)
+        return not (option in COUNTED.values() and self.game_seed is not None and self.drops.game_checks is not None)
 
     def _drops_changed(self, changed: bool, repaint: bool = True) -> None:
         """Call with what a method of drops that takes or drops a game's tables, or what was seen of them, returned:
@@ -1565,10 +1565,10 @@ class Tracker:
         self._player_heads = heads if any(heads[0][3::4]) else []
         self.repaint_maps()
 
-    def drop_checks_read(self, tables: DropChecks) -> None:
-        """tables: what seed_map.drop_checks gives of the ROM: which pots and enemies are checks. Called on every
-        reading of a game: see drops."""
-        self._drops_changed(self.drops.game_read(tables))
+    def drop_checks_read(self, game_checks: DropChecks) -> None:
+        """game_checks: what seed_map.drop_checks gives of the ROM: which pots and enemies are checks. Called on
+        every reading of a game: see drops."""
+        self._drops_changed(self.drops.game_read(game_checks))
 
     def room_entered(self, room: int, quarter: int) -> None:
         """room: the game's number of the room the player is in. quarter: the bit, of checks.QUADRANTS_SEEN, for

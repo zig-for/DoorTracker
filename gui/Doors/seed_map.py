@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from gui.Doors.checks import ORIGINAL_SPRITES
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import MANUAL_DROPS, tile_of
 from gui.Doors.seed_settings import MEDALLIONS
@@ -23,7 +24,6 @@ from ALttPDoorRandomizer.source.dungeon.EnemyList import EnemySprite, SpriteType
 from ALttPDoorRandomizer.source.dungeon.RoomList import boss_rooms, gt_boss_room  # noqa: E402
 from ALttPDoorRandomizer.source.enemizer import Bossmizer  # noqa: E402
 from ALttPDoorRandomizer.source.overworld.EntranceData import door_addresses  # noqa: E402
-from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa: E402
 from ALttPDoorRandomizer.Utils import snes_to_pc  # noqa: E402
 
 # Doors that are only come out of: nothing leads back through them
@@ -153,7 +153,6 @@ def _boss_sprites() -> dict[int, str]:
 
 
 BOSS_SPRITES = _boss_sprites()
-ORIGINAL_SPRITES = get_uw_enemy_table().room_map  # room -> its sprites in the original game
 BOSS_ROOM_NUMBERS = sorted(room[0] for room in (*boss_rooms.values(), *gt_boss_room.values()))
 # Boss room, as a supertile -> the boss it has in a seed without bosses shuffled: the one first among its sprites in
 # the randomizer's table of the original game's

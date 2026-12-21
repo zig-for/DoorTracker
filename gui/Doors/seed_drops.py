@@ -18,28 +18,28 @@ class SeedDrops:
         # None while no game has been read since the map was loaded or cleared. Otherwise what seed_map.drop_checks
         # gives of the game: the ROM's tables of which pots and enemies are checks. Not kept with the map: the
         # auto-tracker gives the connected game's on every reading
-        self.tables: DropChecks | None = None
+        self.game_checks: DropChecks | None = None
         # What the player has seen of the tables: a pot's or an enemy's name -> whether the game has it as a check,
         # for each one in a quarter of a room that the player has been in while the game was read. Which of a
         # room's pots and enemies are checks is not known to the player before that. Not one with a key. Kept with
         # the map, in its tracker file
         self.seen: dict[str, bool] = {}
 
-    def game_read(self, tables: DropChecks) -> bool:
+    def game_read(self, game_checks: DropChecks) -> bool:
         """Take the tables of the game being read. Returns whether they are new. What was seen of other tables is
         forgotten; what a tracker file had is kept, as the file is the game's."""
-        if tables == self.tables:
+        if game_checks == self.game_checks:
             return False
-        if self.tables is not None:
+        if self.game_checks is not None:
             self.seen = {}
-        self.tables = tables
+        self.game_checks = game_checks
         return True
 
     def see(self, quarters: Mapping[int, int]) -> bool:
         """Record what the game's tables say of the pots and enemies where the player has been. quarters: the
         game's number of a room -> its bits, of checks.QUADRANTS_SEEN, for the quarters of it they have been in.
         Returns whether that was new of any. Does nothing while no game is read."""
-        if self.tables is None:
+        if self.game_checks is None:
             return False
         new = {
             drop.name: self._is_check_in_game(drop)
@@ -53,8 +53,8 @@ class SeedDrops:
     def load(self, seen: Mapping[str, bool]) -> bool:
         """Start from what a tracker file has of `seen`, or from nothing for a cleared map, with no game's tables.
         Returns whether that changed anything."""
-        changed = self.tables is not None or self.seen != seen
-        self.tables, self.seen = None, dict(seen)
+        changed = self.game_checks is not None or self.seen != seen
+        self.game_checks, self.seen = None, dict(seen)
         return changed
 
     def is_check(self, drop: Drop) -> bool:
@@ -70,8 +70,8 @@ class SeedDrops:
 
     def _is_check_in_game(self, drop: Drop) -> bool:
         """Whether the game's tables have a pot or an enemy as a check. Only while a game is read."""
-        assert self.tables is not None
-        return bool(int.from_bytes(self.tables.tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
+        assert self.game_checks is not None
+        return bool(int.from_bytes(self.game_checks.tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
 
     def is_empty_in_game(self, drop: Drop) -> bool:
         """Whether an enemy that enemy shuffle changes, and that the settings would make a check, was seen to be
@@ -88,7 +88,7 @@ class SeedDrops:
     def mask(self, drop: Drop) -> int:
         """The bit of a pot or an enemy in its room's word of the game's tables, or 0 if it has none. An enemy's is
         as the game read has it (DropChecks.enemy_masks), and the original game's while none is read."""
-        masks = None if self.tables is None else self.tables.enemy_masks
+        masks = None if self.game_checks is None else self.game_checks.enemy_masks
         if drop.sprite is None or masks is None:
             return drop.mask
         return masks.get(drop.sprite, 0)

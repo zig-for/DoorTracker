@@ -251,7 +251,7 @@ class TrackerUI(Protocol):
 
     def player_sprite_read(self, heads: list[bytes]) -> None: ...  # as link_sprite.decode gives them
 
-    def drop_checks_read(self, tables: seed_map.DropChecks) -> None: ...  # what seed_map.drop_checks gives
+    def drop_checks_read(self, game_checks: seed_map.DropChecks) -> None: ...  # what seed_map.drop_checks gives
 
     def room_entered(self, room: int, quarter: int) -> None: ...  # the room the player is in, and checks.quarter_of where
 

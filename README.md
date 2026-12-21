@@ -59,7 +59,7 @@ Start SNI and launch the tracker. The tracker will automatically connect to SNI 
 - Right click link - Remove link
 - Click the boss in a boss room - Pick which boss the seed put there. It shows a skull with a `?` until you do. Right click to undo
 - Click Agahnim in his room - Mark him beaten. Right click to undo
-- Seed -> `Enemy Shuffle` - Set for a seed with enemies shuffled
+- Seed -> `Enemy Shuffle` - Set for a seed with enemies shuffled. Set from the game when auto-tracking
 - Right click an enemy's square - With `Enemy Shuffle`, pick which enemy it is
 - Double click the background (or right click -> Add supertile here) - Add a supertile from the EG map
 - Double click an unlinked door - Add a supertile next to that door
@@ -88,12 +88,12 @@ The `Seed`, `View` and `Tracking` tabs at the top right corner of the map open t
   - Green: gettable. Grey: collected. Red: unreachable with current items. Hollow: no entrance on the map leads to it
   - Key doors, bosses and dark rooms count as passable. A door you mark as a big key door takes the dungeon's big key
   - Click a square to mark it collected, right click to take that back
-  - Seed -> `Pottery`, `Enemy Drops` - Pots and enemies that are checks have a square in their room. When auto-tracking, the game says which are checks
+  - Seed -> `Pottery`, `Enemy Drops` - Pots and enemies that are checks have a square in their room. When auto-tracking, the game says which are checks in each room you enter
   - Caves tab - Each cave's checks, and its pots and enemies that are checks, in their rooms. Click one to mark it collected, right click to take that back
   - Drops into a dungeon and the sanctuary mirror route show a question mark, and are not counted as a way in, until you use one or click it
   - The panel in the bottom right shows your items and keys
 - View -> FPS - At the right, above the tabs: how many times the tab in view was drawn in the last second, and how long the last drawing took. The map is only drawn when something changes, so it reads 0 when nothing is happening
-- Tracking -> Cheat: Reveal All - With auto-tracking connected, read the seed's own map from the game: every tab gets its dungeon's rooms, links, entrances and bosses, in place of what was there, and the overworld gets what every entrance leads to and the two medallions
+- Tracking -> Cheat: Reveal All - With auto-tracking connected, read the seed's own map from the game: every tab gets its dungeon's rooms, links, entrances, bosses and shuffled enemies, in place of what was there, and the overworld gets what every entrance leads to and the two medallions
 - Tracking -> Map Reveals Rooms - Once you hold a dungeon's map, its tab gets its rooms, links and entrances as the cheat gives them. Tracking -> Compass Reveals Bosses - Once you hold its compass, each boss room on its tab shows its boss. Both need auto-tracking, and are off by default
 - View -> Hide Single Route Tiles - Fully linked pass-through rooms shrink to a small pill instead of a full card
 

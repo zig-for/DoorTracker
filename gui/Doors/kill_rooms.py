@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from gui.Doors.checks import SHUFFLED_ENEMIES, checks, sprite_place
+from gui.Doors.checks import ORIGINAL_SPRITES, SHUFFLED_ENEMIES, checks, sprite_place
 from gui.Doors.logic import READABLE, Progress, Rule, combine, enough_magic
 from gui.Doors.rooms import SUPERTILES, Tile, tile_of
 
@@ -29,7 +29,6 @@ from ALttPDoorRandomizer.source.enemizer import EnemyLogic  # noqa: E402
 from ALttPDoorRandomizer.source.enemizer.DamageTables import DamageTable  # noqa: E402
 from ALttPDoorRandomizer.source.enemizer.SpriteSheets import init_sprite_requirements  # noqa: E402
 from ALttPDoorRandomizer.source.logic.Rule import RuleType  # noqa: E402
-from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa: E402
 
 # One for each of PICKS, by its name. The game draws some kinds from either of two sheets of graphics, whichever
 # the room has, and they look different on each: the picture of one of those is half of each look
@@ -53,7 +52,6 @@ MIMIC_ROOMS = {PoD_Mimics_MovingWallRoom, PoD_Warps_SouthMimicsRoom, GT_MimicsRo
 MIMICS = {"GreenEyegoreMimic": "GreenMimic", "RedEyegoreMimic": "RedMimic"}
 
 _STATS = init_enemy_stats()
-_SPRITES = get_uw_enemy_table().room_map
 _REQUIREMENTS = init_sprite_requirements()
 
 
@@ -116,7 +114,7 @@ def _rooms() -> dict[str, KillRoom]:
     for name, (room, numbers, opens) in listed.items():
         enemies = []
         for number in numbers:
-            sprite = _SPRITES[room][number]
+            sprite = ORIGINAL_SPRITES[room][number]
             counts = not _STATS[sprite.kind].ignore_for_kill_room
             # One that neither counts nor can be changed never has to be killed: a statue that shoots
             if sprite.sub_type != SpriteType.Overlord and (counts or (room, number) in SHUFFLED_ENEMIES):
@@ -219,7 +217,7 @@ def clearing(name: str, kinds: tuple[str, ...], swordless: bool) -> Rule:
     for enemy, kind in zip(room.enemies, kinds, strict=True):
         if has_to_be_killed(kind):
             # As enemy shuffle leaves it: where it was, with another kind
-            sprite = _SPRITES[room.room][enemy.number].copy()
+            sprite = ORIGINAL_SPRITES[room.room][enemy.number].copy()
             sprite.kind = EnemySprite[kind]
             pairs.append((sprite, _REGION))
     if not pairs:
@@ -267,7 +265,7 @@ def killing(room: int, slot: int, kind: str, swordless: bool) -> Rule:
 
     room, slot: where it is, as Drop has it. kind: its kind, one that drops (see drops_nothing).
     """
-    sprite = _SPRITES[room][slot].copy()
+    sprite = ORIGINAL_SPRITES[room][slot].copy()
     sprite.kind = EnemySprite[kind]
     world = _world(swordless)
     return _by_any_choice(lambda: EnemyLogic.defeat_rule_single(world, 1, sprite, _REGION))
@@ -285,7 +283,7 @@ def kind_at(room: int, slot: int, settings: Mapping[str, Any], progress: Progres
     picked. Otherwise its kind in the original game."""
     if is_kind_picked(room, slot, settings):
         return progress.enemy_kinds.get((room, slot))
-    return _SPRITES[room][slot].kind.name
+    return ORIGINAL_SPRITES[room][slot].kind.name
 
 
 def drops_nothing(kind: str) -> bool:
