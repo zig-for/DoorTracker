@@ -1,5 +1,5 @@
-"""The Caves tab's map: the rooms of the caves and houses that have a check, or a pot or an enemy that the seed makes
-a check of. It is a RoomMap, which the UIs draw as they do a dungeon's map.
+"""The Caves tab's map: the rooms of the caves and houses that have a check, or a pot or an enemy that some seeds
+make a check of. It is a RoomMap, which the UIs draw as they do a dungeon's map.
 
 What is the tab's own is here: which of the game's rooms are a cave's, where the caves are put, and what the player
 can get to in them, which the overworld's map says. The rooms of one cave are together in a frame with the cave's
@@ -22,6 +22,7 @@ from gui.Doors.overworld import DROPS_BY_ENTRANCE, CHECKS, ENTRANCES, INTERIOR_D
 from gui.Doors.overworld_reach import Reached
 from gui.Doors.room_map import THUMB, WORLD_UNITS_PER_PIXEL, CheckSpot, CheckState, DoorDot, DoorOutside, DoorState, Frame, RoomLook, RoomMap, in_node
 from gui.Doors.rooms import SUPERTILE, Box, Node, Tile, room_of, tile_of
+from gui.Doors.seed_drops import SeedDrops
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, Camera, View
 
 TAB = "Caves"  # the name of the tab
@@ -170,6 +171,11 @@ NODES_BY_DOOR = {door.entrance: node for node, room in ROOMS_BY_NODE.items() for
 LANDINGS = frozenset(door.entrance for room in ROOMS for door in room.doors if ENTRANCES[door.entrance].is_hole)
 
 
+def checks_of(room: Room, drops: SeedDrops) -> list[Check | Drop]:
+    """What has a square in a room: its checks, and its pots and enemies that have one in the seed."""
+    return [*room.checks, *(drop for drop in room.drops if drops.has_square(drop))]
+
+
 def rooms_shown(overworld: Overworld) -> tuple[Room, ...]:
     """Every room. With the Hide Useless Caves setting on, only those of each cave that has a check in one of its
     rooms, or a pot or an enemy that is a check in the seed; and with the Hide Cleared Icons setting on as well, only
@@ -179,7 +185,7 @@ def rooms_shown(overworld: Overworld) -> tuple[Room, ...]:
     drops, hide_cleared = overworld.drops, overworld.settings["hide_cleared"]
 
     def has_a_check_shown(room: Room) -> bool:
-        names = [check.name for check in room.checks] + [drop.name for drop in room.drops if drops.is_check(drop)]
+        names = [check.name for check in checks_of(room, drops)]
         return not all(map(drops.is_cleared, names)) if hide_cleared else bool(names)
 
     caves_with_checks = {room.name for room in ROOMS if has_a_check_shown(room)}
@@ -349,13 +355,15 @@ class CaveRooms(RoomMap):
         zoom = placed_caves(rooms_shown(self.overworld), view)[1]
         return view.width / 2 / zoom, view.height / 2 / zoom, zoom
 
-    def refresh(self) -> None:
+    def refresh(self) -> bool:
         """Work out what the map goes by: which rooms are shown and where, and what the player can get to. The
-        tracker calls this when the overworld's map, the items held, the checks collected or a setting changed."""
+        tracker calls this when the overworld's map, the items held, the checks collected or a setting changed.
+        Returns whether the caves were placed anew, for other rooms: a camera from lay_out_for no longer fits."""
         self.reached = self.overworld.reached()
         self._entrances_into = self.overworld.entrances_into()
         placed = placed_caves(rooms_shown(self.overworld), self.view)[0]
-        if placed is not self._placed:
+        placed_anew = placed is not self._placed
+        if placed_anew:
             self._placed = placed
             half = THUMB / 2
             # A node's centre is its supertile's, which its pieces are relative to
@@ -367,6 +375,7 @@ class CaveRooms(RoomMap):
                 for cave in placed
                 for room, left, top in cave.cave.rooms
             }
+        return placed_anew
 
     def pieces(self, node: Node) -> list[Box]:
         half = THUMB / 2
@@ -425,9 +434,7 @@ class CaveRooms(RoomMap):
     # ---------------------------------------------------------------- checks
 
     def check_spots(self, node: Node) -> list[CheckSpot]:
-        room = ROOMS_BY_NODE[node]
-        checks = [*room.checks, *(drop for drop in room.drops if self.drops.is_check(drop))]
-        return [self.check_spot(check) for check in checks]
+        return [self.check_spot(check) for check in checks_of(ROOMS_BY_NODE[node], self.drops)]
 
     def check_state(self, name: str) -> CheckState:
         return self.overworld.check_state(name, self.reached)

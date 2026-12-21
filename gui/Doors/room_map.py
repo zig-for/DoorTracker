@@ -201,7 +201,7 @@ class RoomMap:
 
     def marker_node(self, door: str) -> Node:
         """The node that the icon on a door is drawn on."""
-        raise NotImplementedError
+        return self.node_of_door(door)
 
     def door_outside(self, door: str) -> DoorOutside | None:
         """What is shown of the overworld while the mouse is on a door's dot. None for nothing."""

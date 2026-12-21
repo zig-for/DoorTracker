@@ -48,6 +48,12 @@ KEY_TAKEN = 0x0400  # the bit of a room's word of save data that the original ga
 QUADRANTS_SEEN = 0x000F  # and the bits it sets for the quarters of the room that the player has been in
 
 
+def quarter_of(x: float, y: float) -> int:
+    """The bit, of QUADRANTS_SEEN, for the quarter of a room that a place in its supertile (0..512) is in: 8 for
+    the top left, 4 the top right, 2 the bottom left and 1 the bottom right."""
+    return 8 >> ((y >= 256) * 2 + (x >= 256))
+
+
 class Check(NamedTuple):
     """An item location that data/new_location_data.py places in a room: a chest, a boss's item or a dungeon's
     prize, and what a person in a cave or a house gives."""
@@ -107,6 +113,11 @@ class Drop(NamedTuple):
         """An enemy's room and its place in the room's list of sprites, which kill_rooms knows an enemy by. None for
         a pot."""
         return None if self.slot is None else (self.room, self.slot)
+
+    @property
+    def quarter(self) -> int:
+        """The quarter of its room it is in: see quarter_of."""
+        return quarter_of(self.x, self.y)
 
 
 def _key_names() -> dict[tuple[str, int, int], tuple[str, str]]:
@@ -218,3 +229,7 @@ checks, CAVE_CHECKS = read()
 DROPS, CAVE_DROPS = drops()
 # Every pot and enemy that some seeds make a check of, in a dungeon or a cave, by its name
 DROPS_BY_NAME = {drop.name: drop for by_place in (DROPS, CAVE_DROPS) for found in by_place.values() for drop in found}
+# And by the game's number of their room
+DROPS_BY_ROOM: dict[int, list[Drop]] = {}
+for _drop in DROPS_BY_NAME.values():
+    DROPS_BY_ROOM.setdefault(_drop.room, []).append(_drop)

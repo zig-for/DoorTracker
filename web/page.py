@@ -218,8 +218,8 @@ class Page:
         if name == self.tracker.shown:
             js_page.mapChanged()
 
-    def map_replaced(self, dungeon: str) -> None:
-        js_page.mapReplaced(dungeon, json.dumps(self.tracker.maps[dungeon].camera))
+    def map_replaced(self, name: str) -> None:
+        js_page.mapReplaced(name, json.dumps(self.tracker.map_tabs[name].camera))
 
     def rooms_moved(self, dungeon: str) -> None:
         if dungeon == self.tracker.shown:
@@ -239,7 +239,8 @@ class Page:
         js_page.heldChanged()
 
     def repaint_maps(self) -> None:
-        js_page.mapChanged()
+        if self.tracker.shown in self.tracker.maps:
+            js_page.mapChanged()
 
     def highlight_dungeon(self, dungeon: str | None) -> None:
         js_page.highlightDungeon(dungeon or "")

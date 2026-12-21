@@ -842,7 +842,7 @@ class Overworld:
         A way in that this map cannot tell that of is left out: one whose entrance the seed shuffles and that has not
         been found."""
         reached = self.reached()
-        interiors_known = {self.leads_to(entrance) for entrance in ENTRANCES}
+        interiors_known = self.entrances_into()
         ways_in = {
             way_in: region in reached.regions
             for way_in, region in DUNGEON_WAY_IN_REGIONS.items()
@@ -852,7 +852,7 @@ class Overworld:
         ways_in[MIRROR_ROUTE_ENTRANCE] = SANCTUARY_ROOM in reached.regions
         return ways_in
 
-    def door_outside(self, way_in: str) -> Entrance | None:
+    def entrance_into_dungeon(self, way_in: str) -> Entrance | None:
         """The entrance on the overworld that leads to a way into a dungeon, by the way in's name on the dungeons'
         maps. None for any other name, and until that entrance has been found if the seed shuffles it."""
         interior = DUNGEON_WAYS_IN.get(way_in)
@@ -869,8 +869,9 @@ class Overworld:
         return found
 
     def way_in_outside(self, way_in: str) -> DoorOutside | None:
-        """Where a way into a dungeon is outside: outside_of what door_outside gives, and None where that is."""
-        entrance = self.door_outside(way_in)
+        """Where a way into a dungeon is outside: outside_of what entrance_into_dungeon gives, and None where that
+        is."""
+        entrance = self.entrance_into_dungeon(way_in)
         return None if entrance is None else outside_of(entrance)
 
     def reset(self) -> None:

@@ -15,7 +15,7 @@ from data.doors_sprite_data import REACHABLE
 from data.doors_sprite_data import dungeon_lobbies as sprite_lobbies
 from gui.Doors import link_sprite, seed_map
 from gui.Doors.kill_rooms import KILL_ROOMS_BY_SPRITE, PICKS
-from gui.Doors.checks import DROPS
+from gui.Doors.checks import DROPS, QUADRANTS_SEEN
 from gui.Doors.graph_model import THUMB
 from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, STARTING_ITEMS
 from gui.Doors.overworld import ENTRANCES, INTERIOR_NAMES
@@ -23,7 +23,7 @@ from gui.Doors.overworld import TAB as OVERWORLD_TAB
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, SUPERTILES
 from gui.Doors.tracker import DISCONNECT, NEW_MAP, OK
-from support import VANILLA, a_rom, new_tracker, rom_reads
+from support import VANILLA, Image, a_rom, new_tracker, read_of, rom_reads
 
 # After the tracker's own modules, which make the randomizer importable
 from ALttPDoorRandomizer.source.dungeon.EnemyList import SpriteType  # noqa: E402
@@ -124,10 +124,15 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
         tables[table][room * 2 : room * 2 + 2] = word.to_bytes(2, "little")
     for address, value in (equipment or {}).items():
         tables["items"][address - ITEMS_AT] = value
-    in_rom = {name: bytearray(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}
+    # The ROM, as far as it is read: each stretch of in_seed_rom where it was read from, and the tables of the pots
+    # and enemies that are checks
+    rom_image = bytearray(0x200000)
+    stretches_read = [*rom_reads(in_seed_rom).values(), *seed_map.DROP_CHECK_READS.values()]
+    for name, (address, size) in rom_reads(in_seed_rom).items():
+        rom_image[address : address + size] = in_seed_rom[name]
     for table, room, mask in drop_checks:
-        word = int.from_bytes(in_rom[table][room * 2 : room * 2 + 2], "little") | mask
-        in_rom[table][room * 2 : room * 2 + 2] = word.to_bytes(2, "little")
+        at = seed_map.DROP_CHECK_READS[table][0] + room * 2
+        rom_image[at : at + 2] = (int.from_bytes(rom_image[at : at + 2], "little") | mask).to_bytes(2, "little")
 
     def state():
         return {
@@ -160,15 +165,8 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
             for name, (address, size) in link_sprite.READS.items():
                 if request.requests[0].requestAddress == address:
                     return Reply(responses=[Reply(data=(sprite or {}).get(name, bytes(size)))])
-            # Before the pots' and enemies' tables: a boss room's sprites are inside the stretch that holds every
-            # room's, and are read from their own start
-            for name, (address, size) in rom_reads(in_seed_rom).items():
-                if (request.requests[0].requestAddress, request.requests[0].size) == (address, size) or (size > request.requests[0].size and address <= request.requests[0].requestAddress < address + size):
-                    pieces = [(piece.requestAddress - address, piece.size) for piece in request.requests]
-                    return Reply(responses=[Reply(data=in_seed_rom[name][at : at + length]) for at, length in pieces])
-            for name, (address, size) in seed_map.DROP_CHECK_READS.items():
-                if address <= request.requests[0].requestAddress < address + size:
-                    return Reply(responses=[Reply(data=bytes(in_rom[name][piece.requestAddress - address :][: piece.size])) for piece in request.requests])
+            if any(address <= request.requests[0].requestAddress < address + size for address, size in stretches_read):
+                return Reply(responses=[Reply(data=bytes(rom_image[piece.requestAddress :][: piece.size])) for piece in request.requests])
             if before_reading is not None:
                 before_reading()
             if self.served == len(steps):
@@ -829,7 +827,11 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     )
     # Not before the player has been in the room: until then they cannot know which
     assert drops_left(tracker,room) == pots[1:]
-    tracker.room_entered(pots[0].room)
+    # Nor of a pot in a quarter of the room they have not been in
+    tracker.room_entered(pots[0].room, pots[0].quarter)
+    in_that_quarter = [pot for pot in pots if pot.quarter == pots[0].quarter]
+    assert drops_left(tracker,room) == [pot for pot in pots[1:] if pot in chosen or pot not in in_that_quarter]
+    tracker.room_entered(pots[0].room, QUADRANTS_SEEN)
     assert drops_left(tracker,room) == [pots[2]]
     # Pottery is not what the counts go by now, and cannot be set
     assert not window.panels.controls["pottery_mode"].isEnabled()
@@ -837,18 +839,19 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     assert pots[0].name in tracker.tracker_data()["collected"]
     read_from_game = tracker.drops.tables
     tracker._clear_map()
-    # The table is gone with the map too, and where the player has been, until the game's next reading gives them
-    # again
+    # What the player has seen is gone with the map too, until the game's next reading gives it again
     assert drops_left(tracker,room) == pots
     tracker.drop_checks_read(read_from_game)
-    tracker.room_entered(pots[0].room)
+    tracker.room_entered(pots[0].room, QUADRANTS_SEEN)
     assert drops_left(tracker,room) == chosen
-    # The table is kept with the map once the game is no longer read: saved in its file, and loaded from it
+    # What they have seen is kept with the map once the game is no longer read: saved in its file, and loaded from
+    # it. The file has that alone, not the game's tables
     tracker.connected = False
     assert drops_left(tracker,room) == chosen and window.panels.controls["pottery_mode"].isEnabled()
     saved = tracker.tracker_file()
+    assert yaml.safe_load(saved)["drops_seen"] == {drop.name: drop in chosen for drop in DROPS[room] if drop.key is None}
     tracker._clear_map()
-    # A map with no table goes by Pottery again
+    # A map with nothing seen goes by Pottery again
     assert drops_left(tracker,room) == pots
     tracker.load_data(yaml.safe_load(saved))
     assert drops_left(tracker,room) == chosen
@@ -865,7 +868,7 @@ def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker
     tables = {name: bytearray(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}
     tables["pot"][switch.room * 2 : switch.room * 2 + 2] = switch.mask.to_bytes(2, "little")
     tracker.drop_checks_read(seed_map.drop_checks(tables))
-    tracker.room_entered(switch.room)
+    tracker.room_entered(switch.room, QUADRANTS_SEEN)
     assert drops_left(tracker,tile) == [switch]
 
 
@@ -878,10 +881,10 @@ def test_an_enemy_that_only_enemy_shuffle_can_make_drop_is_a_check_with_enemies_
     assert keese in drops_left(tracker,tile)
     # Once a game is read and the player has been in the room, its table says, as of any other
     tracker.drop_checks_read(seed_map.drop_checks({name: bytes(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}))
-    tracker.room_entered(keese.room)
+    tracker.room_entered(keese.room, QUADRANTS_SEEN)
     assert keese not in drops_left(tracker,tile)
     # It keeps its square, as a check that is done with
-    assert tracker.drops.is_check(keese) and tracker.drops.is_cleared(keese.name)
+    assert tracker.drops.has_square(keese) and tracker.drops.is_cleared(keese.name)
 
 
 def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_earlier(tracker):
@@ -894,24 +897,17 @@ def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_ear
     wallmaster.kind, wallmaster.sub_type = 0x09, SpriteType.Overlord
     # The second holds another player's item, which is three more bytes in the list
     table.room_map[second.room][second.slot].location = SimpleNamespace(item=SimpleNamespace(code=0x5A, mw_player=1))
-
-    class Rom:
-        def __init__(self):
-            self.data = bytearray(0x200000)
-
-        def write_bytes(self, address, values):
-            self.data[address : address + len(values)] = bytes(values)
-
-        def write_byte(self, address, value):
-            self.data[address] = value
-
-    rom = Rom()
-    table.write_sprite_data_to_rom(rom, {"ow_sprites": [0, 0], "uw_sprites": [0, 0, 0x09D62E, 0]})
-    read = {name: bytes(rom.data[address : address + size]) for name, (address, size) in seed_map.DROP_CHECK_READS.items()}
+    # Enemy shuffle looks up every room, which gives a list of sprites to each room that has none
+    for room in range(seed_map.ROOMS):
+        table.room_map[room]
+    rom = Image()
+    # As a_rom writes the table of rooms, which says where it is
+    table.write_sprite_data_to_rom(rom, {"ow_sprites": [0x09D72E, 0], "uw_sprites": [0x09D92E, None, 0x09D62E, seed_map.SPRITE_TABLE_AT]})
+    read = read_of(rom.data, seed_map.DROP_CHECK_READS)
     # The randomizer set the second one's bit in the table of the enemies that are checks: where the first one's was
     assert int.from_bytes(read["enemy"][first.room * 2 : first.room * 2 + 2], "little") == first.mask
     tracker.drop_checks_read(seed_map.drop_checks(read))
-    tracker.room_entered(first.room)
+    tracker.room_entered(first.room, QUADRANTS_SEEN)
     assert not tracker.drops.is_check(first) and tracker.drops.is_check(second)
     collected = {name: bytearray(size) for name, (_, size) in sni_tracker.check_addresses.items()}
     collected["enemy"][first.room * 2 : first.room * 2 + 2] = first.mask.to_bytes(2, "little")

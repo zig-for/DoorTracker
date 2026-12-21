@@ -1230,7 +1230,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     # on screens of four areas, the Swamp Palace on a screen of one
     for way_in in overworld.DUNGEON_WAYS_IN:
         left, top, side = square(unshuffled, way_in)
-        entrance = unshuffled.door_outside(way_in)
+        entrance = unshuffled.entrance_into_dungeon(way_in)
         assert entrance is not None
         screen_left, screen_top, screen_side = overworld.screen_on_picture(entrance)
         assert screen_left <= left <= screen_left + screen_side - side and screen_top <= top <= screen_top + screen_side - side

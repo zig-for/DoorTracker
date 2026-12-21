@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui import files
-from gui.Doors import caves, link_sprite, overworld, rooms
+from gui.Doors import link_sprite, overworld, rooms
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, OPTIONS, TRACKING_BUTTONS
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Storage, Tracker
 from gui.qt.graph_page import Assets, GraphPage, wait_cursor
@@ -129,13 +129,12 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.overworld_page = OverworldPage(self, self.tracker.overworld)
         self._add_tab(overworld.TAB, self.overworld_page)
-        self.caves_page = GraphPage(self, self.tracker.caves, self.assets, use_gl=not args.no_gl)
-        self._add_tab(caves.TAB, self.caves_page)
-        for name, dungeon in self.tracker.maps.items():
-            self.pages[name] = GraphPage(self, dungeon, self.assets, use_gl=not args.no_gl)
-            self._add_tab(name, self.pages[name])
-        # Every page that draws a map of rooms, by its tab's name as Tracker.map_tabs has it
-        self._map_pages: dict[str, GraphPage] = {caves.TAB: self.caves_page, **self.pages}
+        # Every page that draws a map of rooms, by its tab's name
+        self.map_pages: dict[str, GraphPage] = {}
+        for name, map_tab in self.tracker.map_tabs.items():
+            self.map_pages[name] = GraphPage(self, map_tab, self.assets, use_gl=not args.no_gl)
+            self._add_tab(name, self.map_pages[name])
+        self.pages = {name: self.map_pages[name] for name in self.tracker.maps}
         # The tab of the dungeon the player is in has an arrow. Every other tab has the arrow's space, so that no
         # tab moves when the arrow does
         self._tab_arrow, self._no_tab_arrow = tab_arrows(self.tab_bar.palette().color(QPalette.ColorRole.WindowText))
@@ -336,7 +335,7 @@ class MainWindow(QMainWindow):
             self.panels.controls[name].setEnabled(self.tracker.can_set(name))
         if name == "show_fps":
             self.fps_label.setVisible(value)
-        for page in self._map_pages.values():
+        for page in self.map_pages.values():
             page.option_changed(name)
 
     def autosave_changed(self) -> None:
@@ -360,10 +359,10 @@ class MainWindow(QMainWindow):
         self.device_list.setEnabled(self.tracker.tracking and bool(devices))
 
     def map_changed(self, name: str) -> None:
-        self._map_pages[name].rebuild()
+        self.map_pages[name].rebuild()
 
-    def map_replaced(self, dungeon: str) -> None:
-        self.pages[dungeon].map_replaced()
+    def map_replaced(self, name: str) -> None:
+        self.map_pages[name].map_replaced()
 
     def rooms_moved(self, dungeon: str) -> None:
         self.pages[dungeon].rooms_moved()
@@ -375,7 +374,7 @@ class MainWindow(QMainWindow):
         self.overworld_page.map_changed()
 
     def held_changed(self) -> None:
-        for page in self._map_pages.values():
+        for page in self.map_pages.values():
             page.held_changed()
 
     def repaint_maps(self) -> None:

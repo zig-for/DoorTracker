@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from gui.Doors import seed_map
-from gui.Doors.checks import DROPS_BY_NAME, Drop
+from gui.Doors.checks import DROPS_BY_NAME, DROPS_BY_ROOM, Drop
 from gui.Doors.kill_rooms import drops_nothing, has_to_be_killed, is_kind_picked, kind_at, killing
 from gui.Doors.logic import Progress, Rule
 from gui.Doors.options import COUNTED
@@ -15,30 +15,56 @@ class SeedDrops:
     def __init__(self, settings: Mapping[str, Any], progress: Progress):
         self.settings = settings
         self.progress = progress
-        # None until a game has been read for the map. Otherwise what seed_map.drop_checks gives: Drop.kind -> the
-        # ROM's table of which drops of that kind are checks, and "overlords". The tracker sets it: see
-        # Tracker.game_drops
+        # None while no game has been read since the map was loaded or cleared. Otherwise what seed_map.drop_checks
+        # gives of the game: Drop.kind -> the ROM's table of which drops of that kind are checks, and "overlords".
+        # Not kept with the map: the auto-tracker gives the connected game's on every reading
         self.tables: dict[str, bytes] | None = None
-        # The rooms the player has been in, by the game's number: the tables are gone by for these alone. Which of a
-        # room's pots and enemies are checks is not known to the player before they see the room. The tracker sets
-        # it, and keeps it with the map
-        self.rooms_entered: set[int] = set()
+        # What the player has seen of the tables: a pot's or an enemy's name -> whether the game has it as a check,
+        # for each one in a quarter of a room that the player has been in while the game was read. Which of a
+        # room's pots and enemies are checks is not known to the player before that. Not one with a key. Kept with
+        # the map, in its tracker file
+        self.seen: dict[str, bool] = {}
+
+    def game_read(self, tables: dict[str, bytes]) -> bool:
+        """Take the tables of the game being read. Returns whether they are new. What was seen of other tables is
+        forgotten; what a tracker file had is kept, as the file is the game's."""
+        if tables == self.tables:
+            return False
+        if self.tables is not None:
+            self.seen = {}
+        self.tables = tables
+        return True
+
+    def see(self, quarters: Mapping[int, int]) -> bool:
+        """Record what the game's tables say of the pots and enemies where the player has been. quarters: the
+        game's number of a room -> its bits, of checks.QUADRANTS_SEEN, for the quarters of it they have been in.
+        Returns whether that was new of any. Does nothing while no game is read."""
+        tables = self.tables
+        if tables is None:
+            return False
+        new = {
+            drop.name: self._is_check_in(tables, drop)
+            for room, entered in quarters.items()
+            for drop in DROPS_BY_ROOM.get(room, ())
+            if drop.quarter & entered and drop.key is None and drop.name not in self.seen
+        }
+        self.seen |= new
+        return bool(new)
+
+    def load(self, seen: Mapping[str, bool]) -> bool:
+        """Start from what a tracker file has of `seen`, or from nothing for a cleared map, with no game's tables.
+        Returns whether that changed anything."""
+        changed = self.tables is not None or self.seen != seen
+        self.tables, self.seen = None, dict(seen)
+        return changed
 
     def is_check(self, drop: Drop) -> bool:
-        """Whether a pot or an enemy is a check in the seed. One with a key is in every seed. Any other is by the
-        game's tables once the player has been in its room in a game read for the map, and otherwise by the Pottery
-        and Enemy Drops settings: with Enemy Shuffle on, every enemy that the shuffle can make a check is one. One
-        that is_empty_in_game counts as a check too, with nothing to collect."""
+        """Whether a pot or an enemy is a check in the seed. One with a key is in every seed. Any other is as the
+        game has it once the player has seen it, and until then by the Pottery and Enemy Drops settings: with Enemy
+        Shuffle on, every enemy that the shuffle can make a check is one."""
         if drop.key is not None:
             return True
-        tables = self._tables_for(drop)
-        if tables is None:
-            return self._is_check_by_settings(drop)
-        return self._is_check_in(tables, drop) or self.is_empty_in_game(drop)
-
-    def _tables_for(self, drop: Drop) -> dict[str, bytes] | None:
-        """The game's tables, if they are gone by for a pot or an enemy: see rooms_entered."""
-        return self.tables if drop.room in self.rooms_entered else None
+        return self.seen.get(drop.name, self._is_check_by_settings(drop))
 
     def _is_check_by_settings(self, drop: Drop) -> bool:
         return self.settings[COUNTED[drop.kind]] in drop.modes and (self.settings["enemy_shuffle"] or not drop.only_with_enemies_shuffled)
@@ -48,13 +74,16 @@ class SeedDrops:
         return bool(int.from_bytes(tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
 
     def is_empty_in_game(self, drop: Drop) -> bool:
-        """Whether an enemy that enemy shuffle changes, and that the settings would make a check, is none by the
-        game's tables: the shuffle put something there that drops nothing. It keeps its square, as a check that is
-        done with, so that the map shows the tracker has the enemy."""
-        tables = self._tables_for(drop)
-        if tables is None or drop.key is not None or drop.sprite is None or not self.is_kind_picked(*drop.sprite):
+        """Whether an enemy that enemy shuffle changes, and that the settings would make a check, was seen to be
+        none in the game: the shuffle put something there that drops nothing."""
+        if drop.sprite is None or not self.is_kind_picked(*drop.sprite):
             return False
-        return self._is_check_by_settings(drop) and not self._is_check_in(tables, drop)
+        return self.seen.get(drop.name) is False and self._is_check_by_settings(drop)
+
+    def has_square(self, drop: Drop) -> bool:
+        """Whether a pot or an enemy has a square on the maps: a check, or one that is_empty_in_game, which keeps
+        its square as a check that is done with, so that the map shows the tracker has the enemy."""
+        return self.is_check(drop) or self.is_empty_in_game(drop)
 
     def mask(self, drop: Drop) -> int:
         """The bit of a pot or an enemy in its room's word of the game's tables, or 0 if it has none. An enemy's is
@@ -88,8 +117,8 @@ class SeedDrops:
         return kind is not None and not has_to_be_killed(kind)
 
     def drops_nothing(self, drop: Drop) -> bool:
-        """Whether an enemy is of a kind that drops nothing, or is_empty_in_game, which makes it no check. Not one
-        with a key: enemy shuffle puts a kind that drops where one is."""
+        """Whether an enemy is of a kind that drops nothing, or is_empty_in_game. Not one with a key: enemy shuffle
+        puts a kind that drops where one is."""
         kind = self.kind_of(drop)
         return (drop.key is None and kind is not None and drops_nothing(kind)) or self.is_empty_in_game(drop)
 

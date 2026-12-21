@@ -153,7 +153,7 @@ def test_the_desktop_tab_names_the_enemy_under_the_mouse_and_a_click_collects_it
     window.tracker.set_option("enemy_drop_mode", "underworld")
     window.select_tab(caves.TAB)
     app.processEvents()
-    page = window.caves_page
+    page = window.map_pages[caves.TAB]
     assert window.tracker.shown == caves.TAB
     page.fit_view()
     app.processEvents()

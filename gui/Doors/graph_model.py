@@ -618,16 +618,20 @@ class GraphModel(RoomMap):
         """The node that the icon on a door is drawn on: the entrance's node for a door that is an entrance with one,
         and the door's own for any other."""
         node = ENTRANCE_NODES.get(door)
-        return node if node in self.entrance_nodes() else self.rooms.node(door)
+        return node if node in self.entrance_nodes() else self.node_of_door(door)
+
+    def outside_shown(self, node: Node) -> DoorOutside | None:
+        """Where an entrance's door outside is, if the entrance's node shows it: with the Exit Preview setting on,
+        once the entrance outside is known. None for any other node."""
+        entrance = self.entrance_nodes().get(node)
+        if entrance is None or not self.settings.get("exit_preview"):
+            return None
+        return self.way_in_outside(entrance.way_in)
 
     def is_marker_hidden(self, door: str) -> bool:
-        """Whether the marker of the entrance on a door is not drawn, only its name: with the Exit Preview setting
-        on, where the entrance's node shows its door outside. A click on the node is then a click on the marker: see
-        mouse.marker_under."""
-        entrance = self.entrance_nodes().get(self.marker_node(door))
-        if entrance is None or not self.settings.get("exit_preview"):
-            return False
-        return self.way_in_outside(entrance.way_in) is not None
+        """Whether the marker of the entrance on a door is not drawn, only its name: where the entrance's node
+        shows its door outside. A click on the node is then a click on the marker: see mouse.marker_under."""
+        return self.outside_shown(self.marker_node(door)) is not None
 
     def player_node(self, tile: Tile, x: float, y: float) -> Node:
         """Node for a position in a supertile. A guess: areas of different parts can overlap."""
@@ -1628,8 +1632,7 @@ class GraphModel(RoomMap):
     def room_look(self, node: Node) -> RoomLook:
         if node in ENTRANCES_BY_NODE:
             colour = style.dungeon_colour(self.dungeon_name)
-            outside = self.way_in_outside(self.entrance_nodes()[node].way_in) if self.settings.get("exit_preview") else None
-            return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, outside=outside)
+            return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, outside=self.outside_shown(node))
         hidden = self.is_hidden_dark(node.tile)
         colour = style.dungeon_colour(supertile(node.tile).dungeon)
         trimmed = bool(self.settings.get("trim_rooms")) and has_dead_rooms(node.tile)
@@ -1648,14 +1651,12 @@ class GraphModel(RoomMap):
     def port_offset(self, door: str) -> tuple[float, float]:
         """Door position relative to its node's centre, world units."""
         node = self.rooms.node(door)
-        entrance = self.entrance_nodes().get(node)
-        if entrance is not None and self.settings.get("exit_preview"):
+        outside = self.outside_shown(node)
+        if outside is not None:
             # The way in from outside is on the door in the picture of its surroundings, which is not always in
             # the picture's middle
-            outside = self.way_in_outside(entrance.way_in)
-            if outside is not None:
-                left, top, right, bottom = self.box(node)
-                return left + outside.door[0] * (right - left), top + outside.door[1] * (bottom - top)
+            left, top, right, bottom = self.box(node)
+            return left + outside.door[0] * (right - left), top + outside.door[1] * (bottom - top)
         fx, fy = door_fraction(door)
         if door in SHUFFLED_LANDINGS and self.settings.get("drop_shuffle"):
             fx, fy = SHUFFLED_LANDINGS[door].x, SHUFFLED_LANDINGS[door].y
@@ -2326,7 +2327,7 @@ class GraphModel(RoomMap):
 
         # A split supertile's checks each go on the part they are in
         spots = [self.check_spot(checks[name]) for name in CHECKS_BY_TILE.get(node.tile, ()) if not split or self._check_node(name) == node]
-        spots += [self.check_spot(drop) for drop in DROPS.get(node.tile, ()) if self.drops.is_check(drop) and is_here(drop.x, drop.y)]
+        spots += [self.check_spot(drop) for drop in DROPS.get(node.tile, ()) if self.drops.has_square(drop) and is_here(drop.x, drop.y)]
         with_a_square = {spot.sprite for spot in spots}
         for name in ROOMS_BY_TILE.get(node.tile, ()):
             room = KILL_ROOMS[name]

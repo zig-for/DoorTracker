@@ -13,6 +13,7 @@ import sni.sni_pb2 as sni_pb2
 import sni.sni_pb2_grpc as sni
 from data.doors_data import dark_tiles, door_coordinates, doors_data
 from gui.Doors import link_sprite, seed_map
+from gui.Doors.checks import quarter_of
 from gui.Doors.logic import DUNGEON_NUMBERS, ITEMS_AT, ITEMS_LENGTH
 from gui.Doors.overworld import CHECK_TABLES, FIRST_DARK_WORLD_AREA
 from gui.Doors.overworld import TAB as OVERWORLD_TAB
@@ -117,6 +118,16 @@ async def read_rom(stub, uri: str, add_space, mem_mapping, reads: Mapping[str, t
             raise OSError(f"SNI read {len(data)} of {size} bytes of the ROM at {address:#x}")
         out[name] = data
     return out
+
+
+async def read_seed(stub, uri: str, add_space, mem_mapping, reads: Mapping[str, tuple[int, int]]) -> dict[str, bytes]:
+    """Read seed_map.READS or seed_map.DROP_CHECK_READS, and what seed_map.next_reads says to read after them: where
+    some of it is kept is itself read from the ROM."""
+    memory: dict[str, bytes] = {}
+    while reads:
+        memory |= await read_rom(stub, uri, add_space, mem_mapping, reads)
+        reads = seed_map.next_reads(memory)
+    return memory
 
 
 def des_data(mem_request_names, mem_data):
@@ -242,7 +253,7 @@ class TrackerUI(Protocol):
 
     def drop_checks_read(self, tables: Mapping[str, bytes]) -> None: ...  # what seed_map.drop_checks gives
 
-    def room_entered(self, room: int) -> None: ...  # the game's number of the room the player is in
+    def room_entered(self, room: int, quarter: int) -> None: ...  # the room the player is in, and checks.quarter_of where
 
     def highlight_dungeon(self, name: str | None) -> None: ...
 
@@ -415,7 +426,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 if game.heads is None:
                     heads = game.heads = link_sprite.decode(await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, link_sprite.READS))
                 if game.drop_checks is None:
-                    game.drop_checks = seed_map.drop_checks(await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.DROP_CHECK_READS))
+                    game.drop_checks = seed_map.drop_checks(await read_seed(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.DROP_CHECK_READS))
                 if game.entrance_at is None:
                     entrances_read = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.ENTRANCE_READS)
                     game.entrance_at = {door: name for name, door in seed_map.entrance_doors(entrances_read).items()}
@@ -426,12 +437,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     checks = {name: bytes(response.data) for name, response in zip(check_request, reply.responses)}
                 readings_to_check_read -= 1
                 if ui.seed_map_wanted and game.seed is None:
-                    memory, reads = {}, seed_map.READS
-                    while reads:
-                        # Where some of it is kept is itself read from the ROM
-                        memory |= await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, reads)
-                        reads = seed_map.next_reads(memory)
-                    game.seed = seed_map.decode(memory)
+                    game.seed = seed_map.decode(await read_seed(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.READS))
 
             # Before the race check, so a race seed gets its own map even though it is not tracked
             if not await ui.seed_seen(data["seed_hash"]):
@@ -494,7 +500,8 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     ui.overworld.auto_entered(*came_in_at, int(data["entrance"], 16))
                     game.outside = None
                 ui.overworld.clear_player()
-                ui.room_entered(number_of(data["room"]))
+                _supertile, x_in_room, y_in_room = position_of(data)
+                ui.room_entered(number_of(data["room"]), quarter_of(x_in_room, y_in_room))
                 game.came_out_by = None
                 game.cave_room = None if data["dungeon"] in dungeon_ids else number_of(data["room"])
 
