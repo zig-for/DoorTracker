@@ -1243,7 +1243,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     assert model.room_look(entrance_node).outside == tracker.overworld.model.way_in_outside("Hera")
     # The entrance's marker is then not drawn, and a click on the node is a click on the marker
     hera = tracker.maps["Tower_of_Hera"]
-    assert overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
+    assert model.is_marker_hidden("Hera Lobby S")
     assert hera.mouse.marker_under(mouse.Hit(node=entrance_node)) == mouse.Hit(icon="Hera Lobby S")
     # The line from the node starts on the door in the picture. The Swamp Palace's door is near the right edge of its
     # screen, and so right of the picture's middle
@@ -1260,7 +1260,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     tracker.set_option("exit_preview", False)
     assert swamp.port_offset(way_in_from_outside) == (0, 0)
     assert model.room_look(entrance_node).outside is None and model.box(entrance_node) != box_with_preview
-    assert not overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
+    assert not model.is_marker_hidden("Hera Lobby S")
     assert hera.mouse.marker_under(mouse.Hit(node=entrance_node)) == mouse.Hit(node=entrance_node)
 
 

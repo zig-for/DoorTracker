@@ -188,7 +188,10 @@ def is_autosave(name: str) -> bool:
 class MapTab[Model: RoomMap, Mouse: MapMouse]:
     """A tab that shows a map of rooms: a dungeon's (DungeonMap), or the caves'. What the UIs ask of either is here,
     as it is for a map with no lines between doors, no icons on them and no plates, on which nothing is linked or
-    moved. What is asked only about a line, an icon or a plate is given by a tab that has them."""
+    moved. What is asked only about a line, an icon or a plate is given by a tab that has them.
+
+    The map's model (RoomMap) answers what is so on the map. The tab gives what drawing and hover make of a dungeon's
+    model, which the model cannot make itself: the lines, the icons, and how each and a boss's plate look."""
 
     model: Model
     mouse: Mouse  # what the mouse does on the map
@@ -257,10 +260,6 @@ class MapTab[Model: RoomMap, Mouse: MapMouse]:
     def icon_look(self, icon: drawing.DoorIcon) -> drawing.IconLook:
         raise NotImplementedError
 
-    def icon_node(self, door: str) -> Node:
-        """The node that the icon on a door is drawn on."""
-        raise NotImplementedError
-
     def boss_plate(self, boss: BossSpot) -> tuple[str, str]:
         """(fill, edge) colours of a boss's plate."""
         raise NotImplementedError
@@ -313,14 +312,7 @@ class DungeonMap(MapTab[GraphModel, DungeonMouse]):
         return drawing.door_icons(self.model)
 
     def icon_look(self, icon: drawing.DoorIcon) -> drawing.IconLook:
-        return drawing.IconLook(
-            drawing.picture_is_greyed(self.model, icon),
-            overworld.marker_is_hidden(self.tracker.overworld.model, self.model, icon.door),
-            bool(icon.lobby) and self.model.assumed(icon.door),
-        )
-
-    def icon_node(self, door: str) -> Node:
-        return self.model.marker_node(door)
+        return drawing.icon_look(self.model, icon)
 
     def boss_plate(self, boss: BossSpot) -> tuple[str, str]:
         return drawing.boss_plate(self.model, boss)

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from data.doors_sprite_data import REACHABLE
-from gui.Doors import overworld
 from gui.Doors.bosses import AGAHNIM_ROOM
 from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import Edge
@@ -174,10 +173,9 @@ class DungeonMouse(MapMouse):
 
     def marker_under(self, hit: Hit) -> Hit:
         """The hit that a click acts on. A click on an entrance's node, where the entrance's marker is not drawn
-        (overworld.marker_is_hidden), is a click on the marker."""
-        dungeon = self.dungeon
+        (GraphModel.is_marker_hidden), is a click on the marker."""
         door = ENTRANCES_BY_NODE.get(hit.node) if hit.node is not None else None
-        if door is not None and hit == Hit(node=hit.node) and overworld.marker_is_hidden(dungeon.tracker.overworld.model, dungeon.model, door):
+        if door is not None and hit == Hit(node=hit.node) and self.dungeon.model.is_marker_hidden(door):
             return Hit(icon=door)
         return hit
 

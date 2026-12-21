@@ -199,6 +199,10 @@ class RoomMap:
         alone."""
         return door if door == MIRROR_ROUTE else f"{door}: {self.special_doors.get(door, '')}"
 
+    def marker_node(self, door: str) -> Node:
+        """The node that the icon on a door is drawn on."""
+        raise NotImplementedError
+
     def door_outside(self, door: str) -> DoorOutside | None:
         """What is shown of the overworld while the mouse is on a door's dot. None for nothing."""
         return None

@@ -1413,7 +1413,7 @@ class GraphPage(QWidget):
             focus = node
         elif hit.icon is not None:
             text = model.icon_text(hit.icon)
-            focus = self.map_tab.icon_node(hit.icon)
+            focus = model.marker_node(hit.icon)
         else:
             text, focus = "", None
         if self.map_tab.selected_door:

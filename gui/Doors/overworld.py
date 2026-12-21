@@ -28,7 +28,7 @@ from gui.Doors.checks import CAVE_DROPS, DROPS_BY_NAME, Drop, is_check_drawn
 from gui.Doors.door_icons import ICON_ROWS
 from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, STARTING_HOUSE, UNSHUFFLED_TARGETS
 from gui.Doors.drawing import DoorLook
-from gui.Doors.graph_model import CheckCounts, GraphModel
+from gui.Doors.graph_model import CheckCounts
 from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
 from gui.Doors.logic import BEAT_AGAHNIM, Progress, holds
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
@@ -977,16 +977,6 @@ def outside_of(entrance: Entrance) -> DoorOutside:
     left, top, side = surroundings_preview(entrance)
     x, y = picture_point(entrance.in_dark_world, entrance.x, entrance.y)
     return DoorOutside(entrance.name, (left, top, side), ((x - left) / side, (y - top) / side))
-
-
-def marker_is_hidden(overworld: Overworld, model: GraphModel, door: str) -> bool:
-    """Whether the marker of the entrance on a door of a dungeon's map is not drawn, only its name: with the Exit
-    Preview setting on, where the entrance's node shows its door outside. A click on the node is then a click on the
-    marker: see mouse.marker_under."""
-    entrance = model.entrance_nodes().get(model.marker_node(door))
-    if entrance is None or not model.settings.get("exit_preview"):
-        return False
-    return overworld.door_outside(entrance.way_in) is not None
 
 
 @dataclass(frozen=True)

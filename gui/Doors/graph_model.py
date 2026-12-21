@@ -620,6 +620,15 @@ class GraphModel(RoomMap):
         node = ENTRANCE_NODES.get(door)
         return node if node in self.entrance_nodes() else self.rooms.node(door)
 
+    def is_marker_hidden(self, door: str) -> bool:
+        """Whether the marker of the entrance on a door is not drawn, only its name: with the Exit Preview setting
+        on, where the entrance's node shows its door outside. A click on the node is then a click on the marker: see
+        mouse.marker_under."""
+        entrance = self.entrance_nodes().get(self.marker_node(door))
+        if entrance is None or not self.settings.get("exit_preview"):
+            return False
+        return self.way_in_outside(entrance.way_in) is not None
+
     def player_node(self, tile: Tile, x: float, y: float) -> Node:
         """Node for a position in a supertile. A guess: areas of different parts can overlap."""
         if self.real_rooms.part_count(tile) == 1:
