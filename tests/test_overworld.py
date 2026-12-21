@@ -1250,7 +1250,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     # The node of an entrance on a dungeon's map names the entrance to ask for
     model = tracker.maps["Tower_of_Hera"].model
     (entrance_node,) = model.entrance_nodes()
-    assert drawing.room_look(model, entrance_node).way_in == "Hera"
+    assert model.room_look(entrance_node).way_in == "Hera"
     # The entrance's marker is then not drawn, and a click on the node is a click on the marker
     hera = tracker.maps["Tower_of_Hera"]
     assert overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
@@ -1269,7 +1269,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     box_with_preview = model.box(entrance_node)
     tracker.set_option("exit_preview", False)
     assert swamp.port_offset(way_in_from_outside) == (0, 0)
-    assert drawing.room_look(model, entrance_node).way_in is None and model.box(entrance_node) != box_with_preview
+    assert model.room_look(entrance_node).way_in is None and model.box(entrance_node) != box_with_preview
     assert not overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
     assert mouse.marker_under(hera, mouse.Hit(node=entrance_node)) == mouse.Hit(node=entrance_node)
 

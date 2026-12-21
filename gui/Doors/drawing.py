@@ -16,7 +16,8 @@ from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, 
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
-from gui.Doors.rooms import DOORS, DROPS_IN, ENTRANCES_BY_NODE, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector, has_dead_rooms, supertile
+from gui.Doors.room_map import RoomMap
+from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
 COUNT_SIZE = 6  # height of a Count's picture and of its number, in world units
@@ -46,8 +47,15 @@ class Picture:
 
 
 SKULL_ICON, POT_ICON = Picture("icon", "Skull"), Picture("icon", POT)
-KEY_PICTURES = {"enemy": Picture("item", SMALL_KEY_PICTURE), "big key": Picture("item", BIG_KEY_PICTURE)}  # CheckSpot.kind -> picture
-COUNT_PICTURES = {"enemy": SKULL_ICON, "pot": POT_ICON}  # Count.kind -> picture
+COUNT_PICTURES = {"enemy": SKULL_ICON, "pot": POT_ICON}  # Count.kind and Drop.kind -> picture
+# CheckSpot.kind -> the picture in the check's square
+CHECK_PICTURES = {
+    "pot": POT_ICON,
+    "enemy": Picture("item", SMALL_KEY_PICTURE),
+    "big key": Picture("item", BIG_KEY_PICTURE),
+    "pot drop": POT_ICON,
+    "enemy drop": SKULL_ICON,
+}
 
 
 @dataclass(frozen=True)
@@ -117,7 +125,7 @@ def one_way(model: GraphModel, edge: Edge) -> tuple[str, str] | None:
     return (b, a) if backwards else (a, b)
 
 
-def drawn_nodes(model: GraphModel) -> list[Node]:
+def drawn_nodes(model: RoomMap) -> list[Node]:
     """The map's nodes that have a position. Use this instead of the keys of model.pos, which can also include parts of
     a split supertile that are no longer on the map."""
     return [node for node in model.nodes() if node in model.pos]
@@ -232,7 +240,7 @@ def arrowhead(tip: Vector, tail: Vector, side: float) -> tuple[Vector, ...]:
     return (tip, *back_corners)
 
 
-def dot_corners(model: GraphModel, door: str) -> Corners:
+def dot_corners(model: RoomMap, door: str) -> Corners:
     """The corners of a door's dot, for a radius of 1: those of a hole or of where a hole lands. Empty for any other
     door, whose dot is a circle."""
     return HOLE_CORNERS if door in MANUAL_DROPS else LANDING_CORNERS if door in model.landings() else ()
@@ -311,7 +319,7 @@ def dot_look(state: DoorState, selected: bool, corners: Corners = ()) -> DoorLoo
     return DoorLook(look.fill, look.edge, style.DOOR_RADIUS * look.scale, look.outline, corners)
 
 
-def door_look(model: GraphModel, door: str, selected: bool) -> DoorLook:
+def door_look(model: RoomMap, door: str, selected: bool) -> DoorLook:
     """How to draw a door's dot. selected: the door is the first door of a link in progress."""
     return dot_look(model.door_state(door), selected, dot_corners(model, door))
 
@@ -321,33 +329,7 @@ def under_mouse(look: DoorLook) -> DoorLook:
     return dataclasses.replace(look, radius=style.HOT_DOT_RADIUS, outline=style.HOT_DOT_OUTLINE)
 
 
-@dataclass(frozen=True)
-class RoomLook:
-    title: str
-    hidden: bool  # True for a dark room that has not been lit. It is drawn without its picture, and its title is "Dark room"
-    colour: str  # the dungeon's colour, used for the room's border
-    pale: str  # colour lightened, used for the background around the picture
-    trimmed: bool  # True: draw the picture that has the supertile's dead rooms painted over (the Trim Rooms setting)
-    # True for the node of an entrance. It is drawn as a box in the pale colour, with no room's picture and no title:
-    # the entrance's marker and name are drawn on it as a DoorIcon
-    plain: bool = False
-    # For the node of an entrance, with the Exit Preview setting on: the entrance's LobbyDoor.way_in. The UI draws
-    # overworld.door_outside_preview of it in the box, where there is one
-    way_in: str | None = None
-
-
-def room_look(model: GraphModel, node: Node) -> RoomLook:
-    if node in ENTRANCES_BY_NODE:
-        colour = style.dungeon_colour(model.dungeon_name)
-        way_in = model.entrance_nodes()[node].way_in if model.settings.get("exit_preview") else None
-        return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, way_in=way_in)
-    hidden = model.is_hidden_dark(node.tile)
-    colour = style.dungeon_colour(supertile(node.tile).dungeon)
-    trimmed = bool(model.settings.get("trim_rooms")) and has_dead_rooms(node.tile)
-    return RoomLook("Dark room" if hidden else model.rooms.title(node), hidden, colour, style.lighten(colour, 0.7), trimmed)
-
-
-def player_at(model: GraphModel, drawn: Container[Node]) -> Vector | None:
+def player_at(model: RoomMap, drawn: Container[Node]) -> Vector | None:
     """The player marker's position on the map. None if there is no player, or the player's node is not drawn or is
     compact."""
     player = model.player
@@ -357,7 +339,7 @@ def player_at(model: GraphModel, drawn: Container[Node]) -> Vector | None:
     return x + (player.x / SUPERTILE - 0.5) * THUMB, y + (player.y / SUPERTILE - 0.5) * THUMB
 
 
-def check_style(model: GraphModel, check: str) -> style.CheckStyle:
+def check_style(model: RoomMap, check: str) -> style.CheckStyle:
     return style.CHECK_COLLECTED if check in model.progress.collected else style.CHECK_STYLES[model.check_state(check)]
 
 
@@ -365,13 +347,12 @@ def check_picture_height(kind: str) -> float:
     """The height of the picture drawn in a check's square, in world units. kind: CheckSpot.kind. The picture is
     smaller than the square, so that the square's fill colour shows around it. A pot's picture is opaque, so it gets
     a wider margin."""
-    return CHECK_SIZE - 2 * (2.0 if kind == "pot" else 1.5)
+    return CHECK_SIZE - 2 * (2.0 if CHECK_PICTURES.get(kind) == POT_ICON else 1.5)
 
 
 def check_picture(kind: str) -> Picture | None:
-    """The picture in a check's square, by CheckSpot.kind: a pot for "pot", a small key for "enemy", a big key for
-    "big key". None for any other kind."""
-    return POT_ICON if kind == "pot" else KEY_PICTURES.get(kind)
+    """The picture in a check's square, by CheckSpot.kind. None for a kind that has none."""
+    return CHECK_PICTURES.get(kind)
 
 
 def boss_picture(boss: BossSpot) -> Picture:

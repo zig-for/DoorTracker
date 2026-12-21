@@ -27,10 +27,11 @@ from data.doors_data import (
 )
 from data.doors_sprite_data import REACHABLE
 from data.worlds_data import World, dungeon_worlds
-from gui.Doors import layout, rooms, seed_settings
+from gui.Doors import layout, rooms, seed_settings, style
+from gui.Doors.room_map import CheckSpot, CheckState, DoorDot, DoorState, RoomLook, RoomMap
 from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGAHNIM_Y, BOSS_ROOMS, beating
 from gui.Doors.seed_map import OWN_BOSSES
-from gui.Doors.checks import BIG_KEY_DROPS, Drop, checks, is_check_drawn
+from gui.Doors.checks import BIG_KEY_DROPS, Drop, checks
 from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
@@ -83,6 +84,7 @@ from gui.Doors.rooms import (
     door_direction,
     door_fraction,
     door_vector,
+    has_dead_rooms,
     supertile,
 )
 
@@ -167,29 +169,6 @@ class Player:
     y: float
 
 
-class DoorState(Enum):
-    OPEN = "open"  # not linked yet, and the player can go out by it
-    BLOCKED = "blocked"  # not linked yet, and the player's items do not let them go out by it
-    UNROUTED = "unrouted"  # not linked yet, and the map does not lead to it
-    LINKED = "linked"  # linked, or an entrance
-    INTERIOR = "interior"
-
-
-@dataclass(frozen=True)
-class DoorDot:
-    door: str
-    x: float  # relative to the node's centre, world units
-    y: float
-
-
-@dataclass(frozen=True)
-class CheckSpot:
-    name: str  # in gui/Doors/checks.py
-    x: float  # relative to the node's centre, world units
-    y: float
-    kind: str  # "pot" for a key in a pot, "enemy" for one an enemy drops, "big key" for a big key one drops
-
-
 @dataclass(frozen=True)
 class BossSpot:
     tile: Tile  # the boss room, or Agahnim's
@@ -206,13 +185,6 @@ class EnemySpot:
     picture: str | None  # the kind whose picture shows it, where it has a kind
     x: float  # relative to the node's centre, world units
     y: float
-
-
-class CheckState(Enum):
-    OPEN = "open"  # can be walked to and collected
-    BLOCKED = "blocked"  # takes items the player does not hold, to collect or on every route to it
-    UNROUTED = "unrouted"  # nothing on the map leads to it yet
-    UNROUTED_BLOCKED = "unrouted, blocked"  # nor does the player hold the items it takes to collect
 
 
 @dataclass(frozen=True)
@@ -286,14 +258,13 @@ class Blocks:
         return self.members.get(self.root.get(node, node), [node])
 
 
-class GraphModel:
+class GraphModel(RoomMap):
     """One dungeon tab: tracked data, blocks and positions."""
 
     def __init__(self, tab_world: World, settings: dict[str, bool], progress: Progress):
+        super().__init__(settings, progress)
         self.tab_world = tab_world
         self.dungeon_name = [k for k, v in dungeon_worlds.items() if v == tab_world][0]
-        self.settings = settings
-        self.progress = progress
         self.show_all_doors = False
         self.linking = False  # a link is being made: every door is shown, to pick its other end from
         self.auto_join = True
@@ -1694,19 +1665,25 @@ class GraphModel:
         """The centre of an entrance's marker, relative to the centre of the entrance's node."""
         return PREVIEW_ENTRANCE_MARKER_AT if self.settings.get("exit_preview") else (0.0, 0.0)
 
-    def box(self, node: Node) -> Box:
-        """Bounding box of a node's pieces."""
-        pieces = self.pieces(node)
-        return (
-            min(p[0] for p in pieces),
-            min(p[1] for p in pieces),
-            max(p[2] for p in pieces),
-            max(p[3] for p in pieces),
-        )
+    def room_look(self, node: Node) -> RoomLook:
+        if node in ENTRANCES_BY_NODE:
+            colour = style.dungeon_colour(self.dungeon_name)
+            way_in = self.entrance_nodes()[node].way_in if self.settings.get("exit_preview") else None
+            return RoomLook("", False, colour, style.lighten(colour, 0.7), False, plain=True, way_in=way_in)
+        hidden = self.is_hidden_dark(node.tile)
+        colour = style.dungeon_colour(supertile(node.tile).dungeon)
+        trimmed = bool(self.settings.get("trim_rooms")) and has_dead_rooms(node.tile)
+        return RoomLook("Dark room" if hidden else self.rooms.title(node), hidden, colour, style.lighten(colour, 0.7), trimmed)
 
-    def size(self, node: Node) -> tuple[float, float]:
-        left, top, right, bottom = self.box(node)
-        return right - left, bottom - top
+    def node_text(self, node: Node) -> str:
+        if node in ENTRANCES_BY_NODE:
+            return self.icon_text(ENTRANCES_BY_NODE[node])
+        if self.is_hidden_dark(node.tile):
+            return "Dark room"
+        return f"{', '.join(self.rooms.regions(node)[:4]) or self.rooms.title(node)}   (EG {node.x},{node.y})"
+
+    def node_of_door(self, door: str) -> Node:
+        return self.rooms.node(door)
 
     def port_offset(self, door: str) -> tuple[float, float]:
         """Door position relative to its node's centre, world units."""
@@ -2233,15 +2210,6 @@ class GraphModel:
             position[0] += dx
             position[1] += dy
 
-    def bounds(self) -> Box:
-        if not self.pos:
-            return 0, 0, 1, 1
-        x0 = min(self.pos[n][0] + self.box(n)[0] for n in self.pos)
-        y0 = min(self.pos[n][1] + self.box(n)[1] for n in self.pos)
-        x1 = max(self.pos[n][0] + self.box(n)[2] for n in self.pos)
-        y1 = max(self.pos[n][1] + self.box(n)[3] for n in self.pos)
-        return x0, y0, x1, y1
-
     def door_dots(self, node: Node) -> list[DoorDot]:
         """The door dots drawn on a node."""
         dots = []
@@ -2433,10 +2401,6 @@ class GraphModel:
                 kind = "big key" if name in BIG_KEY_DROPS else check["flags"][0][0]
                 spots.append(CheckSpot(name, (check["x"] / 512 - 0.5) * THUMB, (check["y"] / 512 - 0.5) * THUMB, kind))
         return spots
-
-    def checks_drawn(self, node: Node) -> list[CheckSpot]:
-        """Those of a node's checks that have a square: see is_check_drawn."""
-        return [spot for spot in self.check_spots(node) if is_check_drawn(spot.name, self.settings, self.progress.collected)]
 
     def _check_node(self, name: str) -> Node:
         """The part of its supertile a check is in: the one with a door of the check's region.

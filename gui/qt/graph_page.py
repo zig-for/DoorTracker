@@ -302,7 +302,7 @@ class RoomItem(QGraphicsItem):
         self.outline = self._around(self.pieces, 0)
         self.player_outline = self._around(self.pieces, 3)
         self.w, self.h = self.box[2] - self.box[0], self.box[3] - self.box[1]
-        look = drawing.room_look(model, node)
+        look = model.room_look(node)
         self.trimmed = look.trimmed
         self.colour, self.pale = QColor(look.colour), QColor(look.pale)
         self.hidden = look.hidden
@@ -1363,10 +1363,10 @@ class GraphPage(QWidget):
                 (counted,) = [count for count in self.dungeon.counts(node) if count.kind == hit.count]
                 text = tip = hover.count_text(counted)
             else:
-                text = hover.node_text(model, node)
+                text = model.node_text(node)
             focus = node
         elif hit.icon is not None:
-            text = hover.icon_text(model, hit.icon)
+            text = model.icon_text(hit.icon)
             focus = model.marker_node(hit.icon)
         else:
             text, focus = "", None

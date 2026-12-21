@@ -3,7 +3,7 @@
 import colorsys
 from dataclasses import dataclass
 
-from gui.Doors.graph_model import CheckState, DoorState
+from gui.Doors.room_map import CheckState, DoorState
 
 DOOR_RADIUS = 5.5  # radius of a door's dot in world units, before it is multiplied by DoorStyle.scale
 HOT_DOT_RADIUS, HOT_DOT_OUTLINE = DOOR_RADIUS + 2, 2.5  # of a dot while the mouse is over it, whatever its style

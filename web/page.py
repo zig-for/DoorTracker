@@ -352,7 +352,7 @@ class Page:
                 "markerHidden": overworld.marker_is_hidden(self.tracker.overworld.model, model, icon.door),
                 "corners": icon.corners,
                 "assumed": bool(icon.lobby) and model.assumed(icon.door),
-                "text": hover.icon_text(model, icon.door),
+                "text": model.icon_text(icon.door),
             }
             for icon in drawing.door_icons(model)
         ]
@@ -404,7 +404,7 @@ class Page:
             }
             for dot in model.door_dots(node)
         ]
-        look = drawing.room_look(model, node)
+        look = model.room_look(node)
         door_outside = look.way_in and overworld.door_outside_preview(self.tracker.overworld.model, look.way_in)
         return {
             "picture": None if look.plain else room_path(node.tile, look.trimmed),
@@ -417,7 +417,7 @@ class Page:
             "hidden": look.hidden,
             "compact": node in model.compact,
             "title": look.title,
-            "text": hover.node_text(model, node),
+            "text": model.node_text(node),
             "pinned": node in model.fixed,
             "keptExpanded": node in model.kept_expanded,
             "checks": [self._check(check) for check in model.checks_drawn(node)],
