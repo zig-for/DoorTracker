@@ -152,7 +152,53 @@ OWN_BOSSES = {tile_of(room): BOSS_SPRITES[int(get_uw_enemy_table().room_map[room
 # One word for each room, each a bit for each of its pots, and the same for its enemies: set for the ones the seed
 # made checks of. PotShuffle.py's write_pot_data_to_rom and EnemyList.py's write_sprite_data_to_rom write them. The
 # bits are in the order of the tables that mark them collected
-DROP_CHECK_READS = {"pot": (snes_to_pc(0x28AA60), 0x128 * 2), "enemy": (snes_to_pc(0x28ACB0), 0x128 * 2)}
+#
+# And every room's list of sprites, which write_sprite_data_to_rom writes one after another from ENEMY_LISTS_AT up to
+# the pots' table at most: an enemy's bit is its place among its room's sprites that are not overlords, and enemy
+# shuffle makes an overlord of each enemy it turns into a wallmaster
+ENEMY_LISTS_AT, ROOMS = 0x288000, 0x128
+DROP_CHECK_READS = {
+    "pot": (snes_to_pc(0x28AA60), ROOMS * 2),
+    "enemy": (snes_to_pc(0x28ACB0), ROOMS * 2),
+    "enemy_lists": (snes_to_pc(ENEMY_LISTS_AT), 0x28AA60 - ENEMY_LISTS_AT),
+}
+OVERLORDS_WORD = 4  # bytes for each room in drop_checks' "overlords"
+
+
+def drop_checks(read: Mapping[str, bytes | bytearray]) -> dict[str, bytes]:
+    """What a tracker keeps of DROP_CHECK_READS, as read from a ROM: the "pot" and "enemy" tables as they are, and
+    "overlords", which is OVERLORDS_WORD bytes for each room with a bit set for each of its sprites that is an
+    overlord, the lowest bit for the first sprite. Without "overlords" where the lists are not as expected: the
+    enemies' bits are then taken to be the original game's."""
+    kept = {kind: bytes(read[kind]) for kind in ("pot", "enemy")}
+    overlords = _overlords(bytes(read.get("enemy_lists", b"")))
+    return kept if overlords is None else kept | {"overlords": overlords}
+
+
+def _overlords(lists: bytes) -> bytes | None:
+    """drop_checks' "overlords", from the rooms' lists of sprites as write_sprite_data_to_rom writes them: an empty
+    list, then for each room that has sprites a byte, its sprites and 0xFF. A sprite is two bytes of place and kind
+    of sprite, and one of which sprite it is; one that holds an item has three more bytes, the last 0xF8 or 0xF9.
+    None if the lists do not read as that."""
+    if lists[:2] != b"\x00\xff":
+        return None
+    words, at = bytearray(ROOMS * OVERLORDS_WORD), 2
+    for room in sorted(room for room in get_uw_enemy_table().room_map if room < ROOMS):
+        at += 1
+        overlords = slot = 0
+        while at < len(lists) and lists[at] != 0xFF:
+            if at + 3 > len(lists) or slot == OVERLORDS_WORD * 8:
+                return None
+            if (lists[at] >> 2 & 0x18) | lists[at + 1] >> 5 == SpriteType.Overlord:
+                overlords |= 1 << slot
+            at, slot = at + 3, slot + 1
+            if at + 2 < len(lists) and lists[at] != 0xFF and lists[at + 2] in (0xF8, 0xF9):
+                at += 3
+        if at >= len(lists):
+            return None
+        at += 1
+        words[room * OVERLORDS_WORD : (room + 1) * OVERLORDS_WORD] = overlords.to_bytes(OVERLORDS_WORD, "little")
+    return bytes(words)
 
 
 def next_reads(memory: Mapping[str, bytes]) -> dict[str, tuple[int, int]]:

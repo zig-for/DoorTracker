@@ -108,6 +108,7 @@ class Drop(NamedTuple):
     # An enemy that the original game's kind of makes no check, in a place where enemy shuffle can put a kind that
     # does: a check only in a seed with enemies shuffled
     only_with_enemies_shuffled: bool = False
+    slot: int = 0  # an enemy's place in its room's list of sprites, overlords counted. mask is its bit in the original game
 
 
 def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
@@ -117,9 +118,9 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
     found: dict[tuple[int, int], list[Drop]] = {}
     found_in_caves: dict[str, list[Drop]] = {}
 
-    def add(name: str, kind: str, room: int, place: int, x: int, y: int, what: str, modes: frozenset[str], region: str, only_with_enemies_shuffled: bool = False) -> None:
+    def add(name: str, kind: str, room: int, place: int, x: int, y: int, what: str, modes: frozenset[str], region: str, only_with_enemies_shuffled: bool = False, slot: int = 0) -> None:
         tile = tile_of(room)
-        drop = Drop(name, kind, room, 0x8000 >> place, x, y, what, modes, region, only_with_enemies_shuffled)
+        drop = Drop(name, kind, room, 0x8000 >> place, x, y, what, modes, region, only_with_enemies_shuffled, slot)
         if tile in SUPERTILES:
             found.setdefault(tile, []).append(drop)
         else:
@@ -157,7 +158,7 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
                 can_be_check = index in shuffled and not has_key and not sprite.never_drop and not sprite.embedded
                 if is_check or can_be_check:
                     name = f"{sprite.region} Enemy #{index + 1}"
-                    add(name, "enemy", room, place, *sprite_place(sprite), enemy_names[sprite.kind], frozenset({"underworld"}), sprite.region, not is_check)
+                    add(name, "enemy", room, place, *sprite_place(sprite), enemy_names[sprite.kind], frozenset({"underworld"}), sprite.region, not is_check, index)
                 place += 1
     return found, found_in_caves
 

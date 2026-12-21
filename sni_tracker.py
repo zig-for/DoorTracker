@@ -240,7 +240,7 @@ class TrackerUI(Protocol):
 
     def player_sprite_read(self, heads: list[bytes]) -> None: ...  # as link_sprite.decode gives them
 
-    def drop_checks_read(self, tables: Mapping[str, bytes]) -> None: ...  # by name in seed_map.DROP_CHECK_READS
+    def drop_checks_read(self, tables: Mapping[str, bytes]) -> None: ...  # what seed_map.drop_checks gives
 
     def highlight_dungeon(self, name: str | None) -> None: ...
 
@@ -413,7 +413,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 if game.heads is None:
                     heads = game.heads = link_sprite.decode(await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, link_sprite.READS))
                 if game.drop_checks is None:
-                    game.drop_checks = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.DROP_CHECK_READS)
+                    game.drop_checks = seed_map.drop_checks(await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.DROP_CHECK_READS))
                 if game.entrance_at is None:
                     entrances_read = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.ENTRANCE_READS)
                     game.entrance_at = {door: name for name, door in seed_map.entrance_doors(entrances_read).items()}

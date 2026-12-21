@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import functools
+from types import SimpleNamespace
 
 import grpc
 import yaml
@@ -22,6 +23,10 @@ from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, SUPERTILES
 from gui.Doors.tracker import DISCONNECT, NEW_MAP, OK
 from support import VANILLA, a_rom, new_tracker, rom_reads
+
+# After the tracker's own modules, which make the randomizer importable
+from ALttPDoorRandomizer.source.dungeon.EnemyList import SpriteType  # noqa: E402
+from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa: E402
 
 DUNGEON, TAB = "0c", "Palace_of_Darkness"
 DARK_ROOM = (10, 11)
@@ -154,13 +159,15 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
             for name, (address, size) in link_sprite.READS.items():
                 if request.requests[0].requestAddress == address:
                     return Reply(responses=[Reply(data=(sprite or {}).get(name, bytes(size)))])
+            # Before the pots' and enemies' tables: a boss room's sprites are inside the stretch that holds every
+            # room's, and are read from their own start
+            for name, (address, size) in rom_reads(in_seed_rom).items():
+                if (request.requests[0].requestAddress, request.requests[0].size) == (address, size) or (size > request.requests[0].size and address <= request.requests[0].requestAddress < address + size):
+                    pieces = [(piece.requestAddress - address, piece.size) for piece in request.requests]
+                    return Reply(responses=[Reply(data=in_seed_rom[name][at : at + length]) for at, length in pieces])
             for name, (address, size) in seed_map.DROP_CHECK_READS.items():
                 if address <= request.requests[0].requestAddress < address + size:
                     return Reply(responses=[Reply(data=bytes(in_rom[name][piece.requestAddress - address :][: piece.size])) for piece in request.requests])
-            for name, (address, size) in rom_reads(in_seed_rom).items():
-                if address <= request.requests[0].requestAddress < address + size:
-                    pieces = [(piece.requestAddress - address, piece.size) for piece in request.requests]
-                    return Reply(responses=[Reply(data=in_seed_rom[name][at : at + length]) for at, length in pieces])
             if before_reading is not None:
                 before_reading()
             if self.served == len(steps):
@@ -833,7 +840,7 @@ def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker
     assert switch not in tracker.drops_left(tile)
     tables = {name: bytearray(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}
     tables["pot"][switch.room * 2 : switch.room * 2 + 2] = switch.mask.to_bytes(2, "little")
-    tracker.drop_checks_read(tables)
+    tracker.drop_checks_read(seed_map.drop_checks(tables))
     assert tracker.drops_left(tile) == [switch]
 
 
@@ -845,8 +852,42 @@ def test_an_enemy_that_only_enemy_shuffle_can_make_drop_is_a_check_with_enemies_
     tracker.set_option("enemy_shuffle", True)
     assert keese in tracker.drops_left(tile)
     # Once a game is read its table says, as of any other
-    tracker.drop_checks_read({name: bytes(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()})
+    tracker.drop_checks_read(seed_map.drop_checks({name: bytes(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}))
     assert keese not in tracker.drops_left(tile)
+
+
+def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_earlier(tracker):
+    # A room with two enemies that are checks, to make a wallmaster of the first
+    tile, (first, second) = next(
+        (tile, enemies[:2]) for tile, drops in DROPS.items() if len(enemies := [drop for drop in drops if drop.kind == "enemy" and drop.modes and not drop.only_with_enemies_shuffled]) > 1
+    )
+    table = get_uw_enemy_table()
+    wallmaster = table.room_map[first.room][first.slot]
+    wallmaster.kind, wallmaster.sub_type = 0x09, SpriteType.Overlord
+    # The second holds another player's item, which is three more bytes in the list
+    table.room_map[second.room][second.slot].location = SimpleNamespace(item=SimpleNamespace(code=0x5A, mw_player=1))
+
+    class Rom:
+        def __init__(self):
+            self.data = bytearray(0x200000)
+
+        def write_bytes(self, address, values):
+            self.data[address : address + len(values)] = bytes(values)
+
+        def write_byte(self, address, value):
+            self.data[address] = value
+
+    rom = Rom()
+    table.write_sprite_data_to_rom(rom, {"ow_sprites": [0, 0], "uw_sprites": [0, 0, 0x09D62E, 0]})
+    read = {name: bytes(rom.data[address : address + size]) for name, (address, size) in seed_map.DROP_CHECK_READS.items()}
+    # The randomizer set the second one's bit in the table of the enemies that are checks: where the first one's was
+    assert int.from_bytes(read["enemy"][first.room * 2 : first.room * 2 + 2], "little") == first.mask
+    tracker.drop_checks_read(seed_map.drop_checks(read))
+    assert first not in tracker.drop_checks(tile) and second in tracker.drop_checks(tile)
+    collected = {name: bytearray(size) for name, (_, size) in sni_tracker.check_addresses.items()}
+    collected["enemy"][first.room * 2 : first.room * 2 + 2] = first.mask.to_bytes(2, "little")
+    tracker.checks_read(collected)
+    assert second.name in tracker.progress.collected and first.name not in tracker.progress.collected
 
 
 def test_a_compass_alone_puts_the_seeds_boss_in_a_boss_room_already_on_the_map(tracker, monkeypatch):
