@@ -21,7 +21,7 @@ from gui.Doors import caves, drawing, hover, items, mouse, overworld, style, vie
 from gui.Doors.bosses import BOSSES
 from gui.Doors.choices import CLEAR, ENEMY_CHOICES, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge
-from gui.Doors.kill_rooms import PICTURED
+from gui.Doors.kill_rooms import PICKS
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
@@ -280,7 +280,7 @@ class Page:
                 # Boss and enemy choices, in the format menus.js's pickPicture takes
                 "bosses": [{"value": name, "title": name, "picture": boss_path(name)} for name in BOSSES],
                 "enemies": [
-                    {"value": kind, "title": kind, **({"picture": enemy_path(kind)} if kind in PICTURED else {"text": kind})} for kind in ENEMY_CHOICES
+                    {"value": kind, "title": kind, **({"picture": enemy_path(kind)} if kind in PICKS else {"text": kind})} for kind in ENEMY_CHOICES
                 ],
                 "icons": [icon_choice(name, row, column) for row, names in enumerate(ICON_ROWS) for column, name in enumerate(names)],
                 "tilePages": [

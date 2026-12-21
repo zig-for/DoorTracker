@@ -9,7 +9,7 @@ from gui.Doors import drawing, kill_rooms, seed_settings
 from gui.Doors.checks import ENEMY_DROPS
 from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, CheckState, DoorState
-from gui.Doors.kill_rooms import KILL_ROOMS, NA, PICKS, PICTURED, ROOMS_BY_TILE, clearing
+from gui.Doors.kill_rooms import KILL_ROOMS, NA, PICKS, ROOMS_BY_TILE, clearing
 from gui.Doors.logic import SWORDLESS, holds
 from gui.Doors.rules import boss_rules
 from gui.qt.pickers import EnemyPicker
@@ -36,7 +36,7 @@ def pick_kind(model, room, number, kind):
 
 def test_an_enemy_can_be_picked_as_anything_enemy_shuffle_can_place():
     assert {"Stalfos", "Beamos", "DebirandoPit", "Wallmaster"} <= set(PICKS)
-    assert {file.stem for file in kill_rooms.PICTURES.glob("*.png")} == set(PICTURED)
+    assert {file.stem for file in kill_rooms.PICTURES.glob("*.png")} == set(PICKS)
 
 
 def test_a_kind_that_need_not_be_killed_leaves_a_kill_room_as_it_is():
@@ -325,6 +325,6 @@ def test_the_enemy_picker_has_every_kind_na_and_clear(window):
     picker = EnemyPicker(window, window.assets)
     buttons = {button.objectName(): button for button in picker.findChildren(QToolButton)}
     assert set(buttons) == {*PICKS, NA, CLEAR}
-    assert not [pick for pick in PICTURED if buttons[pick].icon().isNull()]
+    assert not [pick for pick in PICKS if buttons[pick].icon().isNull()]
     buttons["Stalfos"].click()
     assert picker.choice == "Stalfos"

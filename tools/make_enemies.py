@@ -1,8 +1,9 @@
 """Generate data/enemies: a picture at game size of each kind of enemy that can be picked, from the pictures of
 StripesOO7's ALttP PopTracker pack, https://github.com/StripesOO7/alttp-ap-poptracker-pack (as of its commit
-5f57a21), which are Zelda Wiki's.
+5f57a21), which are Zelda Wiki's. The two kinds the pack has no picture of are from the tracker's picture of the
+dungeons and from the game.
 
-    uv run tools/make_enemies.py <the pack's images/Enemies folder>
+    uv run tools/make_enemies.py <the pack's images/Enemies folder> <the game's ROM, Japanese version 1.0>
 """
 
 import sys
@@ -13,7 +14,9 @@ sys.path.insert(0, str(ROOT))
 
 from PIL import Image, ImageOps  # noqa: E402
 
-from gui.Doors.kill_rooms import PICTURED  # noqa: E402
+from gui.Doors.kill_rooms import PICKS  # noqa: E402
+from tools.make_numbers import TILE  # noqa: E402
+from tools.make_overworld import decode_tile, decompress_sheet, read_colours  # noqa: E402
 
 # A kind an enemy can be picked as -> the pack's name for its picture
 PICTURES = {
@@ -126,6 +129,26 @@ SECOND_LOOKS = {
 STATUE = "Statue"
 DUNGEONS = ROOT / "data" / "maps" / "egmap.png"
 STATUE_BOX = (0x18 * 16, 4 * 512 + 0x15 * 16, 0x18 * 16 + 16, 4 * 512 + 0x15 * 16 + 24)
+# Nor of this one, which is drawn from the game's own tiles. Which tiles, which colours and which way up are not read
+# from the game's code: they are the tiles of the sheet it shares with the Buzzblob that have a sword's shape, and
+# the colours that make it the Master Sword's
+FAKE_SWORD = "FakeMasterSword"
+SWORD_SHEET = 0xC4
+SWORD_TILES = (0x32, 0x22)  # from the top down: the sheet has the sword with its hilt at the bottom
+SPRITE_COLOURS = 0xDD218  # the colours of the light world's sprites
+SWORD_COLOURS = 45  # where the sword's seven are among them
+
+
+def draw_fake_sword(rom: bytes) -> Image.Image:
+    colours = [(0, 0, 0, 0), *((*colour, 255) for colour in read_colours(rom, SPRITE_COLOURS + SWORD_COLOURS * 2, 7))]
+    sheet = decompress_sheet(rom, SWORD_SHEET)
+    picture = Image.new("RGBA", (TILE, TILE * len(SWORD_TILES)))
+    for place, tile in enumerate(SWORD_TILES):
+        # Each tile upside down, as the whole sword is
+        for y, row in enumerate(reversed(decode_tile(sheet, tile, 0))):
+            for x, index in enumerate(row):
+                picture.putpixel((x, place * TILE + y), colours[index])
+    return picture
 
 
 def game_size(picture: Image.Image) -> Image.Image:
@@ -154,10 +177,11 @@ def main():
     def read(name: str) -> Image.Image:
         return game_size(Image.open(pack / f"{name}.png").convert("RGBA"))
 
-    assert {*PICTURES, STATUE} == set(PICTURED), {*PICTURES, STATUE} ^ set(PICTURED)
+    assert {*PICTURES, STATUE, FAKE_SWORD} == set(PICKS), {*PICTURES, STATUE, FAKE_SWORD} ^ set(PICKS)
     Image.MAX_IMAGE_PIXELS = None  # the picture of the dungeons is larger than PIL reads without being told to
     with Image.open(DUNGEONS) as dungeons:
         dungeons.crop(STATUE_BOX).convert("RGBA").save(ROOT / "data" / "enemies" / f"{STATUE}.png")
+    draw_fake_sword(Path(sys.argv[2]).read_bytes()).save(ROOT / "data" / "enemies" / f"{FAKE_SWORD}.png")
     for kind, name in PICTURES.items():
         picture = read(name)
         if kind in MIMIC_HALVES:

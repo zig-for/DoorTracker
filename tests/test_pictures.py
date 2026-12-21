@@ -6,7 +6,7 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import bosses, pictures
 from gui.Doors.choices import ICON_ROWS
 from gui.Doors.overworld import ENTRANCE_ICONS
-from gui.Doors.kill_rooms import PICTURED
+from gui.Doors.kill_rooms import PICKS
 from gui.Doors.rooms import SUPERTILE, SUPERTILES, has_dead_rooms
 
 
@@ -27,7 +27,7 @@ def test_every_icon_that_can_be_put_on_an_entrance_has_a_picture_with_no_backgro
 
 def test_every_boss_and_enemy_has_a_picture():
     assert {pictures.boss(name).size for name in bosses.BOSSES} == {(bosses.ICON, bosses.ICON)}
-    for kind in PICTURED:
+    for kind in PICKS:
         assert pictures.enemy(kind).width > 0
 
 

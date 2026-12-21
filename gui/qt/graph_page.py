@@ -286,7 +286,7 @@ class Assets:
         return found
 
     def enemy(self, kind: str) -> QPixmap:
-        """The picture of a kind of enemy, one of kill_rooms.PICTURED."""
+        """The picture of a kind of enemy, one of kill_rooms.PICKS."""
         found = self.pixmap_of(drawing.Picture("enemy", kind))
         assert found is not None
         return found

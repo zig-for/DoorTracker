@@ -31,7 +31,7 @@ from ALttPDoorRandomizer.source.enemizer.SpriteSheets import init_sprite_require
 from ALttPDoorRandomizer.source.logic.Rule import RuleType  # noqa: E402
 from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa: E402
 
-# One for each of PICTURED, by its name. The game draws some kinds from either of two sheets of graphics, whichever
+# One for each of PICKS, by its name. The game draws some kinds from either of two sheets of graphics, whichever
 # the room has, and they look different on each: the picture of one of those is half of each look
 PICTURES = Path(__file__).parent.parent.parent / "data" / "enemies"
 # In place of a kind: anything that need not be killed, like a Beamos
@@ -62,14 +62,11 @@ def _picks() -> list[str]:
 
 
 PICKS = _picks()
-# The kinds of PICKS that there is no picture of
-WITHOUT_PICTURE = frozenset({"FakeMasterSword"})
-PICTURED = [kind for kind in PICKS if kind not in WITHOUT_PICTURE]
 
 
 def shown_as(room: int, kind: str) -> str | None:
-    """The kind whose picture shows an enemy of a kind in a room. None for one with no picture, and for NA."""
-    if kind == NA or kind in WITHOUT_PICTURE:
+    """The kind whose picture shows an enemy of a kind in a room. None for NA, which has no picture."""
+    if kind == NA:
         return None
     return MIMICS.get(kind, kind) if room in MIMIC_ROOMS else TWINS.get(kind, kind)
 
