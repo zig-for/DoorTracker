@@ -2,7 +2,6 @@
 
 from gui.Doors.drawing import is_beaten_agahnim, one_way
 from gui.Doors.graph_model import BossSpot, Edge, GraphModel
-from gui.Doors.kill_rooms import KILL_ROOMS_BY_SPRITE
 from gui.Doors.logic import Progress
 from gui.Doors.room_map import CheckSpot, RoomMap
 from gui.Doors.rooms import ENTRANCES_BY_NODE, EdgeKind
@@ -39,8 +38,7 @@ def square_text(model: RoomMap, spot: CheckSpot) -> str:
     check = model.check_of(spot)
     if check is not None:
         return check_text(model.progress, check)
-    assert spot.sprite is not None
-    return f"{KILL_ROOMS_BY_SPRITE[spot.sprite]}: {spot.enemy or '?'}"
+    return f"{model.kill_room_of(spot)}: {model.enemy_kind(spot) or '?'}"
 
 
 def boss_text(progress: Progress, boss: BossSpot) -> str:

@@ -1,8 +1,8 @@
 """The dungeon checks the tracker shows: where each is drawn, and the memory flag it sets when collected.
 
 Built when the tracker starts. The flags come from the door randomizer's own tables (gui/Doors/randomizer.py).
-Chests, bosses and prizes are placed by data/new_location_data.py, and are in `checks`. A pot or an enemy is a
-Drop, whether it has a key, which is a check in every seed, or is one that only some seeds make a check of.
+Chests, bosses and prizes are placed by data/new_location_data.py, and are in `checks`; what it places in a cave or a
+house is in CAVE_CHECKS, for the Caves tab. A pot or an enemy is a Drop, whether it has a key, which is a check in every seed, or is one that only some seeds make a check of.
 
 flags: (table, room, mask). The check is collected when any of them is set. Tables:
   "room"   the room's word of save data
@@ -16,7 +16,7 @@ pot or enemy table, numbered by its place in the room.
 
 from collections.abc import Mapping
 from types import SimpleNamespace
-from typing import Any, NamedTuple, TypedDict
+from typing import Any, NamedTuple
 
 from data.new_location_data import underworld_items
 from gui.Doors.randomizer import dungeon_regions
@@ -47,11 +47,16 @@ SMALL_KEY, BIG_KEY = "small key", "big key"  # Drop.key
 KEY_TAKEN = 0x0400  # the bit of a room's word of save data that the original game sets when the room's key is taken
 
 
-class Check(TypedDict):
+class Check(NamedTuple):
+    """An item location that data/new_location_data.py places in a room: a chest, a boss's item or a dungeon's
+    prize, and what a person in a cave or a house gives."""
+
+    name: str  # the randomizer's name for the location
     tile: tuple[int, int]  # supertile
     x: int  # position in the supertile, 0..512
     y: int
-    flags: list[tuple[str, int, int]]
+    # See the module's docstring. Empty for one outside the dungeons, whose flag overworld.Check has
+    flags: tuple[tuple[str, int, int], ...] = ()
 
 
 def is_check_drawn(settings: Mapping[str, Any], is_cleared: bool) -> bool:
@@ -91,8 +96,16 @@ class Drop(NamedTuple):
     # An enemy that the original game's kind of makes no check, in a place where enemy shuffle can put a kind that
     # does: a check only in a seed with enemies shuffled
     only_with_enemies_shuffled: bool = False
-    slot: int = 0  # an enemy's place in its room's list of sprites, overlords counted. mask is its bit in the original game
+    # An enemy's place in its room's list of sprites, overlords counted: mask is its bit in the original game. None
+    # for a pot
+    slot: int | None = None
     key: str | None = None  # SMALL_KEY or BIG_KEY for one that has a key in the original game
+
+    @property
+    def sprite(self) -> tuple[int, int] | None:
+        """An enemy's room and its place in the room's list of sprites, which kill_rooms knows an enemy by. None for
+        a pot."""
+        return None if self.slot is None else (self.room, self.slot)
 
 
 def _key_names() -> dict[tuple[str, int, int], tuple[str, str]]:
@@ -123,7 +136,7 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
     key_names = _key_names()
 
     def add(
-        name: str, kind: str, room: int, place: int, x: int, y: int, what: str, modes: frozenset[str], region: str, only_with_enemies_shuffled: bool = False, slot: int = 0, key: str | None = None
+        name: str, kind: str, room: int, place: int, x: int, y: int, what: str, modes: frozenset[str], region: str, only_with_enemies_shuffled: bool = False, slot: int | None = None, key: str | None = None
     ) -> None:
         tile = tile_of(room)
         drop = Drop(name, kind, room, 0x8000 >> place, x, y, what, modes, region, only_with_enemies_shuffled, slot, key)
@@ -173,14 +186,20 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
     return found, found_in_caves
 
 
-def read() -> dict[str, Check]:
+def read() -> tuple[dict[str, Check], dict[str, Check]]:
+    """The checks that data/new_location_data.py places: (those of the dungeons, those of the caves and houses),
+    each by name."""
     # From the randomizer's client: check -> (room, mask in the room's save data), and dungeon prize -> mask in
     # the prizes word
     in_rooms, prizes = location_table_uw, location_table_boss
     found: dict[str, Check] = {}
+    found_in_caves: dict[str, Check] = {}
     for tile, spots in sorted(underworld_items.items()):
         room = room_of(tile)
         for name, spot in spots.items():
+            if tile not in SUPERTILES:
+                found_in_caves[name] = Check(name, tile, int(spot["x"]), int(spot["y"]))
+                continue
             if spot["loc_type"] not in KINDS:
                 continue
             flags: list[tuple[str, int, int]] = []
@@ -190,11 +209,11 @@ def read() -> dict[str, Check]:
             if name in prizes:
                 flags.append(("prize", 0, prizes[name]))
             if flags:
-                found[name] = {"tile": tile, "x": int(spot["x"]), "y": int(spot["y"]), "flags": flags}
-    return {name: check for name, check in found.items() if check["tile"] in SUPERTILES}
+                found[name] = Check(name, tile, int(spot["x"]), int(spot["y"]), tuple(flags))
+    return found, found_in_caves
 
 
-checks = read()
+checks, CAVE_CHECKS = read()
 DROPS, CAVE_DROPS = drops()
 # Every pot and enemy that some seeds make a check of, in a dungeon or a cave, by its name
 DROPS_BY_NAME = {drop.name: drop for by_place in (DROPS, CAVE_DROPS) for found in by_place.values() for drop in found}

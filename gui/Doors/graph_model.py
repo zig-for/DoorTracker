@@ -92,7 +92,7 @@ EVENTS = frozenset(events)  # what a rule can ask for that is done somewhere, no
 DOOR_KINDS = {"Bomb Door": "Bombable", "Dash Door": "Dashable"}  # a door's mark -> the randomizer's kind of door
 CHECKS_BY_TILE: dict[Tile, list[str]] = defaultdict(list)
 for _name, _check in checks.items():
-    CHECKS_BY_TILE[_check["tile"]].append(_name)
+    CHECKS_BY_TILE[_check.tile].append(_name)
 
 # Geometry, in world units (canvas pixels at zoom 1.0). A supertile's picture is room_map.THUMB a side
 COMPACT_W = 104  # pass-through tiles collapse to a pill
@@ -2293,15 +2293,17 @@ class GraphModel(RoomMap):
                 alone.add(number)
         return alone or {number for _place, number, _kind in counted}
 
+    def kill_room_of(self, spot: CheckSpot) -> str | None:
+        return None if spot.sprite is None else KILL_ROOMS_BY_SPRITE.get(spot.sprite)
+
     def is_enemy_to_kill(self, spot: CheckSpot) -> bool:
         """In a seed with enemies shuffled, of every enemy of a kill room; in any other, of those the player's
         items do not kill."""
-        return spot.sprite in KILL_ROOMS_BY_SPRITE and (self.enemy_shuffle or self.is_unkilled(spot))
+        return self.kill_room_of(spot) is not None and (self.enemy_shuffle or self.is_unkilled(spot))
 
     def is_unkilled(self, spot: CheckSpot) -> bool:
-        if spot.sprite is None or spot.sprite not in KILL_ROOMS_BY_SPRITE:
-            return False
-        return spot.sprite[1] in self._unkilled[KILL_ROOMS_BY_SPRITE[spot.sprite]]
+        room, sprite = self.kill_room_of(spot), spot.sprite
+        return room is not None and sprite is not None and sprite[1] in self._unkilled[room]
 
     def check_spots(self, node: Node) -> list[CheckSpot]:
         """The checks on a node, its pots and enemies that are checks in the seed, and its kill rooms' enemies:
@@ -2314,13 +2316,9 @@ class GraphModel(RoomMap):
             """Whether a place in the supertile is on this node: in a split supertile, on the part it is drawn in."""
             return not split or self.player_node(node.tile, x, y) == node
 
-        spots = []
-        for name in CHECKS_BY_TILE.get(node.tile, ()):
-            check = checks[name]
-            # A split supertile's checks each go on the part they are in
-            if not split or self._check_node(name) == node:
-                spots.append(CheckSpot(name, *in_node(check["x"], check["y"])))
-        spots += [self.drop_spot(drop) for drop in DROPS.get(node.tile, ()) if self.drops.is_check(drop) and is_here(drop.x, drop.y)]
+        # A split supertile's checks each go on the part they are in
+        spots = [self.check_spot(checks[name]) for name in CHECKS_BY_TILE.get(node.tile, ()) if not split or self._check_node(name) == node]
+        spots += [self.check_spot(drop) for drop in DROPS.get(node.tile, ()) if self.drops.is_check(drop) and is_here(drop.x, drop.y)]
         with_a_square = {spot.sprite for spot in spots}
         for name in ROOMS_BY_TILE.get(node.tile, ()):
             room = KILL_ROOMS[name]
@@ -2337,6 +2335,6 @@ class GraphModel(RoomMap):
         """
         check = checks[name]
         for door in regions_to_doors.get(check_regions[name], ()):
-            if door in DOORS and DOORS[door].tile == check["tile"]:
+            if door in DOORS and DOORS[door].tile == check.tile:
                 return self.rooms.node(door)
-        return self.player_node(check["tile"], check["x"], check["y"])
+        return self.player_node(check.tile, check.x, check.y)

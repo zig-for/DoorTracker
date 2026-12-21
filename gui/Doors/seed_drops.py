@@ -5,8 +5,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from gui.Doors import seed_map
-from gui.Doors.checks import Drop
-from gui.Doors.kill_rooms import drops_nothing, is_kind_picked, kind_at, killing
+from gui.Doors.checks import DROPS_BY_NAME, Drop
+from gui.Doors.kill_rooms import drops_nothing, has_to_be_killed, is_kind_picked, kind_at, killing
 from gui.Doors.logic import Progress, Rule
 from gui.Doors.options import COUNTED
 
@@ -35,7 +35,7 @@ class SeedDrops:
         its place among its room's sprites that are not overlords in the seed (the tables' "overlords"), which enemy
         shuffle changes."""
         overlords = (self.tables or {}).get("overlords")
-        if drop.kind != "enemy" or overlords is None:
+        if drop.slot is None or overlords is None:
             return drop.mask
         at = drop.room * seed_map.OVERLORDS_WORD
         in_room = int.from_bytes(overlords[at : at + seed_map.OVERLORDS_WORD], "little")
@@ -53,7 +53,13 @@ class SeedDrops:
 
     def kind_of(self, drop: Drop) -> str | None:
         """The kind of an enemy that is a check, as kind_at has it. None for a pot."""
-        return self.kind_at(drop.room, drop.slot) if drop.kind == "enemy" else None
+        return None if drop.sprite is None else self.kind_at(*drop.sprite)
+
+    def need_not_be_killed(self, room: int, slot: int) -> bool:
+        """Whether the enemy at a place in a room's list of sprites is of a kind that is known, and that a kill
+        room does not take killing."""
+        kind = self.kind_at(room, slot)
+        return kind is not None and not has_to_be_killed(kind)
 
     def drops_nothing(self, drop: Drop) -> bool:
         """Whether an enemy is of a kind that drops nothing, which makes it no check. Not one with a key: enemy
@@ -66,14 +72,16 @@ class SeedDrops:
         go by these."""
         return self.is_check(drop) and not self.drops_nothing(drop)
 
-    def is_cleared(self, drop: Drop) -> bool:
-        """Whether a pot or an enemy is done with: collected, or an enemy of a kind that drops nothing."""
-        return drop.name in self.progress.collected or self.drops_nothing(drop)
+    def is_cleared(self, check: str) -> bool:
+        """Whether a check is done with: collected, or an enemy of a kind that drops nothing. check: the name of
+        any check, a pot or an enemy or not."""
+        drop = DROPS_BY_NAME.get(check)
+        return check in self.progress.collected or (drop is not None and self.drops_nothing(drop))
 
     def kill_rule(self, drop: Drop) -> Rule:
         """What killing an enemy for what it drops takes, as the randomizer's drop_rules has it. Nothing for a pot,
         for an enemy whose kind is not known, and for one that drops nothing."""
         kind = self.kind_of(drop)
-        if kind is None or drops_nothing(kind):
+        if drop.sprite is None or kind is None or drops_nothing(kind):
             return True
-        return killing(drop.room, drop.slot, kind, self.settings["swordless"])
+        return killing(*drop.sprite, kind, self.settings["swordless"])

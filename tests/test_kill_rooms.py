@@ -200,7 +200,7 @@ def test_a_kill_rooms_way_out_takes_killing_the_enemies_it_has():
 def test_without_enemies_shuffled_an_enemys_square_is_of_its_kind_in_the_original_game():
     model = mimic_room("PoD Mimics 1 SW")
     drop = next(drop for drop in DROPS[KILL_ROOMS[ROOM].tile] if drop.kind == "enemy" and drop.slot == RED)
-    assert drawing.check_square(model, model.drop_spot(drop)).picture == drawing.Picture("enemy", "RedMimic")
+    assert drawing.check_square(model, model.check_spot(drop)).picture == drawing.Picture("enemy", "RedMimic")
     hold(model, frozenset({"Fighter Sword"}))
     assert model.check_state(drop.name) is CheckState.BLOCKED
     hold(model, frozenset({"Bow"}))
@@ -333,7 +333,7 @@ def test_without_enemies_shuffled_the_original_enemies_that_cannot_be_killed_are
     model.add_tile(KILL_ROOMS[ROOM].tile, has_been_lit=True)
 
     def drawn():
-        return [(spot.enemy, drawing.check_square(model, spot).picture) for spot in kill_room_squares(model, ROOM)]
+        return [(model.enemy_kind(spot), drawing.check_square(model, spot).picture) for spot in kill_room_squares(model, ROOM)]
 
     # The game draws the kind as a mimic in this room, and as an Eyegore in Eastern Palace
     red, green = (("RedEyegoreMimic", drawing.Picture("enemy", "RedMimic")), ("GreenEyegoreMimic", drawing.Picture("enemy", "GreenMimic")))

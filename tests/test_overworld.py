@@ -767,7 +767,7 @@ def test_an_entrances_chest_is_red_only_while_the_player_can_have_none_of_what_i
 
     def chest():
         icon = {marker.entrance: marker.icon for marker in overworld.markers(model, None)}[WELL_CAVE]
-        return icon.picture.name
+        return icon and icon.picture.name
 
     # The chicken house's chest is behind a wall to bomb
     assert chest() == overworld.BLOCKED_CHEST_PICTURE

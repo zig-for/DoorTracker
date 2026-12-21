@@ -30,7 +30,7 @@ def right_click(dungeon, hit, x=0.0, y=0.0):
 def test_a_click_collects_a_check_and_a_right_click_takes_that_back():
     name = "Eastern Palace - Compass Chest"
     dungeon = a_map("Eastern_Palace")
-    dungeon.model.add_tile(checks[name]["tile"], has_been_lit=True)
+    dungeon.model.add_tile(checks[name].tile, has_been_lit=True)
     hit = square_hit(dungeon.model, name)
     click(dungeon, hit)
     assert dungeon.tracker.progress.collected == {name}

@@ -260,7 +260,7 @@ def hold(model, items):
 def model_leading_to(name, tab):
     """A map of a check's supertile, with an entrance on a door of the region the check is in."""
     model = new_model(tab)
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.add_lobby_door(next(door for door in regions_to_doors[check_regions[name]] if door in DOORS), tab)
     model.update()
     return model

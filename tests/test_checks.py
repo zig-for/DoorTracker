@@ -36,7 +36,7 @@ def test_every_check_is_drawn_on_exactly_one_part_of_its_supertile():
 def test_a_check_is_drawn_on_the_part_its_region_is_in():
     model = new_model()
     for name, check in checks.items():
-        doors = [door for door in regions_to_doors.get(check_regions[name], ()) if door in DOORS and DOORS[door].tile == check["tile"]]
+        doors = [door for door in regions_to_doors.get(check_regions[name], ()) if door in DOORS and DOORS[door].tile == check.tile]
         if doors:
             assert name in [spot.name for spot in model.check_spots(SPLIT.node(doors[0]))], name
 
@@ -45,7 +45,7 @@ def test_a_passage_that_takes_a_lever_opens_once_the_lever_can_be_reached():
     # The chests are down a ladder that is under water until the swamp is drained
     name = "Swamp Palace - Flooded Room - Left"
     model = new_model("Swamp_Palace")
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.add_lobby_door("Swamp Flooded Room Up Stairs", "Swamp_Palace")
     model.update()
     hold(model, frozenset({"Flippers", "Hookshot", "Hammer"}))
@@ -113,7 +113,7 @@ def test_a_check_past_a_door_marked_as_a_big_key_door_is_blocked_until_the_big_k
     # The chest is down the stairs from the lobby
     name = "Tower of Hera - Big Key Chest"
     model = new_model("Tower_of_Hera")
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.add_lobby_door("Hera Lobby S", "Tower_of_Hera")
     model.add_link("Hera Lobby Key Stairs", "Hera Tile Room Up Stairs")
     without = frozenset(READABLE - {"Big Key (Tower of Hera)"})
@@ -368,7 +368,7 @@ def test_the_chests_in_the_two_cells_take_the_big_key():
     )
     for name, tab, way_in, key in cells:
         model = new_model(tab)
-        model.add_tile(checks[name]["tile"], has_been_lit=True)
+        model.add_tile(checks[name].tile, has_been_lit=True)
         model.add_lobby_door(way_in, tab)
         model.update()
         assert model.check_state(name) is CheckState.BLOCKED, name
@@ -389,7 +389,7 @@ def test_the_throne_rooms_tapestry_is_closed_in_a_standard_seed_until_zelda_can_
     model.update()
     assert model.door_state(behind) is DoorState.BLOCKED
     # A way to her cell, and then the big key that opens it
-    model.add_tile(checks["Hyrule Castle - Zelda's Chest"]["tile"], has_been_lit=True)
+    model.add_tile(checks["Hyrule Castle - Zelda's Chest"].tile, has_been_lit=True)
     model.add_lobby_door("Hyrule Dungeon Cellblock Up Stairs", "Hyrule_Castle")
     model.update()
     assert model.door_state(behind) is DoorState.BLOCKED
@@ -437,7 +437,7 @@ def test_a_check_past_a_passage_is_blocked_until_the_item_for_the_passage_is_hel
     # The chest is across the moat from the lobby
     name = "Swamp Palace - Entrance"
     model = new_model("Swamp_Palace")
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.add_lobby_door("Swamp Lobby S", "Swamp_Palace")
     model.update()
     # The sword is for the enemies by the chest, which it takes killing
@@ -454,7 +454,7 @@ def test_a_check_past_a_passage_is_blocked_until_the_item_for_the_passage_is_hel
 def test_a_check_the_map_does_not_lead_to_is_unrouted():
     name = "Ganons Tower - Validation Chest"
     model = new_model("Ganons_Tower")
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.update()
     # A room being on the map is no way to it
     assert model.check_state(name) is CheckState.UNROUTED
@@ -468,7 +468,7 @@ def test_a_door_marked_as_somewhere_the_player_can_get_to_is_a_way_in():
     name = "Swamp Palace - Entrance"
     # In a seed that shuffles the lobbies, so that the palace's own way in is not on the map from the start
     model = new_model("Swamp_Palace", lobby_shuffle=True)
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.update()
     # For the enemies by the chest, which it takes killing
     hold(model, frozenset({"Fighter Sword"}))
@@ -479,7 +479,7 @@ def test_a_door_marked_as_somewhere_the_player_can_get_to_is_a_way_in():
 
 def test_a_boss_rooms_drops_take_beating_the_boss_picked_for_it():
     name = "Eastern Palace - Boss"
-    tile = checks[name]["tile"]
+    tile = checks[name].tile
     model = new_model("Eastern_Palace")
     model.add_tile(tile, has_been_lit=True)
     model.add_lobby_door(next(door for door in regions_to_doors["Eastern Boss"] if door in DOORS), "Eastern")
@@ -495,7 +495,7 @@ def test_a_boss_rooms_drops_take_beating_the_boss_picked_for_it():
 
 def test_blind_in_thieves_town_is_only_there_once_the_maiden_is_unmasked():
     name = "Thieves' Town - Boss"
-    tile = checks[name]["tile"]
+    tile = checks[name].tile
     model = new_model("Thieves_Town")
     model.add_tile(tile, has_been_lit=True)
     model.add_lobby_door(next(door for door in regions_to_doors["Thieves Boss"] if door in DOORS), "Thieves Town")
@@ -534,7 +534,7 @@ def test_blind_in_thieves_town_is_only_there_once_the_maiden_is_unmasked():
 
 def test_without_bosses_shuffled_a_boss_room_has_its_own_boss_until_another_is_picked():
     name = "Thieves' Town - Boss"
-    tile = checks[name]["tile"]
+    tile = checks[name].tile
     model = new_model("Thieves_Town", boss_shuffle=False)
     model.add_tile(tile, has_been_lit=True)
     model.add_lobby_door(next(door for door in regions_to_doors["Thieves Boss"] if door in DOORS), "Thieves Town")
@@ -589,7 +589,7 @@ def test_each_pots_and_enemys_bit_is_the_one_the_randomizers_client_reads():
 def test_a_check_the_map_does_not_lead_to_that_takes_an_item_not_held_is_both():
     name = "Thieves' Town - Big Chest"
     model = new_model("Thieves_Town")
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.update()
     hold(model, frozenset())
     assert model.check_state(name) is CheckState.UNROUTED_BLOCKED
@@ -659,7 +659,7 @@ def test_a_check_the_map_does_not_lead_to_is_not_counted():
     model.update()
     without_the_room = check_numbers(model)
     # The chest's room, with nothing leading to it
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.update()
     assert check_numbers(model) == without_the_room
     # Nor does an entrance on the way out of the room lead across the gap to the chest
@@ -688,7 +688,7 @@ def test_a_fall_is_not_a_way_back_up():
     name = "Ice Palace - Freezor Chest"
     for fall in (("Ice Freezors Hole", "Ice Big Chest View Drop Entrance"), ("Ice Big Chest View Drop Entrance", "Ice Freezors Hole")):
         model = new_model("Ice_Palace")
-        model.add_tile(checks[name]["tile"], has_been_lit=True)
+        model.add_tile(checks[name].tile, has_been_lit=True)
         model.add_lobby_door("Ice Big Chest View ES", "Ice_Palace")
         hold(model, frozenset({"Fire Rod"}))  # to melt the freezor
         # A fall the tracker saw is kept as a link, either way round
@@ -701,7 +701,7 @@ def test_a_shuffled_fall_into_the_big_chests_room_lands_beside_the_chest():
     # no way down from it to the chest
     name = "Ice Palace - Big Chest"
     model = new_model("Ice_Palace", drop_shuffle=True)
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.add_lobby_door("Ice Freezors Up Ladder", "Ice_Palace")
     hold(model, frozenset(READABLE))
     assert model.check_state(name) is CheckState.UNROUTED
@@ -714,7 +714,7 @@ def test_a_hole_that_is_not_a_door_lands_where_the_door_of_its_group_is_linked_t
     # beside the big chest, which are one
     name = "Tower of Hera - Big Chest"
     model = new_model("Tower_of_Hera", drop_shuffle=True)
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.add_lobby_door("Hera 4F Down Stairs", "Tower_of_Hera")
     # The only other way to the chest from this floor takes the hookshot
     hold(model, frozenset(READABLE - {"Hookshot"}))
@@ -728,7 +728,7 @@ def test_a_hole_leads_where_it_did_only_when_drops_are_not_shuffled():
     name = "Palace of Darkness - Stalfos Basement"
     for as_they_were, state in ((True, CheckState.OPEN), (False, CheckState.UNROUTED)):
         model = new_model("Palace_of_Darkness", drop_shuffle=not as_they_were)
-        model.add_tile(checks[name]["tile"], has_been_lit=True)
+        model.add_tile(checks[name].tile, has_been_lit=True)
         model.add_lobby_door("PoD Pit Room NE", "Palace_of_Darkness")
         model.update()
         assert model.check_state(name) is state, as_they_were
@@ -738,7 +738,7 @@ def test_a_crystal_barrier_is_passed_once_its_switch_can_be_hit():
     # The chest is past pegs that are up when a dungeon is entered; the switch is in the same room
     name = "Tower of Hera - Map Chest"
     model = new_model("Tower_of_Hera")
-    model.add_tile(checks[name]["tile"], has_been_lit=True)
+    model.add_tile(checks[name].tile, has_been_lit=True)
     model.add_lobby_door("Hera Lobby S", "Tower_of_Hera")
     model.update()
     hold(model, frozenset())
@@ -751,14 +751,14 @@ def test_how_the_crystal_barriers_are_left_is_carried_into_the_next_room():
     # The way to the chest in the basement is past pegs whose switch is in the lobby above
     name = "Tower of Hera - Big Key Chest"
     alone = new_model("Tower_of_Hera")
-    alone.add_tile(checks[name]["tile"], has_been_lit=True)
+    alone.add_tile(checks[name].tile, has_been_lit=True)
     alone.add_lobby_door("Hera Tile Room Up Stairs", "Tower_of_Hera")
     alone.update()
     hold(alone, frozenset(READABLE))
     assert alone.check_state(name) is CheckState.BLOCKED
 
     below_the_lobby = new_model("Tower_of_Hera")
-    below_the_lobby.add_tile(checks[name]["tile"], has_been_lit=True)
+    below_the_lobby.add_tile(checks[name].tile, has_been_lit=True)
     below_the_lobby.add_lobby_door("Hera Lobby S", "Tower_of_Hera")
     below_the_lobby.add_link("Hera Lobby Key Stairs", "Hera Tile Room Up Stairs")
     hold(below_the_lobby, frozenset(READABLE))
@@ -857,7 +857,7 @@ def test_where_two_squares_overlap_the_mouse_is_on_the_one_drawn_on_top(window, 
 
 def test_a_check_is_named_on_hover_and_collected_by_clicking(window, app):
     name = "Eastern Palace - Compass Chest"
-    tile = checks[name]["tile"]
+    tile = checks[name].tile
     window.select_tab("Eastern_Palace")
     page = window.pages["Eastern_Palace"]
     page.model.add_tile(tile, has_been_lit=True)

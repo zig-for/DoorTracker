@@ -14,7 +14,7 @@ from gui.Doors import kill_rooms
 from gui.Doors.checks import BIG_KEY, SMALL_KEY
 from gui.Doors.graph_model import BossSpot, Edge, GraphModel
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
-from gui.Doors.kill_rooms import has_to_be_killed, shown_as
+from gui.Doors.kill_rooms import shown_as
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
 from gui.Doors.room_map import CHECK_SIZE, THUMB, WORLD_UNITS_PER_PIXEL, CheckSpot, DoorOutside, DoorState, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
@@ -365,15 +365,12 @@ def picture_height(picture: Picture) -> float:
 
 
 def check_picture(model: RoomMap, check: CheckSpot) -> Picture | None:
-    """The picture in a square: a pot, or the enemy it is. None for any other check. An enemy with a key has the
-    key while its square is a check's, until the player has picked its kind in a seed with enemies shuffled."""
+    """The picture in a square: a pot, or the enemy it is, or the key of an enemy that has one (RoomMap.key_shown).
+    None for any other check."""
     if check.sprite is None:
         return POT_ICON if check.drop is not None else None
-    key = check.drop.key if check.drop is not None else None
-    is_picked = check.enemy is not None and model.drops.is_kind_picked(*check.sprite)
-    if key is not None and model.is_drawn_as_check(check) and not is_picked:
-        return KEY_PICTURES[key]
-    return enemy_kind_picture(check.sprite[0], check.enemy)
+    key = model.key_shown(check)
+    return KEY_PICTURES[key] if key is not None else enemy_kind_picture(check.sprite[0], model.enemy_kind(check))
 
 
 def enemy_kind_picture(room: int, kind: str | None) -> Picture | None:
@@ -398,8 +395,7 @@ def check_square(model: RoomMap, check: CheckSpot) -> Square:
         look = style.CHECK_COLLECTED if is_cleared else style.CHECK_STYLES[model.check_state(name)]
         return Square(look.fill, look.outline, picture, height, COLLECTED_OPACITY if is_cleared else 1.0)
     is_killed = not model.is_unkilled(check)
-    needs_no_killing = check.enemy is not None and not has_to_be_killed(check.enemy)
-    fill = style.PLATE_NA if needs_no_killing else style.PLATE if is_killed else style.PLATE_BLOCKED
+    fill = style.PLATE_NA if model.need_not_be_killed(check) else style.PLATE if is_killed else style.PLATE_BLOCKED
     return Square(fill, style.OUTLINE if is_killed else style.BLOCKED, picture, height, 1.0)
 
 

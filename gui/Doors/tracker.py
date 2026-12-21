@@ -1551,7 +1551,7 @@ class Tracker:
         def word(table: str, room: int) -> int:
             return int.from_bytes(memory[table][room * 2 : room * 2 + 2], "little")
 
-        collected = {name for name, check in checks.items() if any(word(table, room) & mask for table, room, mask in check["flags"])}
+        collected = {name for name, check in checks.items() if any(word(table, room) & mask for table, room, mask in check.flags)}
         for drop in DROPS_BY_NAME.values():
             # A key is taken as well once its room's bit for that is set, in case a version of the rom sets that
             # instead

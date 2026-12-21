@@ -61,11 +61,9 @@ class MapMouse:
         if hit.square is None:
             await self._left_click_off_a_check(hit)
             return
-        tracker, drop = self.tab.tracker, hit.square.drop
-        check = self.tab.model.check_of(hit.square)
-        # An enemy of a kind that drops nothing has nothing to collect
-        if check is not None and not (drop is not None and tracker.drops.drops_nothing(drop)):
-            tracker.set_collected(check, True)
+        check = self.tab.model.check_to_collect(hit.square)
+        if check is not None:
+            self.tab.tracker.set_collected(check, True)
 
     async def pick_enemy_kind(self, room: int, slot: int) -> None:
         """Open the enemy picker for an enemy, and set its kind to what is picked. room, slot: as Drop has them."""

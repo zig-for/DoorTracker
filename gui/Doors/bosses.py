@@ -36,7 +36,7 @@ def _rooms() -> dict[Tile, BossRoom]:
         if name.endswith("- Prize"):
             # The boss is between its room and the region its drops are in
             ways = tuple(way for way, region in DEFAULT_DOORS.items() if region == check_regions[name])
-            found[check["tile"]] = BossRoom(check["x"], check["y"] - ABOVE_PRIZE, ways)
+            found[check.tile] = BossRoom(check.x, check.y - ABOVE_PRIZE, ways)
     # Ganon's Tower has three, with no prize: each is drawn where the original game's boss stands
     found[(12, 1)] = BossRoom(384, 360, ("GT Ice Armos NE", "GT Ice Armos WS"), on_ice=True)
     found[(12, 6)] = BossRoom(128, 384, ("GT Lanmolas 2 ES", "GT Lanmolas 2 NW"))

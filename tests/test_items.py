@@ -179,7 +179,7 @@ def test_clicking_in_the_panel_sets_what_is_held_in_every_tab(window, app):
 
     # A chest in the other tab that takes the hammer and that dungeon's big key
     chest = "Thieves' Town - Big Chest"
-    other.model.add_tile(checks[chest]["tile"], has_been_lit=True)
+    other.model.add_tile(checks[chest].tile, has_been_lit=True)
     assert other.model.check_state(chest) is CheckState.UNROUTED_BLOCKED
 
     QTest.mouseClick(shown["Hammer"], left)
