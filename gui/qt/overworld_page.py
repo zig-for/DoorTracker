@@ -127,7 +127,7 @@ class OverworldPage(QWidget):
                 painter.drawPath(chevrons)
         squares = overworld.check_squares(model, self._spot_under_mouse)
         markers = overworld.markers(model, self._spot_under_mouse)
-        icons = overworld.map_icons(model, self._spot_under_mouse) + overworld.map_count_pictures(model, self._spot_under_mouse)
+        icons = overworld.map_icons(model, self._spot_under_mouse) + overworld.map_count_pictures(model)
 
         def draw_icon(icon: overworld.MapIcon) -> None:
             if icon.disc is not None:
@@ -165,7 +165,7 @@ class OverworldPage(QWidget):
             for icon in icons:
                 if icon.is_under_mouse == is_under_mouse:
                     draw_icon(icon)
-        for text in overworld.map_counts(model, self._spot_under_mouse):
+        for text in overworld.map_counts(model):
             draw_map_text(painter, text)
         player = overworld.player_on_picture(model)
         if player is not None:

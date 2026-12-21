@@ -1,9 +1,5 @@
 """The hover text for what is under the mouse on a map. Both UIs show it above the map."""
 
-from collections import Counter
-from collections.abc import Sequence
-
-from gui.Doors.checks import Drop
 from gui.Doors.drawing import is_beaten_agahnim, one_way
 from gui.Doors.graph_model import BossSpot, Edge, EnemySpot, GraphModel
 from gui.Doors.logic import Progress
@@ -43,13 +39,6 @@ def boss_text(progress: Progress, boss: BossSpot) -> str:
 
 def enemy_text(enemy: EnemySpot) -> str:
     return f"{enemy.room}: {enemy.kind or '?'}"
-
-
-def drops_text(drops: Sequence[Drop]) -> str:
-    """The names of pots or enemies, comma separated. A name that occurs more than once is listed once, prefixed with
-    the number of times it occurs."""
-    named = Counter(drop.what for drop in drops)
-    return ", ".join(name if number == 1 else f"{number} {name}" for name, number in named.items())
 
 
 def linking_text(door: str) -> str:

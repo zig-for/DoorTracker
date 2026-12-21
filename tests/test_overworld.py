@@ -709,7 +709,7 @@ def test_what_is_done_in_a_dungeon_counts_outside_it(tracker):
 
 def count_lines(model):
     """The lines of the map's counts as drawn: (the text, its picture) of each."""
-    texts, pictures = overworld.map_counts(model, None), overworld.map_count_pictures(model, None)
+    texts, pictures = overworld.map_counts(model), overworld.map_count_pictures(model)
     return [(count.text, icon.picture.name) for count, icon in zip(texts, pictures, strict=True)]
 
 
@@ -725,7 +725,7 @@ def test_a_dungeons_counts_are_drawn_as_a_line_for_its_checks_and_one_for_its_op
 def test_a_line_of_counts_is_centred_with_its_picture_and_level_with_it():
     model = new_overworld()
     model.dungeon_check_counts = lambda: {"Desert_Palace": CheckCounts(1, 2, 13, 4), "Castle_Tower": CheckCounts(0, 0, 5, 6)}
-    counts, icons = overworld.map_counts(model, None), overworld.map_count_pictures(model, None)
+    counts, icons = overworld.map_counts(model), overworld.map_count_pictures(model)
     dungeon_of_each_line = ["Desert_Palace", "Desert_Palace", "Castle_Tower", "Castle_Tower"]
     for count, icon, dungeon in zip(counts, icons, dungeon_of_each_line, strict=True):
         text_width = count.height * overworld.CHARACTER_WIDTH * len(count.text)
@@ -741,35 +741,13 @@ def test_a_line_of_counts_is_centred_with_its_picture_and_level_with_it():
     assert icons[2].y < icons[3].y < tower_y
 
 
-def test_a_caves_enemies_that_are_checks_are_counted_by_its_checks_and_clicked_down(tracker):
+def test_an_entrance_found_to_lead_to_a_cave_with_an_enemy_left_has_a_chest_and_its_box_counts_them(tracker):
     model = tracker.overworld.model
-
-    def counts():
-        return {(count.entrance, count.kind): count for count in overworld.drop_counts_drawn(model)}
-
     # None while no setting makes a check of a pot or of an enemy
-    assert counts() == {} and not model.has_drops_left("Mimic Cave")
+    assert not model.has_drops_left("Mimic Cave")
     tracker.set_option("enemy_drop_mode", "underworld")
-    assert {kind for _entrance, kind in counts()} == {"enemy"}
-    mimic_cave = counts()["Mimic Cave", "enemy"]
-    assert ("4", "Skull") in count_lines(model) and model.has_drops_left("Mimic Cave")
-    # The count is above the cave's check, on the map and under the mouse
-    count_x, count_y = overworld.spot_picture_point(mimic_cave)
-    check_x, check_y = overworld.spot_picture_point(CHECKS["Mimic Cave"])
-    assert abs(count_x - check_x) < overworld.CHECK_SIDE and 0 < check_y - count_y < 2 * overworld.CHECK_SIDE
-    canvas = View(2 * overworld.PICTURE_WORLD_SIDE, overworld.PICTURE_WORLD_SIDE)
-    assert overworld.spot_at(model, *overworld.fit(canvas).view_point(count_x, count_y), canvas) == mimic_cave
-    assert overworld.status_text(model, mimic_cave).startswith("Mimic Cave: ")
-    # A click takes one off the count and a right click puts one back. One down to 0 stays, to be clicked back
-    for number_left in (3, 2, 1, 0):
-        asyncio.run(tracker.overworld.click(mimic_cave))
-        assert len(overworld.drops_left(model, mimic_cave)) == number_left
-    asyncio.run(tracker.overworld.click(mimic_cave))
-    assert len(tracker.progress.collected) == 4 and not model.has_drops_left("Mimic Cave") and mimic_cave in counts().values()
-    assert overworld.status_text(model, mimic_cave) == "Mimic Cave: none left"
-    asyncio.run(tracker.overworld.right_click(mimic_cave))
-    assert len(overworld.drops_left(model, mimic_cave)) == 1
-    # An entrance found to lead to a cave with an enemy left has a chest, with or without a check left
+    assert model.has_drops_left("Mimic Cave")
+    # The chest is there with or without a check left
     tracker.set_option("entrance_shuffle", "crossed")
     assert model.record("Kakariko Shop", "Mimic Cave")
     tracker.set_collected("Mimic Cave", True)
@@ -777,14 +755,8 @@ def test_a_caves_enemies_that_are_checks_are_counted_by_its_checks_and_clicked_d
     # The box of what that entrance leads to has the cave's counts under the name, inside it
     preview = overworld.interior_preview(model, ENTRANCES["Kakariko Shop"])
     assert preview is not None
-    assert [count.text for count in preview.counts] == ["1"] and [icon.picture.name for icon in preview.count_pictures] == ["Skull"]
+    assert [count.text for count in preview.counts] == ["4"] and [icon.picture.name for icon in preview.count_pictures] == ["Skull"]
     assert preview.name_lines[-1].y < preview.counts[0].y < preview.top + preview.height
-    # A count that would be past the top of the map is under its cave's entrance
-    hookshot_cave = counts()["Hookshot Cave", "enemy"]
-    assert overworld.spot_picture_point(hookshot_cave)[1] > overworld.spot_picture_point(ENTRANCES["Hookshot Cave"])[1]
-    # Pots are counted the same way
-    tracker.set_option("pottery_mode", "lottery")
-    assert ("Links House", "pot") in counts()
 
 
 def test_hide_cleared_icons_leaves_out_collected_checks_and_found_entrances_with_nothing_left_inside():

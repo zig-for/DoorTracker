@@ -681,10 +681,7 @@ class OverworldMap:
         them (None). A check is marked as collected, as on a dungeon's map. A medallion's icon gets a menu of the
         medallions. An entrance that the seed shuffles gets a picker for what it leads to. The picker's Clear
         button clears what is recorded."""
-        if isinstance(spot, overworld.DropCount):
-            # The first of the cave's pots or enemies that is left
-            self._collect_one_drop(spot, collected=True)
-        elif isinstance(spot, overworld.Check):
+        if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, True)
         elif isinstance(spot, overworld.MedallionSpot):
             medallions = {label: medallion for medallion, label in MEDALLION_CHOICES}
@@ -704,9 +701,7 @@ class OverworldMap:
         of them (None). A check is marked as not collected. A medallion is set back to unknown. An entrance that the
         seed shuffles gets a picker for an icon to mark it with, as a door of a dungeon's map does. The picker's
         Clear button takes the icon off."""
-        if isinstance(spot, overworld.DropCount):
-            self._collect_one_drop(spot, collected=False)
-        elif isinstance(spot, overworld.Check):
+        if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, False)
         elif isinstance(spot, overworld.MedallionSpot):
             self.tracker.set_option(spot.setting, UNKNOWN_MEDALLION)
@@ -716,14 +711,6 @@ class OverworldMap:
                 return
             if self.model.unmark(spot.name) if icon == CLEAR else self.model.mark(spot.name, icon):
                 self._changed()
-
-    def _collect_one_drop(self, count: overworld.DropCount, collected: bool) -> None:
-        """Mark one more of a count's pots or enemies as collected, or one fewer. Which one is not known when the
-        count is clicked: the first that is left is taken, and the last that was taken is put back."""
-        drops = self.model.drop_checks(count.entrance, count.kind)
-        to_change = [drop for drop in drops if (drop.name in self.tracker.progress.collected) != collected]
-        if to_change:
-            self.tracker.set_collected((to_change[0] if collected else to_change[-1]).name, collected)
 
     # ------------------------------------------------- called by sni_tracker.py
 
