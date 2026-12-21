@@ -11,7 +11,7 @@ from gui.Doors.logic import BEAT_AGAHNIM
 from gui.Doors.mouse import Hit
 from gui.Doors.rooms import SUPERTILES, Node
 from gui.Doors.tracker import YES
-from support import grow, hold, new_tracker, next_link, open_doors, positions
+from support import grow, hold, new_tracker, next_link, open_doors, positions, square_hit, square_of
 
 
 def a_map(dungeon="Turtle_Rock", picks=(), answers=()):
@@ -30,7 +30,8 @@ def right_click(dungeon, hit, x=0.0, y=0.0):
 def test_a_click_collects_a_check_and_a_right_click_takes_that_back():
     name = "Eastern Palace - Compass Chest"
     dungeon = a_map("Eastern_Palace")
-    hit = Hit(node=Node(*checks[name]["tile"]), check=name)
+    dungeon.model.add_tile(checks[name]["tile"], has_been_lit=True)
+    hit = square_hit(dungeon.model, name)
     click(dungeon, hit)
     assert dungeon.tracker.progress.collected == {name}
     right_click(dungeon, hit)
@@ -69,7 +70,7 @@ def test_an_enemys_kind_is_picked_by_a_right_click_only_in_a_seed_with_enemies_s
     room = KILL_ROOMS["PoD Mimics 1"]
     enemy = (room.room, room.enemies[0].number)
     dungeon = a_map("Palace_of_Darkness", picks=["Stalfos", mouse.CLEAR])
-    hit = Hit(node=Node(*room.tile), enemy=enemy)
+    hit = Hit(node=Node(*room.tile), square=dungeon.model.enemy_spot(0, 0, enemy))
     kinds = dungeon.tracker.progress.enemy_kinds
     right_click(dungeon, hit)
     assert kinds == {} and dungeon.tracker.ui.offered == []
@@ -96,10 +97,10 @@ def test_a_collected_enemy_that_a_kill_room_keeps_drawn_is_taken_back_by_a_right
         return {spot.sprite: (spot.name, spot.x, spot.y) for node in model.nodes() for spot in model.checks_drawn(node) if spot.sprite is not None}
 
     before = squares()
-    sprite = (room.room, room.enemies[0].number)
-    hit = Hit(node=Node(*room.tile), check=before[sprite][0], enemy=sprite)
+    name = before[(room.room, room.enemies[0].number)][0]
+    hit = square_hit(model, name)
     click(dungeon, hit)
-    assert tracker.progress.collected == {hit.check} and squares() == before
+    assert tracker.progress.collected == {name} and squares() == before
     right_click(dungeon, hit)
     assert tracker.progress.collected == set() and tracker.ui.offered == []
 
@@ -114,11 +115,10 @@ def test_with_enemies_shuffled_a_right_click_on_an_enemys_square_picks_its_kind_
     hold(model, frozenset())
 
     def square():
-        return next(spot for node in model.nodes() for spot in model.checks_drawn(node) if spot.name == drop.name)
+        return square_of(model, drop.name)[1]
 
     drop = next(drop for drop in DROPS[tile] if drop.kind == "enemy")
-    hit = Hit(node=Node(*tile), check=drop.name, enemy=(drop.room, drop.slot))
-    counted = len(tracker.drop_checks(tile))
+    hit = square_hit(model, drop.name)
 
     def look():
         return drawing.check_square(model, square())
@@ -129,10 +129,10 @@ def test_with_enemies_shuffled_a_right_click_on_an_enemys_square_picks_its_kind_
     right_click(dungeon, hit)
     assert tracker.progress.enemy_kinds == {(drop.room, drop.slot): "Stalfos"}
     assert look().picture == drawing.Picture("enemy", "Stalfos")
-    assert not model.is_cleared(square()) and len(tracker.drop_checks(tile)) == counted
+    assert not model.is_cleared(square()) and tracker.drops.has_item(drop)
     # One that drops nothing is no check: done with, not counted, and no click collects it
     right_click(dungeon, hit)
-    assert model.is_cleared(square()) and len(tracker.drop_checks(tile)) == counted - 1
+    assert model.is_cleared(square()) and not tracker.drops.has_item(drop)
     click(dungeon, hit)
     assert tracker.progress.collected == set()
     # Clear is back to not known

@@ -160,10 +160,10 @@ def test_the_caves_tab_is_given_its_rooms_in_frames_and_a_click_on_a_check_colle
     json.loads(page.fit(1280.0, 800.0, 0.0, 0.0, 0.0, 0.0))
     scene, positions = json.loads(page.scene()), json.loads(page.positions())
     assert scene["rooms"] and len(positions["rooms"]) == len(scene["rooms"]) and positions["frames"]
-    number, check = next((number, check) for number, room in enumerate(scene["rooms"]) for check in room["squares"])
-    page.press(json.dumps({"room": number, "check": check["name"]}))
+    number = next(number for number, room in enumerate(scene["rooms"]) if room["squares"])
+    page.press(json.dumps({"room": number, "square": 0}))
     asyncio.run(page.release(0, 0.0, 0.0))
-    assert check["name"] in page.tracker.progress.collected
+    assert page.squares[page.nodes[number]][0].name in page.tracker.progress.collected
     # A right click off a check offers only to fit the map
     browser.page.picks = [mouse.FIT]
     page.press(json.dumps({}))

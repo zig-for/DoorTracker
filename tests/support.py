@@ -13,10 +13,12 @@ from gui.Doors import seed_map, seed_settings
 from gui.Doors.checks import checks
 from gui.Doors.graph_model import GraphModel
 from gui.Doors.logic import Progress
+from gui.Doors.mouse import Hit
 from gui.Doors.overworld import ENTRANCES
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, INTERIOR_DOORS, SPLIT, SUPERTILES, supertile
 from gui.Doors.rules import check_regions
+from gui.Doors.seed_drops import SeedDrops
 from gui.Doors.tracker import Tracker
 
 # After gui.Doors, which makes the randomizer importable
@@ -234,7 +236,19 @@ def new_model(tab="Turtle_Rock", **flags):
         "boss_shuffle": True,
     }
     settings.update(flags)
-    return GraphModel(dungeon_worlds[tab], settings, Progress())
+    progress = Progress()
+    return GraphModel(dungeon_worlds[tab], settings, progress, SeedDrops(settings, progress))
+
+
+def square_of(model, name):
+    """The square drawn for a check on a map, with its node: (node, CheckSpot)."""
+    return next((node, spot) for node in model.nodes() for spot in model.checks_drawn(node) if spot.name == name)
+
+
+def square_hit(model, name):
+    """What the mouse is on when it is on a check's square."""
+    node, spot = square_of(model, name)
+    return Hit(node=node, square=spot)
 
 
 def hold(model, items):

@@ -18,7 +18,7 @@ VIEW = View(800, 700, 130, 24, 200, 160)
 
 def enemy_drawn(cave_map):
     """The first node that has an enemy that is a check, and that enemy's spot."""
-    return next((node, spot) for node in cave_map.nodes() for spot in cave_map.checks_drawn(node) if spot.kind == "enemy drop")
+    return next((node, spot) for node in cave_map.nodes() for spot in cave_map.checks_drawn(node) if spot.sprite is not None)
 
 
 def test_a_cave_is_shown_while_it_has_a_check_or_a_setting_makes_a_check_of_something_in_it(tracker):
@@ -86,9 +86,9 @@ def test_an_enemy_is_a_check_in_its_room_that_a_click_collects_and_a_right_click
     assert any(left <= enemy.x <= right and top <= enemy.y <= bottom for left, top, right, bottom in cave_map.pieces(node))
     assert drawing.check_square(cave_map, enemy).picture == drawing.Picture("enemy", "MiniMoldorm")
     assert drawing.check_square(cave_map, enemy).fill != style.CHECK_COLLECTED.fill
-    asyncio.run(tracker.caves.mouse.left_click(Hit(node=node, check=enemy.name)))
+    asyncio.run(tracker.caves.mouse.left_click(Hit(node=node, square=enemy)))
     assert enemy.name in tracker.progress.collected and drawing.check_square(cave_map, enemy).fill == style.CHECK_COLLECTED.fill
-    asyncio.run(tracker.caves.mouse.right_click(Hit(node=node, check=enemy.name), 0, 0))
+    asyncio.run(tracker.caves.mouse.right_click(Hit(node=node, square=enemy), 0, 0))
     assert enemy.name not in tracker.progress.collected
 
 
@@ -96,7 +96,7 @@ def test_an_enemy_the_items_do_not_kill_cannot_be_collected(tracker):
     tracker.set_option("enemy_drop_mode", "underworld")
     tracker.set_option("enemy_shuffle", True)
     cave_map = tracker.caves.model
-    enemy = next(spot for node in cave_map.nodes() for spot in cave_map.checks_drawn(node) if spot.kind == "enemy drop" and cave_map.check_state(spot.name) is CheckState.OPEN)
+    enemy = next(spot for node in cave_map.nodes() for spot in cave_map.checks_drawn(node) if spot.sprite is not None and cave_map.check_state(spot.name) is CheckState.OPEN)
     # A Terrorpin has to be flipped with the hammer
     tracker.progress.enemy_kinds[enemy.sprite] = "Terrorpin"
     assert cave_map.check_state(enemy.name) is CheckState.BLOCKED

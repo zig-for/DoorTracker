@@ -17,14 +17,15 @@ import sni_tracker
 from data.doors_data import dungeon_lobbies, eg_tile_multiuse
 from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
-from gui.Doors import caves, drawing, hover, overworld, seed_map, seed_settings, spoiler, style, view
-from gui.Doors.checks import CAVE_DROPS, DROPS, Drop, checks
+from gui.Doors import caves, drawing, hover, overworld, seed_settings, spoiler, style, view
+from gui.Doors.checks import DROPS_BY_NAME, KEY_TAKEN, checks
 from gui.Doors.choices import CLEAR, ways_in
 from gui.Doors.graph_model import THUMB, BossSpot, Edge, GraphModel, Link, TileState
 from gui.Doors.mouse import DungeonMouse, MapMouse
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
-from gui.Doors.kill_rooms import KILL_ROOMS, is_picked_not_to_drop
+from gui.Doors.kill_rooms import KILL_ROOMS
+from gui.Doors.seed_drops import SeedDrops
 from gui.Doors.logic import (
     BEAT_AGAHNIM,
     BIG_KEYS,
@@ -43,7 +44,6 @@ from gui.Doors.logic import (
 from gui.Doors.options import (
     COUNTED,
     DEFAULT_SETTINGS,
-    is_drop_check,
     LIGHT_LOST,
     LIGHT_OFF,
     LIGHT_READING,
@@ -285,8 +285,7 @@ class DungeonMap(MapTab[GraphModel, DungeonMouse]):
     """One dungeon's map, and the operations on it that the user and sni_tracker.py perform."""
 
     def __init__(self, tracker: "Tracker", name: str):
-        self.model = GraphModel(dungeon_worlds[name], tracker.settings, tracker.progress)
-        self.model.is_drop_check = tracker.is_drop_check
+        self.model = GraphModel(dungeon_worlds[name], tracker.settings, tracker.progress, tracker.drops)
         super().__init__(tracker, name)
         for option, attribute in MODEL_OPTIONS.items():
             setattr(self.model, attribute, tracker.settings[option])
@@ -641,7 +640,7 @@ class OverworldMap:
 
     def __init__(self, tracker: "Tracker"):
         self.tracker = tracker
-        self.model = overworld.Overworld(tracker.settings, tracker.progress)
+        self.model = overworld.Overworld(tracker.settings, tracker.progress, tracker.drops)
 
     def _changed(self) -> None:
         self.tracker.find_reach()
@@ -786,12 +785,12 @@ class Tracker:
         self._connected = False
         self._lost = False
         self.game_seed: str | None = None  # seed hash of the connected game, once read
-        # None until a game has been read for the map. Otherwise what seed_map.drop_checks gives: Drop.kind -> the
-        # ROM's table of which drops of that kind are checks. See drops_left. It is part of the map: saved in its tracker file, replaced when another
-        # map is loaded, and gone when the map is cleared or when Pottery or Enemy Drops is set by hand. The
-        # auto-tracker gives the connected game's on every reading, so a map loaded or cleared during play has them
-        # again by the next one
-        self.game_drops: dict[str, bytes] | None = None
+        # Which pots and enemies are checks in the seed, which every map asks. Its tables are None until a game has
+        # been read for the map, and otherwise what seed_map.drop_checks gives. They are part of the map: saved in
+        # its tracker file, replaced when another map is loaded, and gone when the map is cleared or when Pottery
+        # or Enemy Drops is set by hand. The auto-tracker gives the connected game's on every reading, so a map
+        # loaded or cleared during play has them again by the next one
+        self.drops = SeedDrops(self.settings, self.progress)
         self._player_heads: list[bytes] = []  # empty, or the player's head sprite for green, blue and red mail
         self._player_dungeon: str | None = None
         self.cheat_wanted = False  # Reveal All was confirmed and has not been applied yet
@@ -799,8 +798,7 @@ class Tracker:
         self.shown: str | None = None  # the tab on screen, a dungeon's name or overworld.TAB; see show
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
         self.overworld = OverworldMap(self)
-        self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts(self.drop_checks) for name, dungeon in self.maps.items()}
-        self.overworld.model.is_drop_check = self.is_drop_check
+        self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts() for name, dungeon in self.maps.items()}
         self.caves = CavesTab(self, self.overworld.model)
         self.overworld.model.dungeon_way_in_tiles = lambda: {
             entrance.lobby: DOORS[entrance.door].tile for dungeon in self.maps.values() for entrance in dungeon.model.lobby_doors if entrance.door in DOORS
@@ -934,8 +932,8 @@ class Tracker:
         data["enemy_kinds"] = {f"{room}__{slot}": kind for (room, slot), kind in sorted(self.progress.enemy_kinds.items())}
         data["items"], data["small_keys"] = sorted(self.progress.items), dict(self.progress.small_keys)
         data["seed"] = {name: self.settings[name] for name in seed_settings.DEFAULTS}
-        if self.game_drops is not None:
-            data["drop_checks"] = {kind: bytes(table) for kind, table in self.game_drops.items()}
+        if self.drops.tables is not None:
+            data["drop_checks"] = {kind: bytes(table) for kind, table in self.drops.tables.items()}
         return data
 
     def tracker_file(self) -> str:
@@ -1375,41 +1373,15 @@ class Tracker:
         """Toggles the dungeon's big key. step is ignored: a click and a right click do the same."""
         self.set_held(self.progress.items ^ {BIG_KEYS[dungeon]}, self.progress.small_keys)
 
-    def drop_checks(self, tile: Tile) -> list[Drop]:
-        """The pots and enemies of a supertile that are checks, collected or not: see is_drop_check. Not an enemy
-        of a kind that drops nothing."""
-        return [drop for drop in DROPS.get(tile, ()) if self.is_drop_check(drop) and not is_picked_not_to_drop(drop, self.settings, self.progress)]
-
-    def is_drop_check(self, drop: Drop) -> bool:
-        """Whether a pot or an enemy is a check in the seed: by game_drops once a game has been read for the map,
-        otherwise by the Pottery and Enemy Drops settings."""
-        tables = self.game_drops
-        if tables is None:
-            return is_drop_check(self.settings, drop)
-        return bool(int.from_bytes(tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self._drop_mask(drop))
-
-    def _drop_mask(self, drop: Drop) -> int:
-        """The bit of a pot or an enemy in its room's word of the game's tables, or 0 if it has none. An enemy's is
-        its place among its room's sprites that are not overlords in the seed (game_drops' "overlords"), which enemy
-        shuffle changes."""
-        overlords = (self.game_drops or {}).get("overlords")
-        if drop.kind != "enemy" or overlords is None:
-            return drop.mask
-        at = drop.room * seed_map.OVERLORDS_WORD
-        in_room = int.from_bytes(overlords[at : at + seed_map.OVERLORDS_WORD], "little")
-        if in_room >> drop.slot & 1:
-            return 0
-        return 0x8000 >> (drop.slot - (in_room & ((1 << drop.slot) - 1)).bit_count())
-
     def can_set(self, option: str) -> bool:
         """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while a game is read: its
         tables say which drops are checks, and are given again on every reading. Otherwise setting one drops the
         tables kept with the map."""
-        return not (option in COUNTED.values() and self.game_seed is not None and self.game_drops is not None)
+        return not (option in COUNTED.values() and self.game_seed is not None and self.drops.tables is not None)
 
     def _set_game_drops(self, tables: dict[str, bytes] | None) -> None:
-        if tables != self.game_drops:
-            self.game_drops = tables
+        if tables != self.drops.tables:
+            self.drops.tables = tables
             self._drop_options_changed()
             self.ui.repaint_maps()
 
@@ -1569,7 +1541,7 @@ class Tracker:
 
     def drop_checks_read(self, tables: Mapping[str, bytes]) -> None:
         """tables: what seed_map.drop_checks gives of the ROM: which pots and enemies are checks. Stored in
-        game_drops, with the map. Called on every reading of a game: see game_drops."""
+        drops.tables, with the map. Called on every reading of a game: see drops."""
         self._set_game_drops(dict(tables))
 
     def checks_read(self, memory: Mapping[str, bytes]) -> None:
@@ -1580,7 +1552,12 @@ class Tracker:
             return int.from_bytes(memory[table][room * 2 : room * 2 + 2], "little")
 
         collected = {name for name, check in checks.items() if any(word(table, room) & mask for table, room, mask in check["flags"])}
-        collected |= {drop.name for drops in (*DROPS.values(), *CAVE_DROPS.values()) for drop in drops if word(drop.kind, drop.room) & self._drop_mask(drop)}
+        for drop in DROPS_BY_NAME.values():
+            # A key is taken as well once its room's bit for that is set, in case a version of the rom sets that
+            # instead
+            key_taken = drop.key is not None and word("room", drop.room) & KEY_TAKEN
+            if word(drop.kind, drop.room) & self.drops.mask(drop) or key_taken:
+                collected.add(drop.name)
         collected |= {check.name for check in overworld.CHECKS.values() if word(check.table, check.word) & check.mask}
         if collected != self.progress.collected:
             # The game's state replaces checks that were clicked by hand

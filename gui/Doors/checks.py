@@ -1,7 +1,8 @@
 """The dungeon checks the tracker shows: where each is drawn, and the memory flag it sets when collected.
 
 Built when the tracker starts. The flags come from the door randomizer's own tables (gui/Doors/randomizer.py).
-So does where a key pot or key drop is drawn; chests, bosses and prizes are placed by data/new_location_data.py.
+Chests, bosses and prizes are placed by data/new_location_data.py, and are in `checks`. A pot or an enemy is a
+Drop, whether it has a key, which is a check in every seed, or is one that only some seeds make a check of.
 
 flags: (table, room, mask). The check is collected when any of them is set. Tables:
   "room"   the room's word of save data
@@ -9,14 +10,13 @@ flags: (table, room, mask). The check is collected when any of them is set. Tabl
   "enemy"  the room's word of the randomizer's enemy drop table
   "prize"  the dungeon prizes word; room is unused
 
-Chests, bosses and prizes set a bit in the room's save data. A key in a pot or dropped by an enemy sets a bit in
-the randomizer's own pot or enemy table, numbered by the pot's or enemy's place in the room; the room's "key taken"
-bit is listed for those as well, in case a version of the rom sets that instead.
+Chests, bosses and prizes set a bit in the room's save data. A pot or an enemy sets a bit in the randomizer's own
+pot or enemy table, numbered by its place in the room.
 """
 
 from collections.abc import Mapping
 from types import SimpleNamespace
-from typing import Any, NamedTuple, NotRequired, TypedDict
+from typing import Any, NamedTuple, TypedDict
 
 from data.new_location_data import underworld_items
 from gui.Doors.randomizer import dungeon_regions
@@ -43,8 +43,8 @@ SHUFFLED_ENEMIES = frozenset(
 )
 
 KINDS = ("chest", "prize")  # what is placed by data/new_location_data.py
-# The keys dropped that are big keys: the rest are small
-BIG_KEY_DROPS = {name for name, data in PotShuffle.key_drop_data.items() if str(data[3]).startswith("Big Key")}
+SMALL_KEY, BIG_KEY = "small key", "big key"  # Drop.key
+KEY_TAKEN = 0x0400  # the bit of a room's word of save data that the original game sets when the room's key is taken
 
 
 class Check(TypedDict):
@@ -52,8 +52,6 @@ class Check(TypedDict):
     x: int  # position in the supertile, 0..512
     y: int
     flags: list[tuple[str, int, int]]
-    # Of a key an enemy drops: the enemy's room and its place in the room's list of sprites, as Drop has them
-    sprite: NotRequired[tuple[int, int]]
 
 
 def is_check_drawn(settings: Mapping[str, Any], is_cleared: bool) -> bool:
@@ -74,33 +72,9 @@ def sprite_place(sprite) -> tuple[int, int]:
     return sprite.tile_x * 16 + 8, sprite.tile_y * 16 + 8
 
 
-def key_drops() -> dict[str, Check]:
-    """The keys in pots and dropped by enemies: where the randomizer has the pot or enemy, and the bit it sets,
-    worked out as the randomizer's client does."""
-    enemies = _TABLES.uw_enemy_table.room_map
-    found: dict[str, Check] = {}
-    for name, data in PotShuffle.key_drop_data.items():
-        where = data[1]
-        if isinstance(where, int):
-            # A pot: its room
-            room = where
-            (index,) = [k for k, pot in enumerate(PotShuffle.vanilla_pots[room]) if pot.item == PotItem.Key]
-            x, y = pot_place(PotShuffle.vanilla_pots[room][index])
-            found[name] = {"tile": tile_of(room), "x": x, "y": y, "flags": [("pot", room, 0x8000 >> index)]}
-        else:
-            # An enemy: (address, room, its place in the room's list)
-            assert isinstance(where, tuple)
-            _, room, index = where
-            x, y = sprite_place(enemies[room][index])
-            # Overlords are in the enemy list but have no bit
-            bit = index - sum(1 for sprite in enemies[room][:index] if sprite.sub_type == 0x07)
-            found[name] = {"tile": tile_of(room), "x": x, "y": y, "flags": [("enemy", room, 0x8000 >> bit)], "sprite": (room, index)}
-    return found
-
-
 class Drop(NamedTuple):
-    """A pot, or an enemy, that some seeds make a check of. It is collected like a check, by its name, and
-    drawn as a check's square with a pot or the enemy in it."""
+    """A pot or an enemy that is a check: one with a key, which is a check in every seed, or one that some seeds
+    make a check of. It is collected like a check, by its name, and drawn as a check's square."""
 
     name: str  # as the randomizer's client names the check
     kind: str  # "pot" or "enemy": the table its bit is in, as in a check's flags
@@ -109,26 +83,50 @@ class Drop(NamedTuple):
     x: int  # in the supertile, 0..512
     y: int
     what: str  # what it is, as the randomizer names it: an enemy's kind, or "Pot" or "Large Block"
-    # The values of Pottery, or of Enemy Drops, that make it a check. Empty for a pot over a switch, which is a check
-    # only with pots shuffled as well: the tracker has no setting for that, so only a game's own table says so
+    # The values of Pottery, or of Enemy Drops, that make it a check. Empty for one with a key, and for a pot over a
+    # switch, which is a check only with pots shuffled as well: the tracker has no setting for that, so only a
+    # game's own table says so
     modes: frozenset[str]
     region: str  # the randomizer's region it is in
     # An enemy that the original game's kind of makes no check, in a place where enemy shuffle can put a kind that
     # does: a check only in a seed with enemies shuffled
     only_with_enemies_shuffled: bool = False
     slot: int = 0  # an enemy's place in its room's list of sprites, overlords counted. mask is its bit in the original game
+    key: str | None = None  # SMALL_KEY or BIG_KEY for one that has a key in the original game
+
+
+def _key_names() -> dict[tuple[str, int, int], tuple[str, str]]:
+    """(Drop.kind, room, place in the room's list of pots or of sprites) -> (the check's name, SMALL_KEY or BIG_KEY),
+    for each pot and enemy with a key, as the randomizer's key_drop_data has them."""
+    found = {}
+    for name, data in PotShuffle.key_drop_data.items():
+        where = data[1]
+        key = BIG_KEY if str(data[3]).startswith("Big Key") else SMALL_KEY
+        if isinstance(where, int):
+            # A pot: its room, which has the one pot with a key
+            (index,) = [k for k, pot in enumerate(PotShuffle.vanilla_pots[where]) if pot.item == PotItem.Key]
+            found["pot", where, index] = (name, key)
+        else:
+            # An enemy: (address, room, its place in the room's list)
+            assert isinstance(where, tuple)
+            _, room, index = where
+            found["enemy", room, index] = (name, key)
+    return found
 
 
 def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
-    """The pots and the enemies that a value of Pottery or of Enemy Drops makes checks of: those of the dungeons by
-    supertile, and those of the caves and houses by the randomizer's region. Not the ones with a key, which are
-    checks of their own. Each has its name and its bit as the randomizer's client works them out, in init_lookups."""
+    """The pots and the enemies with a key, and those that a value of Pottery or of Enemy Drops makes checks of:
+    those of the dungeons by supertile, and those of the caves and houses by the randomizer's region. Each has its
+    name and its bit as the randomizer's client works them out, in init_lookups."""
     found: dict[tuple[int, int], list[Drop]] = {}
     found_in_caves: dict[str, list[Drop]] = {}
+    key_names = _key_names()
 
-    def add(name: str, kind: str, room: int, place: int, x: int, y: int, what: str, modes: frozenset[str], region: str, only_with_enemies_shuffled: bool = False, slot: int = 0) -> None:
+    def add(
+        name: str, kind: str, room: int, place: int, x: int, y: int, what: str, modes: frozenset[str], region: str, only_with_enemies_shuffled: bool = False, slot: int = 0, key: str | None = None
+    ) -> None:
         tile = tile_of(room)
-        drop = Drop(name, kind, room, 0x8000 >> place, x, y, what, modes, region, only_with_enemies_shuffled, slot)
+        drop = Drop(name, kind, room, 0x8000 >> place, x, y, what, modes, region, only_with_enemies_shuffled, slot, key)
         if tile in SUPERTILES:
             found.setdefault(tile, []).append(drop)
         else:
@@ -143,8 +141,11 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
     seeds = {value: SimpleNamespace(pottery={1: value}, get_region=region) for value, _label in POTTERY}
     for room, pots in PotShuffle.vanilla_pots.items():
         for place, pot in enumerate(pots):
+            if ("pot", room, place) in key_names:
+                name, key = key_names["pot", room, place]
+                add(name, "pot", room, place, *pot_place(pot), "Pot", frozenset(), pot.room, key=key)
             # As create_pot_location in Regions.py has it
-            if pot.item not in (PotItem.Key, PotItem.Hole):
+            elif pot.item not in (PotItem.Key, PotItem.Hole):
                 what = "Large Block" if pot.flags & PotFlags.Block else "Pot"
                 name = f"{pot.room} {what if what == 'Large Block' else f'Pot #{place + 1}'}"
                 modes = frozenset(value for value, seed in seeds.items() if valid_pot_location(pot, set(), seed, 1))
@@ -162,7 +163,10 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
                 # One that enemy shuffle changes is a check if its new kind drops: setup_enemy_locations in
                 # EnemyList.py asks valid_drop_location after the shuffle
                 can_be_check = (room, index) in SHUFFLED_ENEMIES and not has_key and not sprite.never_drop and not sprite.embedded
-                if is_check or can_be_check:
+                if ("enemy", room, index) in key_names:
+                    name, key = key_names["enemy", room, index]
+                    add(name, "enemy", room, place, *sprite_place(sprite), enemy_names[sprite.kind], frozenset(), sprite.region, slot=index, key=key)
+                elif is_check or can_be_check:
                     name = f"{sprite.region} Enemy #{index + 1}"
                     add(name, "enemy", room, place, *sprite_place(sprite), enemy_names[sprite.kind], frozenset({"underworld"}), sprite.region, not is_check, index)
                 place += 1
@@ -173,10 +177,7 @@ def read() -> dict[str, Check]:
     # From the randomizer's client: check -> (room, mask in the room's save data), and dungeon prize -> mask in
     # the prizes word
     in_rooms, prizes = location_table_uw, location_table_boss
-    found = key_drops()
-    for name, check in found.items():
-        if name in in_rooms:
-            check["flags"].append(("room", *in_rooms[name]))
+    found: dict[str, Check] = {}
     for tile, spots in sorted(underworld_items.items()):
         room = room_of(tile)
         for name, spot in spots.items():

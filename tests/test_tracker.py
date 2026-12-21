@@ -788,8 +788,9 @@ def test_the_race_rom_warning_is_not_shown_again_while_it_is_up():
 
 
 def drops_left(tracker, tile):
-    """The pots and enemies of a supertile that are checks and not collected."""
-    return [drop for drop in tracker.drop_checks(tile) if drop.name not in tracker.progress.collected]
+    """The pots and enemies of a supertile that the seed makes checks of and that are not collected. Not one with
+    a key, which is a check in every seed."""
+    return [drop for drop in DROPS[tile] if drop.key is None and tracker.drops.has_item(drop) and drop.name not in tracker.progress.collected]
 
 
 def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
@@ -818,7 +819,7 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     assert not window.panels.controls["pottery_mode"].isEnabled()
     # A pot emptied is collected like any check, so it is kept with the map and gone with it
     assert pots[0].name in tracker.tracker_data()["collected"]
-    read_from_game = tracker.game_drops
+    read_from_game = tracker.drops.tables
     tracker._clear_map()
     # The table is gone with the map too, until the game's next reading gives it again
     assert drops_left(tracker,room) == pots
@@ -840,7 +841,7 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
 
 def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker):
     # No value of Pottery makes it a check: that takes pots being shuffled as well
-    tile, switch = next((tile, drop) for tile, drops in DROPS.items() for drop in drops if drop.kind == "pot" and not drop.modes)
+    tile, switch = next((tile, drop) for tile, drops in DROPS.items() for drop in drops if drop.kind == "pot" and not drop.modes and drop.key is None)
     tracker.set_option("pottery_mode", "lottery")
     assert switch not in drops_left(tracker,tile)
     tables = {name: bytearray(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}
@@ -888,7 +889,7 @@ def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_ear
     # The randomizer set the second one's bit in the table of the enemies that are checks: where the first one's was
     assert int.from_bytes(read["enemy"][first.room * 2 : first.room * 2 + 2], "little") == first.mask
     tracker.drop_checks_read(seed_map.drop_checks(read))
-    assert first not in tracker.drop_checks(tile) and second in tracker.drop_checks(tile)
+    assert not tracker.drops.is_check(first) and tracker.drops.is_check(second)
     collected = {name: bytearray(size) for name, (_, size) in sni_tracker.check_addresses.items()}
     collected["enemy"][first.room * 2 : first.room * 2 + 2] = first.mask.to_bytes(2, "little")
     tracker.checks_read(collected)

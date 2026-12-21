@@ -5,14 +5,13 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QToolButton
 
 from data.doors_sprite_data import REACHABLE, dungeon_lobbies
-from gui.Doors import drawing, kill_rooms, seed_settings
-from gui.Doors.checks import DROPS, SHUFFLED_ENEMIES
+from gui.Doors import drawing, hover, kill_rooms, seed_settings
+from gui.Doors.checks import DROPS, SHUFFLED_ENEMIES, SMALL_KEY
 from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import THUMB, CheckState, DoorState
 from gui.Doors.kill_rooms import KILL_ROOMS, KILL_ROOMS_BY_SPRITE, NA, PICKS, ROOMS_BY_TILE, clearing
 from gui.Doors.kill_rooms import EnemySprite
-from gui.Doors.logic import SWORDLESS, Progress, holds
-from gui.Doors.room_map import ENEMY_DROP
+from gui.Doors.logic import SWORDLESS, holds
 from gui.Doors.rules import boss_rules
 from gui.qt.pickers import EnemyPicker
 from support import At, hold, model_leading_to, new_model, new_tracker
@@ -108,7 +107,7 @@ def test_the_square_of_a_key_is_that_of_the_enemy_that_drops_it():
     model.add_tile(KILL_ROOMS[room].tile, has_been_lit=True)
     (spot,) = kill_room_squares(model, room)
     key = drawing.check_square(model, spot).picture
-    assert spot.name == "Hyrule Castle - Boomerang Guard Key Drop" and key == drawing.CHECK_PICTURES["enemy"]
+    assert spot.name == "Hyrule Castle - Boomerang Guard Key Drop" and key == drawing.KEY_PICTURES[SMALL_KEY]
     # Once its kind is picked it has the enemy's picture
     pick_kind(model, room, spot.sprite[1], "Stalfos")
     (spot,) = kill_room_squares(model, room)
@@ -120,24 +119,25 @@ def test_with_the_checks_not_shown_an_enemys_square_is_its_kill_rooms_alone():
     model = new_model("Hyrule_Castle", enemy_shuffle=True, show_checks=False)
     model.add_tile(KILL_ROOMS[room].tile, has_been_lit=True)
     (spot,) = kill_room_squares(model, room)
-    assert spot.name is None and drawing.check_square(model, spot).picture == drawing.SKULL_ICON
+    assert model.check_of(spot) is None and drawing.check_square(model, spot).picture == drawing.SKULL_ICON
+    assert hover.square_text(model, spot) == f"{room}: ?"
 
 
 def test_an_enemy_that_enemy_shuffle_leaves_alone_is_of_its_kind_in_the_original_game():
-    settings = seed_settings.DEFAULTS | {"enemy_shuffle": True}
-    enemies = [drop for drops in DROPS.values() for drop in drops if drop.kind == "enemy"]
+    drops = new_model(enemy_shuffle=True).drops
+    enemies = [drop for in_tile in DROPS.values() for drop in in_tile if drop.kind == "enemy"]
     left_alone = next(drop for drop in enemies if (drop.room, drop.slot) not in SHUFFLED_ENEMIES)
     changed = next(drop for drop in enemies if (drop.room, drop.slot) in SHUFFLED_ENEMIES)
-    assert kill_rooms.kind_of(left_alone, settings, Progress()) in EnemySprite.__members__
-    assert kill_rooms.kind_of(changed, settings, Progress()) is None
+    assert drops.kind_of(left_alone) in EnemySprite.__members__
+    assert drops.kind_of(changed) is None
 
 
 def test_a_dungeons_counts_have_an_enemy_the_items_do_not_kill_as_one_that_cannot_be_collected():
-    model = mimic_room("PoD Mimics 1 SW")
-    drop = next(drop for drop in DROPS[KILL_ROOMS[ROOM].tile] if drop.kind == "enemy" and drop.slot == RED)
+    model = mimic_room("PoD Mimics 1 SW", enemy_drop_mode="underworld")
+    # The room's other enemies die to the sword
 
     def counts():
-        found = model.check_counts(lambda tile: [drop] if tile == KILL_ROOMS[ROOM].tile else [])
+        found = model.check_counts()
         return found.in_logic, found.out_of_logic
 
     hold(model, frozenset({"Fighter Sword"}))
@@ -200,7 +200,7 @@ def test_a_kill_rooms_way_out_takes_killing_the_enemies_it_has():
 def test_without_enemies_shuffled_an_enemys_square_is_of_its_kind_in_the_original_game():
     model = mimic_room("PoD Mimics 1 SW")
     drop = next(drop for drop in DROPS[KILL_ROOMS[ROOM].tile] if drop.kind == "enemy" and drop.slot == RED)
-    assert drawing.check_square(model, model.drop_spot(drop, 0.0, 0.0)).picture == drawing.Picture("enemy", "RedMimic")
+    assert drawing.check_square(model, model.drop_spot(drop)).picture == drawing.Picture("enemy", "RedMimic")
     hold(model, frozenset({"Fighter Sword"}))
     assert model.check_state(drop.name) is CheckState.BLOCKED
     hold(model, frozenset({"Bow"}))
@@ -230,7 +230,7 @@ def test_only_the_enemies_the_items_do_not_kill_are_marked():
 
     def unkilled():
         number = KILL_ROOMS[room].room
-        return {slot for slot in (first, second) if model.is_unkilled(model.enemy_spot(None, 0.0, 0.0, ENEMY_DROP, (number, slot)))}
+        return {slot for slot in (first, second) if model.is_unkilled(model.enemy_spot(0, 0, (number, slot)))}
 
     hold(model, frozenset({"Fighter Sword", "Ice Rod"}))
     pick_kind(model, room, first, "RedMimic")

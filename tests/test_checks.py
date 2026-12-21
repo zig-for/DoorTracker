@@ -28,7 +28,8 @@ def test_every_check_is_drawn_on_exactly_one_part_of_its_supertile():
     model = new_model()
     for tile, names in CHECKS_BY_TILE.items():
         drawn = [spot.name for part in range(SPLIT.part_count(tile)) for spot in model.check_spots(Node(*tile, part)) if spot.name is not None]
-        assert sorted(drawn) == sorted(names), tile
+        with_a_key = [drop.name for drop in DROPS.get(tile, ()) if drop.key is not None]
+        assert sorted(drawn) == sorted([*names, *with_a_key]), tile
 
 
 def test_a_check_is_drawn_on_the_part_its_region_is_in():
@@ -563,7 +564,8 @@ def test_each_value_of_pottery_makes_checks_of_the_pots_the_randomizer_says():
     def plain(pot):
         return pot.item not in (PotItem.Key, PotItem.Hole, PotItem.Switch)
 
-    pots = [drop for drops in DROPS.values() for drop in drops if drop.kind == "pot"]
+    # Not the pots and enemies with a key, which are checks whatever the settings
+    pots = [drop for drops in DROPS.values() for drop in drops if drop.kind == "pot" and drop.key is None]
     by_value = {value: {pot.name for pot in pots if value in pot.modes} for value, _label in seed_settings.POTTERY}
     # None of these makes a check of a dungeon pot without a key, and the tracker has no caves
     assert by_value["none"] == by_value["keys"] == by_value["cave"] == by_value["cavekeys"] == set()
@@ -572,7 +574,7 @@ def test_each_value_of_pottery_makes_checks_of_the_pots_the_randomizer_says():
     assert by_value["nonempty"] == named(lambda pot: plain(pot) and pot.item != PotItem.Nothing)
     # A pot over a switch is a check only with pots shuffled as well: no value of Pottery alone makes it one
     assert {pot.name for pot in pots if not pot.modes} == named(lambda pot: pot.item == PotItem.Switch)
-    assert {enemy.modes for drops in DROPS.values() for enemy in drops if enemy.kind == "enemy"} == {frozenset({"underworld"})}
+    assert {enemy.modes for drops in DROPS.values() for enemy in drops if enemy.kind == "enemy" and enemy.key is None} == {frozenset({"underworld"})}
 
 
 def test_each_pots_and_enemys_bit_is_the_one_the_randomizers_client_reads():
@@ -592,14 +594,9 @@ def test_a_check_the_map_does_not_lead_to_that_takes_an_item_not_held_is_both():
     assert model.check_state(name) is CheckState.UNROUTED_BLOCKED
 
 
-def no_drops(tile):
-    """For check_counts, in a seed where no pot or enemy is a check."""
-    return []
-
-
-def check_numbers(model, drop_checks=no_drops):
+def check_numbers(model):
     """A map's counts of checks: (collected, in logic, out of logic)."""
-    counts = model.check_counts(drop_checks)
+    counts = model.check_counts()
     return counts.collected, counts.in_logic, counts.out_of_logic
 
 
@@ -633,27 +630,26 @@ def test_a_pot_the_seed_makes_a_check_has_a_square_in_its_room_that_a_click_coll
     assert pots <= spots().keys()
     name = min(pots)
     node, spot = spots()[name]
-    assert spot.kind == "pot drop" and drawing.check_square(model, spot).picture == drawing.POT_ICON
+    assert drawing.check_square(model, spot).picture == drawing.POT_ICON
     assert any(left <= spot.x <= right and top <= spot.y <= bottom for left, top, right, bottom in model.pieces(node))
-    asyncio.run(dungeon.mouse.left_click(Hit(node=node, check=name)))
+    asyncio.run(dungeon.mouse.left_click(Hit(node=node, square=spot)))
     assert name in tracker.progress.collected and drawing.check_square(model, spot).fill == CHECK_COLLECTED.fill
 
 
 def test_a_dungeons_counts_have_the_pots_and_enemies_that_are_checks():
     model = model_leading_to("Thieves' Town - Big Chest", "Thieves_Town")
-    drops_on_the_map = [drop for tile in model.tiles for drop in DROPS.get(tile, ())]
+    without_drops = check_numbers(model)
+    model.settings.update(pottery_mode="lottery", enemy_drop_mode="underworld")
+    # Not the ones with a key, which are checks whatever the settings
+    drops_on_the_map = [drop for tile in model.tiles for drop in DROPS.get(tile, ()) if drop.key is None and model.drops.is_check(drop)]
     assert drops_on_the_map
-
-    def every_drop(tile):
-        return DROPS.get(tile, ())
-
-    without_drops, with_drops = check_numbers(model), check_numbers(model, every_drop)
+    with_drops = check_numbers(model)
     assert sum(with_drops) == sum(without_drops) + len(drops_on_the_map)
     # One the player can walk to is in logic, and is counted as collected once it is
     in_the_room = next(drop for drop in drops_on_the_map if drop.region == "Thieves Conveyor Bridge")
     model.progress.collected.add(in_the_room.name)
     collected, in_logic, out_of_logic = with_drops
-    assert check_numbers(model, every_drop) == (collected + 1, in_logic - 1, out_of_logic)
+    assert check_numbers(model) == (collected + 1, in_logic - 1, out_of_logic)
 
 
 def test_a_check_the_map_does_not_lead_to_is_not_counted():
@@ -679,11 +675,11 @@ def test_a_dungeons_counts_have_the_unlinked_doors_the_player_can_go_out_by():
     model.add_tile(DOORS["TR Hub NE"].tile, has_been_lit=True)
     model.add_lobby_door("TR Hub SW", "Turtle_Rock")
     model.update()
-    without_the_cane = model.check_counts(no_drops).open_doors
+    without_the_cane = model.check_counts().open_doors
     hold(model, frozenset({"Cane of Somaria"}))
     ways_out_of_the_hub = {"TR Hub SE", "TR Hub ES", "TR Hub EN", "TR Hub NW", "TR Hub NE"}
     assert all(model.door_state(door) is DoorState.OPEN for door in ways_out_of_the_hub)
-    assert model.check_counts(no_drops).open_doors >= without_the_cane + len(ways_out_of_the_hub)
+    assert model.check_counts().open_doors >= without_the_cane + len(ways_out_of_the_hub)
 
 
 def test_a_fall_is_not_a_way_back_up():
@@ -855,7 +851,7 @@ def test_where_two_squares_overlap_the_mouse_is_on_the_one_drawn_on_top(window, 
     )
     x, y = model.pos[node]
     # The later of the two is drawn second. Its centre is inside the other's square too
-    assert page.hit_at(At(page.view.mapFromScene(QPointF(x + over.x, y + over.y)))).check == over.name
+    assert page.hit_at(At(page.view.mapFromScene(QPointF(x + over.x, y + over.y)))).square == over
 
 
 def test_a_check_is_named_on_hover_and_collected_by_clicking(window, app):
@@ -885,10 +881,10 @@ def test_a_check_is_named_on_hover_and_collected_by_clicking(window, app):
     assert window.tracker.progress.collected == set()
     # With Hide Cleared Icons on it has no square once collected, and with Checks off it has none at all
     window.tracker.set_option("hide_cleared", True)
-    assert page.hit_at(At(on_it)).check == name
+    assert page.hit_at(At(on_it)).square.name == name
     window.tracker.set_collected(name, True)
-    assert page.hit_at(At(on_it)).check is None
+    assert page.hit_at(At(on_it)).square is None
     window.tracker.set_option("hide_cleared", False)
-    assert page.hit_at(At(on_it)).check == name
+    assert page.hit_at(At(on_it)).square.name == name
     window.tracker.set_option("show_checks", False)
-    assert page.hit_at(At(on_it)).check is None
+    assert page.hit_at(At(on_it)).square is None

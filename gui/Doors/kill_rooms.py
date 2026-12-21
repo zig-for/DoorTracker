@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from gui.Doors.checks import SHUFFLED_ENEMIES, Drop, checks, sprite_place
+from gui.Doors.checks import SHUFFLED_ENEMIES, checks, sprite_place
 from gui.Doors.logic import READABLE, Progress, Rule, combine, enough_magic
 from gui.Doors.rooms import SUPERTILES, Tile, tile_of
 
@@ -279,17 +279,14 @@ def kind_at(room: int, slot: int, settings: Mapping[str, Any], progress: Progres
     return _SPRITES[room][slot].kind.name
 
 
-def kind_of(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> str | None:
-    """The kind of an enemy that can be a check: see kind_at. None for a pot."""
-    return kind_at(drop.room, drop.slot, settings, progress) if drop.kind == "enemy" else None
-
-
 def drops_nothing(kind: str) -> bool:
-    """Whether an enemy of a kind drops nothing, which makes it no check. kind: the randomizer's name for it, or NA."""
+    """Whether an enemy of a kind drops nothing. kind: the randomizer's name for it, or NA."""
     return kind == NA or not _STATS[EnemySprite[kind]].drop_flag
 
 
-def is_picked_not_to_drop(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> bool:
-    """Whether an enemy is of a kind that drops nothing, as kind_of has its kind."""
-    kind = kind_of(drop, settings, progress)
-    return kind is not None and drops_nothing(kind)
+@cache
+def picture_height(kind: str) -> int:
+    """The height of a kind's picture among PICTURES, in pixels: the game's, as the enemy is in a room. Read from
+    the file's header: a PNG has its width and height after 16 bytes."""
+    with (PICTURES / f"{kind}.png").open("rb") as file:
+        return int.from_bytes(file.read(24)[20:24], "big")

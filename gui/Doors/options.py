@@ -1,14 +1,12 @@
 """The tracker's settings, and the contents of the Seed, View and Tracking panels. Both UIs build their panels from PANELS."""
 
 import math
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import yaml
 
 from gui.Doors import seed_settings
-from gui.Doors.checks import Drop
 from gui.Doors.entrance_shuffle import OLD_SHUFFLED_TYPE, TYPES, VANILLA
 from gui.Doors.layout import REPEL_RANGE
 from gui.Doors.seed_settings import CRYSTAL_COUNTS, ENEMY_DROPS, ITEM_FUNCTIONALITY, MEDALLION_CHOICES, MODES, POTTERY, TRAP_DOOR_MODES
@@ -172,12 +170,6 @@ MODEL_OPTIONS = {
 }
 # kind of drop -> the setting that decides which drops of that kind are checks
 COUNTED = {"pot": "pottery_mode", "enemy": "enemy_drop_mode"}
-
-
-def is_drop_check(settings: Mapping[str, Any], drop: Drop) -> bool:
-    """Whether the Pottery or Enemy Drops setting makes a check of a pot or an enemy. With Enemy Shuffle on, every
-    enemy that the shuffle can make a check is one: which of them the seed made checks is only in a game's table."""
-    return settings[COUNTED[drop.kind]] in drop.modes and (settings["enemy_shuffle"] or not drop.only_with_enemies_shuffled)
 
 
 # Every setting in the settings file, with its default. Other keys in the file are ignored

@@ -9,10 +9,9 @@ from typing import TYPE_CHECKING
 from data.doors_sprite_data import REACHABLE
 from gui.Doors import overworld
 from gui.Doors.bosses import AGAHNIM_ROOM
-from gui.Doors.checks import DROPS_BY_NAME
 from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import Edge
-from gui.Doors.kill_rooms import is_kind_picked, is_picked_not_to_drop
+from gui.Doors.room_map import CheckSpot
 from gui.Doors.rooms import DROPS_IN, ENTRANCES_BY_NODE, MIRROR_ROUTE, Node, Tile
 
 if TYPE_CHECKING:
@@ -26,16 +25,14 @@ FIT, RELAYOUT, UNPIN_ALL, ADD = "Fit to window", "Re-layout", "Unpin all", "Add 
 @dataclass(frozen=True)
 class Hit:
     """The topmost thing under the mouse. At most one of node, door, icon and edge is set. All four are None over the
-    background. check, boss and enemy identify something drawn on a room, so node is set whenever one of them is.
-    A square has check, enemy or both, as its CheckSpot has a name and a sprite."""
+    background. square and boss are drawn on a room, so node is set whenever one of them is."""
 
     node: Node | None = None
     door: str | None = None  # the door whose dot is under the mouse
     icon: str | None = None  # the door whose icon is under the mouse
     edge: Edge | None = None
-    check: str | None = None  # the name of the check whose square is under the mouse
+    square: CheckSpot | None = None  # the square under the mouse: a check's, or an enemy's
     boss: Tile | None = None  # the tile of the boss room whose boss plate is under the mouse
-    enemy: tuple[int, int] | None = None  # CheckSpot.sprite of the enemy whose square is under the mouse
 
 
 class MapMouse:
@@ -61,16 +58,14 @@ class MapMouse:
         raise NotImplementedError
 
     async def left_click(self, hit: Hit) -> None:
-        tracker = self.tab.tracker
-        if hit.check is None and hit.enemy is None:
+        if hit.square is None:
             await self._left_click_off_a_check(hit)
-        elif hit.check is not None and not self._is_picked_not_to_drop(hit.check):
-            tracker.set_collected(hit.check, True)
-
-    def _is_picked_not_to_drop(self, check: str) -> bool:
-        tracker = self.tab.tracker
-        drop = DROPS_BY_NAME.get(check)
-        return drop is not None and is_picked_not_to_drop(drop, tracker.settings, tracker.progress)
+            return
+        tracker, drop = self.tab.tracker, hit.square.drop
+        check = self.tab.model.check_of(hit.square)
+        # An enemy of a kind that drops nothing has nothing to collect
+        if check is not None and not (drop is not None and tracker.drops.drops_nothing(drop)):
+            tracker.set_collected(check, True)
 
     async def pick_enemy_kind(self, room: int, slot: int) -> None:
         """Open the enemy picker for an enemy, and set its kind to what is picked. room, slot: as Drop has them."""
@@ -93,14 +88,15 @@ class MapMouse:
 
         Returns FIT or RELAYOUT if the user picked that entry from a menu. The UI performs those two, because it owns
         the view and shows a wait cursor during a relayout."""
-        if hit.check is None and hit.enemy is None:
+        if hit.square is None:
             return await self._right_click_off_a_check(hit, x, y)
-        tracker = self.tab.tracker
-        if hit.check in tracker.progress.collected:
-            tracker.set_collected(hit.check, False)
-        elif hit.enemy is not None and is_kind_picked(*hit.enemy, tracker.settings):
+        tracker, sprite = self.tab.tracker, hit.square.sprite
+        check = self.tab.model.check_of(hit.square)
+        if check in tracker.progress.collected:
+            tracker.set_collected(check, False)
+        elif sprite is not None and tracker.drops.is_kind_picked(*sprite):
             # In a seed with enemies shuffled, the kind of an enemy that the shuffle changes is picked on its square
-            await self.pick_enemy_kind(*hit.enemy)
+            await self.pick_enemy_kind(*sprite)
         return None
 
     async def _right_click_off_a_check(self, hit: Hit, x: float, y: float) -> str | None:

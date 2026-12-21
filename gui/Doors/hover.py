@@ -34,10 +34,11 @@ def check_text(progress: Progress, check: str) -> str:
     return check + ("   (collected)" if check in progress.collected else "")
 
 
-def square_text(progress: Progress, spot: CheckSpot) -> str:
-    """Of a square on a room: its check, or for an enemy that is none, its kill room and its kind."""
-    if spot.name is not None:
-        return check_text(progress, spot.name)
+def square_text(model: RoomMap, spot: CheckSpot) -> str:
+    """Of a square on a room: its check, or for an enemy that is not drawn for one, its kill room and its kind."""
+    check = model.check_of(spot)
+    if check is not None:
+        return check_text(model.progress, check)
     assert spot.sprite is not None
     return f"{KILL_ROOMS_BY_SPRITE[spot.sprite]}: {spot.enemy or '?'}"
 

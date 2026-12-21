@@ -44,6 +44,8 @@ def build_python() -> None:
     # web/pictures.py is copied below. gui/Doors/pictures.py is only used at build time
     files -= {WEB / "build.py", WEB / "pictures.py", ROOT / "gui/Doors/pictures.py"}
     files |= set((ROOT / "ALttPDoorRandomizer/source/enemizer").glob("*.yaml"))
+    # The page's Python reads each enemy picture's height from its file: kill_rooms.picture_height
+    files |= set(kill_rooms.PICTURES.glob("*.png"))
     with tempfile.TemporaryDirectory() as folder:
         for file in files:
             copy = Path(folder) / file.relative_to(ROOT)

@@ -20,6 +20,7 @@ from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, 
 from gui.Doors import logic
 from gui.Doors.logic import BEAT_AGAHNIM, ITEMS_AT, ITEMS_LENGTH, MIRROR_SCROLL, READABLE, STARTING_ITEMS, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside
+from gui.Doors.seed_drops import SeedDrops
 from gui.Doors.view import View
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
 from gui.qt.pickers import InteriorPicker
@@ -36,7 +37,8 @@ VIEW = View(overworld.PICTURE_WIDTH * 2, overworld.PICTURE_HEIGHT * 2)  # a view
 
 def new_overworld(entrance_shuffle="crossed", show_checks=True, mode="open", items=()):
     settings = {**options.DEFAULT_SETTINGS, "entrance_shuffle": entrance_shuffle, "show_checks": show_checks, "mode": mode}
-    return Overworld(settings, Progress(items=frozenset(items)))
+    progress = Progress(items=frozenset(items))
+    return Overworld(settings, progress, SeedDrops(settings, progress))
 
 
 def shuffled_overworld():

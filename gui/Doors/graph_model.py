@@ -6,13 +6,11 @@ Static room data is in rooms.py and the solvers are in layout.py.
 Save format is compatible with the original grid tracker.
 """
 
-import functools
 import math
 import random
 from collections import defaultdict, deque
-from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from enum import Enum
 from typing import Any
 
 from data.doors_data import (
@@ -29,12 +27,12 @@ from data.doors_data import (
 from data.doors_sprite_data import REACHABLE
 from data.worlds_data import World, dungeon_worlds
 from gui.Doors import layout, rooms, seed_settings, style
-from gui.Doors.room_map import ENEMY_DROP, CheckSpot, CheckState, DoorDot, DoorState, RoomLook, RoomMap
+from gui.Doors.room_map import THUMB, CheckSpot, CheckState, DoorDot, DoorState, RoomLook, RoomMap, in_node
 from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGAHNIM_Y, BOSS_ROOMS, beating
+from gui.Doors.seed_drops import SeedDrops
 from gui.Doors.seed_map import OWN_BOSSES
-from gui.Doors.checks import BIG_KEY_DROPS, DROPS, DROPS_BY_NAME, Drop, checks
-from gui.Doors.options import is_drop_check
-from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, KILL_ROOMS_BY_SPRITE, NA, ROOMS_BY_TILE, clearing, has_to_be_killed, kind_at
+from gui.Doors.checks import DROPS, DROPS_BY_NAME, checks
+from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, KILL_ROOMS_BY_SPRITE, NA, ROOMS_BY_TILE, clearing, has_to_be_killed
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
 from gui.Doors.rules import (
@@ -96,15 +94,7 @@ CHECKS_BY_TILE: dict[Tile, list[str]] = defaultdict(list)
 for _name, _check in checks.items():
     CHECKS_BY_TILE[_check["tile"]].append(_name)
 
-# Geometry, in world units (canvas pixels at zoom 1.0)
-THUMB = 128  # supertile thumbnail edge
-WORLD_UNITS_PER_PIXEL = THUMB / rooms.SUPERTILE  # how large one of the game's pixels is on a room's picture
-
-
-def in_node(x: float, y: float) -> tuple[float, float]:
-    """A place in a supertile, in the game's pixels, relative to its node's centre in world units."""
-    return (x - rooms.SUPERTILE / 2) * WORLD_UNITS_PER_PIXEL, (y - rooms.SUPERTILE / 2) * WORLD_UNITS_PER_PIXEL
-
+# Geometry, in world units (canvas pixels at zoom 1.0). A supertile's picture is room_map.THUMB a side
 CHECK_SIZE = 9.0  # side of the square of a check and of a kill room's enemy, world units
 COMPACT_W = 104  # pass-through tiles collapse to a pill
 COMPACT_H = 26
@@ -237,8 +227,8 @@ class Blocks:
 class GraphModel(RoomMap):
     """One dungeon tab: tracked data, blocks and positions."""
 
-    def __init__(self, tab_world: World, settings: dict[str, bool], progress: Progress):
-        super().__init__(settings, progress)
+    def __init__(self, tab_world: World, settings: dict[str, bool], progress: Progress, drops: SeedDrops):
+        super().__init__(settings, progress, drops)
         self.tab_world = tab_world
         self.dungeon_name = [k for k, v in dungeon_worlds.items() if v == tab_world][0]
         self.show_all_doors = False
@@ -261,9 +251,6 @@ class GraphModel(RoomMap):
         # Entrance, by its name in lobby_doors -> the map's other entrances that the map leads to from it and that the
         # player can go out by, whatever they hold. For the overworld's lines between a dungeon's entrances
         self.ways_in_joined: dict[str, frozenset[str]] = {}
-        # Says whether a pot or an enemy is a check in the seed. Set by the tracker, which goes by the game's own
-        # tables once a game has been read
-        self.is_drop_check: Callable[[Drop], bool] = functools.partial(is_drop_check, settings)
         # Called whenever _find_reach has run. The tracker sets it, to work out what that changes outside the dungeon
         self.reach_found: Callable[[], None] | None = None
         # Way into the dungeon, by an entrance's way_in -> where its door outside is in the picture of its
@@ -1513,15 +1500,12 @@ class GraphModel(RoomMap):
         self._find_reach()
 
     def check_state(self, name: str) -> CheckState:
-        """Whether a check can be collected, as far as the map and the player's items say. Of a pot or an enemy,
-        whether the player can walk to its region, and of an enemy whether their items kill it (kills_for_drop)."""
-        drop = DROPS_BY_NAME.get(name)
-        if drop is not None:
-            if drop.region in self._reachable_as_link:
-                return CheckState.OPEN if self.kills_for_drop(drop, self._held, self._reachable) else CheckState.BLOCKED
-            return CheckState.BLOCKED if drop.region in self._routed else CheckState.UNROUTED
+        """Whether a check can be collected, as far as the map and the player's items say. A pot or an enemy is a
+        check like any other: an enemy's rule has what killing it takes as well."""
         region = check_regions[name]
         rule = check_rules.get(name, True)
+        if name in DROPS_BY_NAME:
+            rule = ("all", rule, self.drops.kill_rule(DROPS_BY_NAME[name]))
         if name.endswith("- Big Chest"):
             # A big chest takes the big key of the dungeon it is in, which with crossed doors is this tab's
             rule = ("all", rule, BIG_KEYS[self.dungeon_name])
@@ -1539,29 +1523,22 @@ class GraphModel(RoomMap):
             return CheckState.BLOCKED
         return CheckState.UNROUTED if opens else CheckState.UNROUTED_BLOCKED
 
-    def check_counts(self, drop_checks: Callable[[Tile], Sequence[Drop]]) -> CheckCounts:
+    def check_counts(self) -> CheckCounts:
         """How many of the dungeon's checks are collected, how many of the rest the player can collect with what
         they hold, and how many they cannot: of the checks in the regions the map leads to from any of its entrances, as _find_reach walked them, and of
         the pots and enemies there that are checks. Whether the player can come in by an entrance does not matter,
         nor how a room is drawn. A region of a split supertile that the map does not lead to is not counted: it
         can be in another dungeon. With them, how many of the map's doors and holes are not linked yet
-        and the player can go out by.
-
-        drop_checks: gives the pots and enemies of a supertile that are checks. One can be collected now if
-        check_state has it open."""
+        and the player can go out by."""
         led_to: set[str] = set()
         open_now: set[str] = set()
         for tile in self.tiles:
-            for name in CHECKS_BY_TILE.get(tile, ()):
+            names = [*CHECKS_BY_TILE.get(tile, ()), *(drop.name for drop in DROPS.get(tile, ()) if self.drops.has_item(drop))]
+            for name in names:
                 if check_regions[name] in self._regions_on_map:
                     led_to.add(name)
                     if self.check_state(name) is CheckState.OPEN:
                         open_now.add(name)
-            for drop in drop_checks(tile):
-                if drop.region in self._regions_on_map:
-                    led_to.add(drop.name)
-                    if self.check_state(drop.name) is CheckState.OPEN:
-                        open_now.add(drop.name)
         collected = led_to & self.progress.collected
         in_logic = open_now - collected
         open_doors = {
@@ -2251,7 +2228,7 @@ class GraphModel(RoomMap):
     def enemy_kinds(self, room: str) -> list[str | None]:
         """The kind of each of a kill room's enemies, in their order: see kill_rooms.kind_at."""
         kill_room = KILL_ROOMS[room]
-        return [kind_at(kill_room.room, enemy.number, self.settings, self.progress) for enemy in kill_room.enemies]
+        return [self.drops.kind_at(kill_room.room, enemy.number) for enemy in kill_room.enemies]
 
     def kill_rule(self, room: str) -> Rule:
         """What killing a kill room's enemies takes. One not known could be anything: it is taken as one that
@@ -2333,29 +2310,25 @@ class GraphModel(RoomMap):
         if node in self.compact or self.is_hidden_dark(node.tile):
             return []
         split = self.rooms.part_count(node.tile) > 1
+
+        def is_here(x: int, y: int) -> bool:
+            """Whether a place in the supertile is on this node: in a split supertile, on the part it is drawn in."""
+            return not split or self.player_node(node.tile, x, y) == node
+
         spots = []
         for name in CHECKS_BY_TILE.get(node.tile, ()):
             check = checks[name]
             # A split supertile's checks each go on the part they are in
             if not split or self._check_node(name) == node:
-                kind = "big key" if name in BIG_KEY_DROPS else check["flags"][0][0]
-                sprite = check.get("sprite")
-                # A key's square is the square of the enemy that drops it
-                if sprite in KILL_ROOMS_BY_SPRITE:
-                    spots.append(self.enemy_spot(name, *in_node(check["x"], check["y"]), kind, sprite))
-                else:
-                    spots.append(CheckSpot(name, *in_node(check["x"], check["y"]), kind))
-        for drop in DROPS.get(node.tile, ()):
-            # In a split supertile each is on the part it is drawn in
-            if self.is_drop_check(drop) and (not split or self.player_node(node.tile, drop.x, drop.y) == node):
-                spots.append(self.drop_spot(drop, *in_node(drop.x, drop.y)))
+                spots.append(CheckSpot(name, *in_node(check["x"], check["y"])))
+        spots += [self.drop_spot(drop) for drop in DROPS.get(node.tile, ()) if self.drops.is_check(drop) and is_here(drop.x, drop.y)]
         with_a_square = {spot.sprite for spot in spots}
         for name in ROOMS_BY_TILE.get(node.tile, ()):
             room = KILL_ROOMS[name]
             for enemy in room.enemies:
                 sprite = (room.room, enemy.number)
-                if sprite not in with_a_square and (not split or self.player_node(node.tile, enemy.x, enemy.y) == node):
-                    spots.append(self.enemy_spot(None, *in_node(enemy.x, enemy.y), ENEMY_DROP, sprite))
+                if sprite not in with_a_square and is_here(enemy.x, enemy.y):
+                    spots.append(self.enemy_spot(enemy.x, enemy.y, sprite))
         return spots
 
     def _check_node(self, name: str) -> Node:

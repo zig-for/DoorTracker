@@ -26,7 +26,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from data.doors_data import regions_to_doors
-from gui.Doors.checks import checks
+from gui.Doors.checks import DROPS_BY_NAME, checks
 from gui.Doors.logic import (
     BLUE,
     BOTTLES,
@@ -437,8 +437,9 @@ def read() -> tuple[dict[str, Rule], dict[str, dict[Condition, Rule]], dict[str,
     # Every rule that depends on the seed is a passage's
     assert all(kind == "get_entrance" and name in walked for kind, name in sometimes)
     seeded = {name: rules for (_kind, name), rules in sometimes.items()}
-    of_checks = {name: rule for (kind, name), rule in found.items() if kind == "get_location" and name in checks and rule is not True}
-    regions = {name: where[name] for name in checks}
+    is_drawn = checks.keys() | DROPS_BY_NAME.keys()
+    of_checks = {name: rule for (kind, name), rule in found.items() if kind == "get_location" and name in is_drawn and rule is not True}
+    regions = {name: where[name] for name in checks} | {name: drop.region for name, drop in DROPS_BY_NAME.items()}
     happen = {event: (where[location], found.get(("get_location", location), True)) for event, location in done_at.items()}
     return passages, seeded, of_checks, regions, happen
 

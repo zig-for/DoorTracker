@@ -457,8 +457,7 @@ function drawDoorsAndChecks() {
       drawSquare(cx + square.x, cy + square.y, scene.checkSize, square.fill, square.edge, 1.5);
       const image = square.picture && picture(square.picture);
       if (image) {
-        // An enemy's picture has no height given: it is as large as the enemy is in the room's picture
-        const tall = square.pictureHeight ?? image.naturalHeight * scene.thumb / scene.supertile;
+        const tall = square.pictureHeight;
         const wide = tall * image.naturalWidth / image.naturalHeight;
         context.globalAlpha = square.pictureOpacity;
         context.drawImage(image, cx + square.x - wide / 2, cy + square.y - tall / 2, wide, tall);
@@ -846,9 +845,9 @@ function worldPoint([left, top]) {
   return [(left - canvas.clientWidth / 2) / zoom + x, (top - canvas.clientHeight / 2) / zoom + y];
 }
 
-// The topmost thing at a canvas point: {text, room, and at most one of icon, door, plate, check, enemy and link}.
-// icon and plate are objects from the scene. door and check are names, and enemy is an enemy's [room, place in the
-// room's list of sprites], as its square has it. room and link are indexes into scene.rooms and scene.links
+// The topmost thing at a canvas point: {text, room, and at most one of icon, door, plate, square and link}.
+// icon and plate are objects from the scene. door is a name. room and link are indexes into scene.rooms and
+// scene.links, and square into the room's squares
 function hitAt(point) {
   const [x, y] = worldPoint(point), { zoom } = cameras[shown];
   const icon = scene.icons.findLast((icon) => {
@@ -878,8 +877,8 @@ function hitAt(point) {
     // The last drawn is on top
     const plate = plates.findLast((plate) => within(plate, plate.size / 2));
     if (plate) return { plate, room: number, text: plate.text };
-    const square = squares.findLast((square) => within(square, Math.max(scene.checkSize / 2, 5 / zoom)));
-    if (square) return { check: square.name, enemy: square.enemy, room: number, text: square.text };
+    const square = squares.findLastIndex((square) => within(square, Math.max(scene.checkSize / 2, 5 / zoom)));
+    if (square >= 0) return { square, room: number, text: squares[square].text };
   }
 
   const roomNumber = scene.rooms.findLastIndex(({ pieces }, number) => {
@@ -900,7 +899,7 @@ function hitAt(point) {
 
 // Serialises a hitAt result for page.py's Page._hit
 const found = (hit) => JSON.stringify({
-  icon: hit.icon?.door, door: hit.door, link: hit.link, boss: hit.plate?.boss, enemy: hit.enemy, check: hit.check, room: hit.room,
+  icon: hit.icon?.door, door: hit.door, link: hit.link, boss: hit.plate?.boss, square: hit.square, room: hit.room,
 });
 
 function updateHover() {

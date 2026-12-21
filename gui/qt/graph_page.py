@@ -42,9 +42,10 @@ from gui.Doors import drawing, hover, mouse, overworld, pictures
 from gui.Doors.drawing import BOSS_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, View
-from gui.Doors.graph_model import CHECK_SIZE, THUMB, WORLD_UNITS_PER_PIXEL, CheckSpot
+from gui.Doors.graph_model import CHECK_SIZE
+from gui.Doors.room_map import THUMB, CheckSpot
 from gui.Doors.room_map import DoorOutside, RoomMap
-from gui.Doors.rooms import MIRROR_ROUTE, EdgeKind, Node, Tile, supertile
+from gui.Doors.rooms import MIRROR_ROUTE, EdgeKind, Node, Tile
 from gui.Doors.style import (
     DOOR_RADIUS,
     DOOR_SELECTED,
@@ -661,7 +662,7 @@ class DoorsItem(QGraphicsItem):
         draw_square(painter, x, y, CHECK_SIZE, square.fill, square.outline, 1.5)
         shown = self.page.assets.pixmap_of(square.picture)
         if shown is not None:
-            tall = shown.height() * WORLD_UNITS_PER_PIXEL if square.picture_height is None else square.picture_height
+            tall = square.picture_height
             wide = tall * shown.width() / shown.height()
             painter.setOpacity(square.picture_opacity)
             draw_pixel_art(painter, QRectF(x - wide / 2, y - tall / 2, wide, tall), shown)
@@ -1308,7 +1309,7 @@ class GraphPage(QWidget):
             reach = max(CHECK_SIZE / 2, 5 / self.view.zoom())
             for check in reversed(self._doors[node].checks):
                 if abs(scene_pos.x() - x - check.x) <= reach and abs(scene_pos.y() - y - check.y) <= reach:
-                    return Hit(node=node, check=check.name, enemy=check.sprite)
+                    return Hit(node=node, square=check)
         return hit
 
     # ------------------------------------------------------------------- mouse
@@ -1406,9 +1407,8 @@ class GraphPage(QWidget):
             focus = self._focus
         elif hit.node is not None:
             node = hit.node
-            if hit.check is not None or hit.enemy is not None:
-                (spot,) = [spot for spot in self._doors[node].checks if (spot.name, spot.sprite) == (hit.check, hit.enemy)]
-                text = hover.square_text(model.progress, spot)
+            if hit.square is not None:
+                text = hover.square_text(model, hit.square)
             elif hit.boss is not None:
                 (boss,) = [boss for boss in model.boss_spots(node) if boss.tile == hit.boss]
                 text = hover.boss_text(model.progress, boss)

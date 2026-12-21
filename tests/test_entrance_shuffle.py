@@ -7,6 +7,7 @@ from gui.Doors import entrance_shuffle, options, overworld, style
 from gui.Doors.choices import interior_choices
 from gui.Doors.logic import Progress
 from gui.Doors.overworld import ENTRANCES, Overworld, PlayerOutside
+from gui.Doors.seed_drops import SeedDrops
 
 CASTLE = ("Hyrule Castle Entrance (South)", "Hyrule Castle Entrance (East)", "Hyrule Castle Entrance (West)", "Agahnims Tower")
 DESERT = ("Desert Palace Entrance (South)", "Desert Palace Entrance (East)", "Desert Palace Entrance (West)", "Desert Palace Entrance (North)")
@@ -14,7 +15,9 @@ SHUFFLED_TYPES = [shuffle for shuffle, _label in entrance_shuffle.TYPES if shuff
 
 
 def new_overworld(shuffle, mode="open", **settings):
-    return Overworld({**options.DEFAULT_SETTINGS, "entrance_shuffle": shuffle, "mode": mode, **settings}, Progress())
+    settings = {**options.DEFAULT_SETTINGS, "entrance_shuffle": shuffle, "mode": mode, **settings}
+    progress = Progress()
+    return Overworld(settings, progress, SeedDrops(settings, progress))
 
 
 @pytest.mark.parametrize("shuffle", SHUFFLED_TYPES)

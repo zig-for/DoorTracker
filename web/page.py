@@ -20,12 +20,12 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import caves, drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
 from gui.Doors.choices import CLEAR, ENEMY_CHOICES, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
-from gui.Doors.graph_model import CHECK_SIZE, THUMB, Edge
+from gui.Doors.graph_model import CHECK_SIZE, Edge
 from gui.Doors.kill_rooms import PICKS, picker_picture
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
-from gui.Doors.room_map import RoomMap
+from gui.Doors.room_map import THUMB, CheckSpot, RoomMap
 from gui.Doors.rooms import SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, MapTab, Tracker
 from gui.Doors.view import View
@@ -135,6 +135,7 @@ class Page:
         self.nodes: list[Node] = []  # the shown map's nodes, in the order of scene()'s rooms
         self.lines: list[drawing.Line] = []  # the shown map's lines, in the order of scene()'s links
         self.edges: list[Edge] = []
+        self.squares: dict[Node, list[CheckSpot]] = {}  # each node's squares, in the order of its room's in scene()
         self._save: asyncio.TimerHandle | None = None
         self._press: mouse.Press | None = None
         self._spot_under_mouse: overworld.Spot | None = None  # on the overworld's map
@@ -339,6 +340,7 @@ class Page:
         Also sets self.nodes, self.lines and self.edges, which positions() and _hit() index into."""
         model, first_door, head = self.model, self.map.selected_door, self.tracker.player_head
         self.nodes = drawing.drawn_nodes(model)
+        self.squares = {}
         numbers = {node: number for number, node in enumerate(self.nodes)}
         icons = [
             {
@@ -440,15 +442,14 @@ class Page:
         return {**dataclasses.asdict(box), "entrance": outside.entrance, "surroundings": overworld.preview_in_world_file(outside.surroundings)}
 
     def _squares(self, node: Node) -> list[dict]:
-        """The squares on a node, in the order they are drawn: of its checks and its enemies. name and enemy are
-        CheckSpot's name and sprite, which a click on the square is told by."""
+        """The squares on a node, in the order they are drawn: of its checks and its enemies. Also sets
+        self.squares of the node, which _hit() indexes into."""
         model, squares = self.model, []
-        for spot in model.checks_drawn(node):
+        self.squares[node] = model.checks_drawn(node)
+        for spot in self.squares[node]:
             look = drawing.check_square(model, spot)
             squares.append(
                 {
-                    "name": spot.name,
-                    "enemy": spot.sprite,
                     "x": spot.x,
                     "y": spot.y,
                     "fill": look.fill,
@@ -456,7 +457,7 @@ class Page:
                     "picture": picture_path(look.picture),
                     "pictureHeight": look.picture_height,
                     "pictureOpacity": look.picture_opacity,
-                    "text": hover.square_text(model.progress, spot),
+                    "text": hover.square_text(model, spot),
                 }
             )
         return squares
@@ -508,8 +509,9 @@ class Page:
 
     # ------------------------------------------------------------ the mouse, on the shown map
     # gui/Doors/mouse.py decides what each click does. page.js passes the result of its hitAt as JSON: at most one of
-    # icon, door, link, boss, enemy and check, plus room if the mouse is over a room. room and link are indexes into
-    # scene()'s rooms and links, so they are only valid until the next scene() call
+    # icon, door, link, boss and square, plus room if the mouse is over a room. room and link are indexes into
+    # scene()'s rooms and links, and square into the room's squares, so they are only valid until the next scene()
+    # call
 
     def _hit(self, found_json: str) -> tuple[Hit, Node | None]:
         """Convert a hit from page.js, given as JSON, to a Hit and the node of the room under the mouse, or None."""
@@ -523,9 +525,8 @@ class Page:
             return Hit(edge=self.edges[found["link"]]), node
         if "boss" in found:
             return Hit(node=node, boss=(found["boss"][0], found["boss"][1])), node
-        # A square has a check, an enemy or both
-        enemy = found.get("enemy")
-        return Hit(node=node, check=found.get("check"), enemy=None if enemy is None else (enemy[0], enemy[1])), node
+        square = self.squares[node][found["square"]] if node is not None and "square" in found else None
+        return Hit(node=node, square=square), node
 
     def press(self, found: str) -> None:
         """Called by page.js on pointerdown. found: page.js's hit, as JSON. release() acts on the map that was shown
