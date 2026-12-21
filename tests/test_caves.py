@@ -24,6 +24,9 @@ def enemy_drawn(cave_map):
 def test_a_cave_is_shown_while_it_has_a_check_or_a_setting_makes_a_check_of_something_in_it(tracker):
     model = tracker.overworld.model
     caves_with_checks = {room.name for room in caves.ROOMS if room.checks}
+    # Every cave is shown until Hide Useless Caves is on
+    assert caves.rooms_shown(model) == tuple(caves.ROOMS)
+    tracker.set_option("hide_useless_caves", True)
     assert {room.name for room in caves.rooms_shown(model)} == caves_with_checks
     tracker.set_option("enemy_drop_mode", "underworld")
     caves_with_enemies = {room.name for room in caves.ROOMS if any(drop.kind == "enemy" and not drop.only_with_enemies_shuffled for drop in room.drops)}
@@ -33,6 +36,7 @@ def test_a_cave_is_shown_while_it_has_a_check_or_a_setting_makes_a_check_of_some
 
 def test_hide_cleared_icons_leaves_out_collected_checks_and_caves_with_nothing_left(tracker):
     cave_map = tracker.caves.model
+    tracker.set_option("hide_useless_caves", True)
     tracker.set_option("hide_cleared", True)
     (room,) = [room for room in caves.ROOMS if room.name == "Mimic Cave"]
     (chest,) = room.checks
@@ -119,6 +123,7 @@ def test_a_pot_is_judged_as_the_chest_in_its_cave_is(tracker):
 def test_hide_cleared_icons_leaves_out_a_cave_whose_enemies_all_drop_nothing(tracker):
     tracker.set_option("enemy_drop_mode", "underworld")
     tracker.set_option("enemy_shuffle", True)
+    tracker.set_option("hide_useless_caves", True)
     tracker.set_option("hide_cleared", True)
     model = tracker.overworld.model
     with_a_chest = {room.name for room in caves.ROOMS if room.checks}

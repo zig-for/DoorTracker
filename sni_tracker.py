@@ -242,6 +242,8 @@ class TrackerUI(Protocol):
 
     def drop_checks_read(self, tables: Mapping[str, bytes]) -> None: ...  # what seed_map.drop_checks gives
 
+    def room_entered(self, room: int) -> None: ...  # the game's number of the room the player is in
+
     def highlight_dungeon(self, name: str | None) -> None: ...
 
     def select_tab(self, name: str) -> None: ...
@@ -492,6 +494,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     ui.overworld.auto_entered(*came_in_at, int(data["entrance"], 16))
                     game.outside = None
                 ui.overworld.clear_player()
+                ui.room_entered(number_of(data["room"]))
                 game.came_out_by = None
                 game.cave_room = None if data["dungeon"] in dungeon_ids else number_of(data["room"])
 

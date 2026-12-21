@@ -171,9 +171,11 @@ LANDINGS = frozenset(door.entrance for room in ROOMS for door in room.doors if E
 
 
 def rooms_shown(overworld: Overworld) -> tuple[Room, ...]:
-    """Every room of each cave that has a check in one of its rooms, or a pot or an enemy that is a check in the
-    seed. With the Hide Cleared Icons setting on, only of the caves with one not done with: not collected, and not
-    an enemy of a kind that drops nothing."""
+    """Every room. With the Hide Useless Caves setting on, only those of each cave that has a check in one of its
+    rooms, or a pot or an enemy that is a check in the seed; and with the Hide Cleared Icons setting on as well, only
+    of the caves with one not done with: not collected, and not an enemy of a kind that drops nothing."""
+    if not overworld.settings["hide_useless_caves"]:
+        return tuple(ROOMS)
     drops, hide_cleared = overworld.drops, overworld.settings["hide_cleared"]
 
     def has_a_check_shown(room: Room) -> bool:

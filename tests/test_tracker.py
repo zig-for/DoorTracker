@@ -14,6 +14,7 @@ from data.doors_data import dark_tiles, default_one_way_connections, door_coordi
 from data.doors_sprite_data import REACHABLE
 from data.doors_sprite_data import dungeon_lobbies as sprite_lobbies
 from gui.Doors import link_sprite, seed_map
+from gui.Doors.kill_rooms import KILL_ROOMS_BY_SPRITE, PICKS
 from gui.Doors.checks import DROPS
 from gui.Doors.graph_model import THUMB
 from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, STARTING_ITEMS
@@ -739,6 +740,18 @@ def test_the_cheat_reads_the_seeds_map_out_of_the_rom(tracker, monkeypatch):
     assert ("Eastern Cannonball S", "Eastern Lobby Bridge N") in [(link.door, link.linked_door) for link in tracker.maps["Eastern_Palace"].model.door_links]
 
 
+def test_the_cheat_reads_the_kind_of_every_enemy_that_enemy_shuffle_changes(tracker, monkeypatch):
+    tile, door = door_facing("No")
+    here = (tile, door["x"], door["y"])
+    # An enemy of a kill room, of a kind the player can pick. The ROM has the original game's enemies
+    place, own_kind = next((place, kind) for place in KILL_ROOMS_BY_SPRITE if (kind := tracker.drops.kind_at(*place)) in PICKS)
+    tracker.set_option("enemy_shuffle", True)
+    assert tracker.drops.kind_at(*place) is None
+    tracker.cheat_wanted = True
+    play(tracker, monkeypatch, [("in a room", reading(*here)), ("still there", reading(*here))], rom=a_rom(VANILLA, default_one_way_connections))
+    assert tracker.drops.kind_at(*place) == own_kind
+
+
 def test_the_cheat_reads_what_every_entrance_outside_leads_to_and_the_medallions(tracker, monkeypatch):
     tracker.set_option("entrance_shuffle", "crossed")
     tile, door = door_facing("No")
@@ -814,6 +827,9 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
         collected=[("pot", pots[0].room, pots[0].mask)],
         drop_checks=[("pot", pot.room, pot.mask) for pot in chosen],
     )
+    # Not before the player has been in the room: until then they cannot know which
+    assert drops_left(tracker,room) == pots[1:]
+    tracker.room_entered(pots[0].room)
     assert drops_left(tracker,room) == [pots[2]]
     # Pottery is not what the counts go by now, and cannot be set
     assert not window.panels.controls["pottery_mode"].isEnabled()
@@ -821,9 +837,11 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     assert pots[0].name in tracker.tracker_data()["collected"]
     read_from_game = tracker.drops.tables
     tracker._clear_map()
-    # The table is gone with the map too, until the game's next reading gives it again
+    # The table is gone with the map too, and where the player has been, until the game's next reading gives them
+    # again
     assert drops_left(tracker,room) == pots
     tracker.drop_checks_read(read_from_game)
+    tracker.room_entered(pots[0].room)
     assert drops_left(tracker,room) == chosen
     # The table is kept with the map once the game is no longer read: saved in its file, and loaded from it
     tracker.connected = False
@@ -847,6 +865,7 @@ def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker
     tables = {name: bytearray(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}
     tables["pot"][switch.room * 2 : switch.room * 2 + 2] = switch.mask.to_bytes(2, "little")
     tracker.drop_checks_read(seed_map.drop_checks(tables))
+    tracker.room_entered(switch.room)
     assert drops_left(tracker,tile) == [switch]
 
 
@@ -857,9 +876,12 @@ def test_an_enemy_that_only_enemy_shuffle_can_make_drop_is_a_check_with_enemies_
     assert keese not in drops_left(tracker,tile)
     tracker.set_option("enemy_shuffle", True)
     assert keese in drops_left(tracker,tile)
-    # Once a game is read its table says, as of any other
+    # Once a game is read and the player has been in the room, its table says, as of any other
     tracker.drop_checks_read(seed_map.drop_checks({name: bytes(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}))
+    tracker.room_entered(keese.room)
     assert keese not in drops_left(tracker,tile)
+    # It keeps its square, as a check that is done with
+    assert tracker.drops.is_check(keese) and tracker.drops.is_cleared(keese.name)
 
 
 def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_earlier(tracker):
@@ -889,6 +911,7 @@ def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_ear
     # The randomizer set the second one's bit in the table of the enemies that are checks: where the first one's was
     assert int.from_bytes(read["enemy"][first.room * 2 : first.room * 2 + 2], "little") == first.mask
     tracker.drop_checks_read(seed_map.drop_checks(read))
+    tracker.room_entered(first.room)
     assert not tracker.drops.is_check(first) and tracker.drops.is_check(second)
     collected = {name: bytearray(size) for name, (_, size) in sni_tracker.check_addresses.items()}
     collected["enemy"][first.room * 2 : first.room * 2 + 2] = first.mask.to_bytes(2, "little")

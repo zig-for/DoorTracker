@@ -19,16 +19,42 @@ class SeedDrops:
         # ROM's table of which drops of that kind are checks, and "overlords". The tracker sets it: see
         # Tracker.game_drops
         self.tables: dict[str, bytes] | None = None
+        # The rooms the player has been in, by the game's number: the tables are gone by for these alone. Which of a
+        # room's pots and enemies are checks is not known to the player before they see the room. The tracker sets
+        # it, and keeps it with the map
+        self.rooms_entered: set[int] = set()
 
     def is_check(self, drop: Drop) -> bool:
         """Whether a pot or an enemy is a check in the seed. One with a key is in every seed. Any other is by the
-        game's tables once a game has been read for the map, and otherwise by the Pottery and Enemy Drops settings:
-        with Enemy Shuffle on, every enemy that the shuffle can make a check is one."""
+        game's tables once the player has been in its room in a game read for the map, and otherwise by the Pottery
+        and Enemy Drops settings: with Enemy Shuffle on, every enemy that the shuffle can make a check is one. One
+        that is_empty_in_game counts as a check too, with nothing to collect."""
         if drop.key is not None:
             return True
-        if self.tables is None:
-            return self.settings[COUNTED[drop.kind]] in drop.modes and (self.settings["enemy_shuffle"] or not drop.only_with_enemies_shuffled)
-        return bool(int.from_bytes(self.tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
+        tables = self._tables_for(drop)
+        if tables is None:
+            return self._is_check_by_settings(drop)
+        return self._is_check_in(tables, drop) or self.is_empty_in_game(drop)
+
+    def _tables_for(self, drop: Drop) -> dict[str, bytes] | None:
+        """The game's tables, if they are gone by for a pot or an enemy: see rooms_entered."""
+        return self.tables if drop.room in self.rooms_entered else None
+
+    def _is_check_by_settings(self, drop: Drop) -> bool:
+        return self.settings[COUNTED[drop.kind]] in drop.modes and (self.settings["enemy_shuffle"] or not drop.only_with_enemies_shuffled)
+
+    def _is_check_in(self, tables: dict[str, bytes], drop: Drop) -> bool:
+        """Whether the game's tables have a pot or an enemy as a check."""
+        return bool(int.from_bytes(tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
+
+    def is_empty_in_game(self, drop: Drop) -> bool:
+        """Whether an enemy that enemy shuffle changes, and that the settings would make a check, is none by the
+        game's tables: the shuffle put something there that drops nothing. It keeps its square, as a check that is
+        done with, so that the map shows the tracker has the enemy."""
+        tables = self._tables_for(drop)
+        if tables is None or drop.key is not None or drop.sprite is None or not self.is_kind_picked(*drop.sprite):
+            return False
+        return self._is_check_by_settings(drop) and not self._is_check_in(tables, drop)
 
     def mask(self, drop: Drop) -> int:
         """The bit of a pot or an enemy in its room's word of the game's tables, or 0 if it has none. An enemy's is
@@ -62,10 +88,10 @@ class SeedDrops:
         return kind is not None and not has_to_be_killed(kind)
 
     def drops_nothing(self, drop: Drop) -> bool:
-        """Whether an enemy is of a kind that drops nothing, which makes it no check. Not one with a key: enemy
-        shuffle puts a kind that drops where one is."""
+        """Whether an enemy is of a kind that drops nothing, or is_empty_in_game, which makes it no check. Not one
+        with a key: enemy shuffle puts a kind that drops where one is."""
         kind = self.kind_of(drop)
-        return drop.key is None and kind is not None and drops_nothing(kind)
+        return (drop.key is None and kind is not None and drops_nothing(kind)) or self.is_empty_in_game(drop)
 
     def has_item(self, drop: Drop) -> bool:
         """Whether a pot or an enemy is a check with something to collect: the dungeons' counts and the overworld

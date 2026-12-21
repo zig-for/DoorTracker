@@ -45,6 +45,7 @@ SHUFFLED_ENEMIES = frozenset(
 KINDS = ("chest", "prize")  # what is placed by data/new_location_data.py
 SMALL_KEY, BIG_KEY = "small key", "big key"  # Drop.key
 KEY_TAKEN = 0x0400  # the bit of a room's word of save data that the original game sets when the room's key is taken
+QUADRANTS_SEEN = 0x000F  # and the bits it sets for the quarters of the room that the player has been in
 
 
 class Check(NamedTuple):

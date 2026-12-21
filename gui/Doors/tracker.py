@@ -17,13 +17,13 @@ from data.doors_data import dungeon_lobbies, eg_tile_multiuse
 from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
 from gui.Doors import caves, drawing, hover, overworld, seed_settings, spoiler, style, view
-from gui.Doors.checks import DROPS_BY_NAME, KEY_TAKEN, checks
+from gui.Doors.checks import DROPS_BY_NAME, KEY_TAKEN, QUADRANTS_SEEN, SHUFFLED_ENEMIES, checks
 from gui.Doors.choices import CLEAR, ways_in
 from gui.Doors.graph_model import BossSpot, Edge, GraphModel, Link, TileState
 from gui.Doors.mouse import DungeonMouse, MapMouse
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
-from gui.Doors.kill_rooms import KILL_ROOMS
+from gui.Doors.kill_rooms import KILL_ROOMS, pick_for
 from gui.Doors.seed_drops import SeedDrops
 from gui.Doors.logic import (
     BEAT_AGAHNIM,
@@ -642,7 +642,7 @@ class OverworldMap:
 
     def option_changed(self, name: str) -> None:
         # The seed's settings: what the player can get to. COUNTED's: which pots and enemies are checks
-        if name in ("show_checks", "hide_cleared", "cave_lines", *seed_settings.DEFAULTS, *COUNTED.values()):
+        if name in ("show_checks", "hide_cleared", "hide_useless_caves", "cave_lines", *seed_settings.DEFAULTS, *COUNTED.values()):
             self.tracker.outside_changed()
 
     def save(self) -> dict[str, Any]:
@@ -942,6 +942,8 @@ class Tracker:
         data["seed"] = {name: self.settings[name] for name in seed_settings.DEFAULTS}
         if self.drops.tables is not None:
             data["drop_checks"] = {kind: bytes(table) for kind, table in self.drops.tables.items()}
+        if self.drops.rooms_entered:
+            data["rooms_entered"] = sorted(self.drops.rooms_entered)
         return data
 
     def tracker_file(self) -> str:
@@ -979,6 +981,9 @@ class Tracker:
         is_tables = isinstance(drop_checks, dict) and COUNTED.keys() <= drop_checks.keys() <= {*COUNTED, "overlords"} and all(isinstance(table, bytes) for table in drop_checks.values())
         if drop_checks is not None and not is_tables:
             raise ValueError(f"drop_checks: {drop_checks!r}")
+        rooms_entered = data.get("rooms_entered") or []
+        if not (isinstance(rooms_entered, list) and all(isinstance(room, int) for room in rooms_entered)):
+            raise ValueError(f"rooms_entered: {rooms_entered!r}")
         blank = Progress()
 
         self.seed_hash, self.progress.collected = data.get("seed_hash"), set(data.get("collected") or [])
@@ -994,6 +999,7 @@ class Tracker:
         self.progress.items = blank.items if items is None else frozenset(items) - OLD_ITEMS
         self.progress.small_keys = blank.small_keys if items is None else dict(keys or {})
         self._adopt_seed = self.cheat_wanted = False
+        self.drops.rooms_entered = set(rooms_entered)
         self._set_game_drops(drop_checks)
         for name, value in seed.items():
             if self.settings[name] != value:
@@ -1022,8 +1028,10 @@ class Tracker:
             self.overworld.clear()
 
     def _forget_game(self) -> None:
-        """Reset what came from the previous game: cheat_wanted, and the items and small keys."""
+        """Reset what came from the previous game: cheat_wanted, the rooms the player has been in, and the items and
+        small keys."""
         self.cheat_wanted = False
+        self._set_rooms_entered(set())
         blank = Progress()
         if (self.progress.items, self.progress.small_keys) != (blank.items, blank.small_keys):
             self.set_held(blank.items, blank.small_keys)
@@ -1395,6 +1403,12 @@ class Tracker:
             self._drop_options_changed()
             self.repaint_maps()
 
+    def _set_rooms_entered(self, rooms: set[int]) -> None:
+        if rooms != self.drops.rooms_entered:
+            self.drops.rooms_entered = rooms
+            self.repaint_maps()
+            self.save_later()
+
     def _drop_options_changed(self) -> None:
         """Show the Pottery and Enemy Drops controls again: what can_set gives for them may have changed."""
         for name in COUNTED.values():
@@ -1554,6 +1568,11 @@ class Tracker:
         drops.tables, with the map. Called on every reading of a game: see drops."""
         self._set_game_drops(dict(tables))
 
+    def room_entered(self, room: int) -> None:
+        """room: the game's number of the room the player is in. Called on every reading taken indoors."""
+        if room not in self.drops.rooms_entered:
+            self._set_rooms_entered(self.drops.rooms_entered | {room})
+
     def checks_read(self, memory: Mapping[str, bytes]) -> None:
         """memory: the latest reading of the game's save data, as table name -> bytes, keyed as in
         sni_tracker.check_addresses. It holds the flags of collected checks and the items held."""
@@ -1572,6 +1591,9 @@ class Tracker:
         if collected != self.progress.collected:
             # The game's state replaces checks that were clicked by hand
             self._set_collected(collected)
+        # The game marks a room once the player has left it. The room they are in is given by room_entered
+        seen = {room for room in range(len(memory["room"]) // 2) if word("room", room) & QUADRANTS_SEEN}
+        self._set_rooms_entered(self.drops.rooms_entered | seen)
         # Seed settings read from the game override the Seed panel
         for name, value in seed_settings.read(memory["items"]).items():
             if self.settings[name] != value:
@@ -1609,12 +1631,15 @@ class Tracker:
 
     def seed_map_read(self, seed: SeedMap) -> None:
         """Reveal the rooms and bosses that are waiting, from the seed's layout, and for the cheat what every entrance
-        outside leads to and which medallions open dungeons. See seed_map_wanted."""
+        outside leads to, which medallions open dungeons and the kind of every enemy. See seed_map_wanted."""
         self._show_rooms(self._rooms_for(), seed)
         if self.cheat_wanted:
             self.overworld.show_seed(seed.outside_interiors)
             for setting, medallion in seed.medallions.items():
                 self.set_option(setting, medallion)
+            # The kind of every enemy that enemy shuffle changes, as the player would pick it
+            self.progress.enemy_kinds |= {place: pick_for(kind) for place, kind in seed.enemy_kinds.items() if place in SHUFFLED_ENEMIES}
+            self.set_held(self.progress.items, self.progress.small_keys)
         # After the rooms, because revealing rooms can add a boss room
         for dungeon in self._bosses_for():
             dungeon.reveal_bosses(seed.bosses)

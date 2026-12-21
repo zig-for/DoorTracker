@@ -91,7 +91,8 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                 [
                     Option("show_all_doors", "All Doors"),
                     Option("show_checks", "Checks"),
-                    Option("hide_cleared", "Hide Cleared Icons", "Every map leaves out collected checks. The overworld leaves out found entrances with nothing left inside, and the Caves tab caves with nothing left"),
+                    Option("hide_cleared", "Hide Cleared Icons", "Every map leaves out collected checks. The overworld leaves out found entrances with nothing left inside"),
+                    Option("hide_useless_caves", "Hide Useless Caves", "The Caves tab leaves out caves with no checks, and with Hide Cleared Icons on, caves with none left"),
                     Option("cave_lines", "Connector Lines", "Hover: only those of the cave that the entrance under the mouse leads into", choices=CAVE_LINES),
                     Option("exit_preview", "Exit Preview", "Each entrance on a dungeon's map shows the surroundings of its door outside"),
                     Option("labels", "Labels"),
@@ -183,6 +184,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "show_all_doors": False,
     "show_checks": True,
     "hide_cleared": False,
+    "hide_useless_caves": False,
     "cave_lines": CAVE_LINES_ALWAYS,
     "exit_preview": True,
     "labels": True,

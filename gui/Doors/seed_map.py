@@ -103,6 +103,9 @@ MEDALLION_ADDRESSES = {"mire_medallion": 0x180022, "turtle_rock_medallion": 0x18
 # Door outside -> its number, and hole outside -> the first of the addresses its interior's number is written at
 OUTSIDE_DOOR_NUMBERS = {name: place for name, (place, *_rest) in door_addresses.items() if not isinstance(place, list)}
 OUTSIDE_HOLE_ADDRESSES = {name: place[0] for name, (place, *_rest) in door_addresses.items() if isinstance(place, list)}
+# Every room's list of sprites, up to the table of the pots that are checks: see DROP_CHECK_READS
+ENEMY_LISTS_AT, POT_CHECKS_AT = 0x288000, 0x28AA60
+ENEMY_LISTS_READ = (snes_to_pc(ENEMY_LISTS_AT), POT_CHECKS_AT - ENEMY_LISTS_AT)
 
 
 def _reads() -> dict[str, tuple[int, int]]:
@@ -124,6 +127,7 @@ def _reads() -> dict[str, tuple[int, int]]:
         **{setting: (address, 1) for setting, address in MEDALLION_ADDRESSES.items()},
         "outside_door_interiors": (OUTSIDE_DOOR_INTERIORS, max(OUTSIDE_DOOR_NUMBERS.values()) + 1),
         "outside_hole_interiors": (min(OUTSIDE_HOLE_ADDRESSES.values()), max(OUTSIDE_HOLE_ADDRESSES.values()) + 1 - min(OUTSIDE_HOLE_ADDRESSES.values())),
+        "enemy_lists": ENEMY_LISTS_READ,
     }
 
 
@@ -156,11 +160,11 @@ OWN_BOSSES = {tile_of(room): BOSS_SPRITES[int(get_uw_enemy_table().room_map[room
 # And every room's list of sprites, which write_sprite_data_to_rom writes one after another from ENEMY_LISTS_AT up to
 # the pots' table at most: an enemy's bit is its place among its room's sprites that are not overlords, and enemy
 # shuffle makes an overlord of each enemy it turns into a wallmaster
-ENEMY_LISTS_AT, ROOMS = 0x288000, 0x128
+ROOMS = 0x128
 DROP_CHECK_READS = {
-    "pot": (snes_to_pc(0x28AA60), ROOMS * 2),
+    "pot": (snes_to_pc(POT_CHECKS_AT), ROOMS * 2),
     "enemy": (snes_to_pc(0x28ACB0), ROOMS * 2),
-    "enemy_lists": (snes_to_pc(ENEMY_LISTS_AT), 0x28AA60 - ENEMY_LISTS_AT),
+    "enemy_lists": ENEMY_LISTS_READ,
 }
 OVERLORDS_WORD = 4  # bytes for each room in drop_checks' "overlords"
 
@@ -175,30 +179,52 @@ def drop_checks(read: Mapping[str, bytes | bytearray]) -> dict[str, bytes]:
     return kept if overlords is None else kept | {"overlords": overlords}
 
 
-def _overlords(lists: bytes) -> bytes | None:
-    """drop_checks' "overlords", from the rooms' lists of sprites as write_sprite_data_to_rom writes them: an empty
-    list, then for each room that has sprites a byte, its sprites and 0xFF. A sprite is two bytes of place and kind
-    of sprite, and one of which sprite it is; one that holds an item has three more bytes, the last 0xF8 or 0xF9.
-    None if the lists do not read as that."""
+def _sprite_lists(lists: bytes) -> dict[int, list[tuple[int, int]]] | None:
+    """Room -> (kind of sprite, which sprite it is) of each of its sprites, from the rooms' lists of sprites as
+    write_sprite_data_to_rom writes them: an empty list, then for each room that has sprites a byte, its sprites
+    and 0xFF. A sprite is two bytes of place and kind of sprite, and one of which sprite it is; one that holds an
+    item has three more bytes, the last 0xF8 or 0xF9. None if the lists do not read as that."""
     if lists[:2] != b"\x00\xff":
         return None
-    words, at = bytearray(ROOMS * OVERLORDS_WORD), 2
+    found: dict[int, list[tuple[int, int]]] = {}
+    at = 2
     for room in sorted(room for room in get_uw_enemy_table().room_map if room < ROOMS):
         at += 1
-        overlords = slot = 0
+        sprites = found[room] = []
         while at < len(lists) and lists[at] != 0xFF:
-            if at + 3 > len(lists) or slot == OVERLORDS_WORD * 8:
+            if at + 3 > len(lists):
                 return None
-            if (lists[at] >> 2 & 0x18) | lists[at + 1] >> 5 == SpriteType.Overlord:
-                overlords |= 1 << slot
-            at, slot = at + 3, slot + 1
+            sprites.append(((lists[at] >> 2 & 0x18) | lists[at + 1] >> 5, lists[at + 2]))
+            at += 3
             if at + 2 < len(lists) and lists[at] != 0xFF and lists[at + 2] in (0xF8, 0xF9):
                 at += 3
         if at >= len(lists):
             return None
         at += 1
+    return found
+
+
+def _overlords(lists: bytes) -> bytes | None:
+    """drop_checks' "overlords", from the rooms' lists of sprites. None if they do not read as _sprite_lists has
+    them, or a room has more sprites than a word has bits."""
+    rooms = _sprite_lists(lists)
+    if rooms is None or any(len(sprites) > OVERLORDS_WORD * 8 for sprites in rooms.values()):
+        return None
+    words = bytearray(ROOMS * OVERLORDS_WORD)
+    for room, sprites in rooms.items():
+        overlords = sum(1 << slot for slot, (sprite_type, _sprite) in enumerate(sprites) if sprite_type == SpriteType.Overlord)
         words[room * OVERLORDS_WORD : (room + 1) * OVERLORDS_WORD] = overlords.to_bytes(OVERLORDS_WORD, "little")
     return bytes(words)
+
+
+def enemy_kinds(lists: bytes) -> dict[tuple[int, int], int | None]:
+    """An enemy, by its room and its place in the room's list of sprites -> its kind in the seed, by the game's
+    number for it. None for an overlord. Empty if the lists do not read as _sprite_lists has them."""
+    return {
+        (room, slot): None if sprite_type == SpriteType.Overlord else sprite
+        for room, sprites in (_sprite_lists(lists) or {}).items()
+        for slot, (sprite_type, sprite) in enumerate(sprites)
+    }
 
 
 def next_reads(memory: Mapping[str, bytes]) -> dict[str, tuple[int, int]]:
@@ -240,6 +266,8 @@ class SeedMap:
     # The medallion that opens each of the two dungeons one opens, by the dungeon's setting. Empty where the seed was
     # not read from a ROM
     medallions: dict[str, str] = field(default_factory=dict)
+    # What enemy_kinds gives of the seed. Empty where the seed was not read from a ROM
+    enemy_kinds: dict[tuple[int, int], int | None] = field(default_factory=dict)
 
     def links(self, decoupled: bool) -> list[tuple[str, str]]:
         """The doors the seed joined, as (door, the door it leads to).
@@ -345,4 +373,5 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
     outside_interiors = {name: memory["outside_door_interiors"][number] for name, number in OUTSIDE_DOOR_NUMBERS.items()}
     outside_interiors |= {name: memory["outside_hole_interiors"][address - first_hole_address] for name, address in OUTSIDE_HOLE_ADDRESSES.items()}
     medallions = {setting: MEDALLIONS[memory[setting][0]] for setting in MEDALLION_ADDRESSES if memory[setting][0] < len(MEDALLIONS)}
-    return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory), outside_interiors, medallions)
+    kinds = enemy_kinds(memory["enemy_lists"])
+    return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory), outside_interiors, medallions, kinds)

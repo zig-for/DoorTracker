@@ -73,6 +73,15 @@ def _picks() -> list[str]:
 PICKS = _picks()
 
 
+_PICKS_BY_NUMBER = {int(EnemySprite[kind].value): pick for kind, pick in [*zip(PICKS, PICKS), *TWINS.items()]}
+
+
+def pick_for(sprite: int | None) -> str:
+    """What the player would pick for an enemy that a seed has as a kind: one of PICKS, or NA for a kind that is
+    none of them. sprite: the game's number for the kind, or None for no enemy."""
+    return _PICKS_BY_NUMBER.get(sprite, NA) if sprite is not None else NA
+
+
 def shown_as(room: int, kind: str) -> str | None:
     """The kind whose picture shows an enemy of a kind in a room. None for NA, which has no picture."""
     if kind == NA:
