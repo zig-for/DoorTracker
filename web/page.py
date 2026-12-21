@@ -393,7 +393,7 @@ class Page:
         )
 
     def _room(self, node: Node) -> dict:
-        model, settings = self.model, self.tracker.settings
+        model = self.model
         doors = [
             {
                 "name": dot.door,
@@ -420,7 +420,7 @@ class Page:
             "text": hover.node_text(model, node),
             "pinned": node in model.fixed,
             "keptExpanded": node in model.kept_expanded,
-            "checks": [self._check(check) for check in model.check_spots(node)] if settings["show_checks"] else [],
+            "checks": [self._check(check) for check in model.checks_drawn(node)],
             "doors": doors,
             "plates": self._plates(node),
             "counts": [

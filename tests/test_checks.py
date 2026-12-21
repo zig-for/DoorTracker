@@ -840,3 +840,12 @@ def test_a_check_is_named_on_hover_and_collected_by_clicking(window, app):
     assert page.status.text() == f"{name}   (collected)"
     QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=on_it)
     assert window.tracker.progress.collected == set()
+    # With Hide Cleared Icons on it has no square once collected, and with Checks off it has none at all
+    window.tracker.set_option("hide_cleared", True)
+    assert page.hit_at(At(on_it)).check == name
+    window.tracker.set_collected(name, True)
+    assert page.hit_at(At(on_it)).check is None
+    window.tracker.set_option("hide_cleared", False)
+    assert page.hit_at(At(on_it)).check == name
+    window.tracker.set_option("show_checks", False)
+    assert page.hit_at(At(on_it)).check is None

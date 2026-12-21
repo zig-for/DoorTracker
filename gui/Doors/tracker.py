@@ -806,6 +806,8 @@ class Tracker:
             for dungeon in self.maps.values():
                 dungeon.option_changed(name)
         self.overworld.option_changed(name)
+        if name in ("show_checks", "hide_cleared"):
+            self.ui.repaint_maps()  # which checks have a square, on every map
 
     def show(self, tab: str) -> None:
         """Called by the UI when it switches to a tab: a dungeon's, or the overworld's."""

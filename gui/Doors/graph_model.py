@@ -30,7 +30,7 @@ from data.worlds_data import World, dungeon_worlds
 from gui.Doors import layout, rooms, seed_settings
 from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGAHNIM_Y, BOSS_ROOMS, beating
 from gui.Doors.seed_map import OWN_BOSSES
-from gui.Doors.checks import BIG_KEY_DROPS, Drop, checks
+from gui.Doors.checks import BIG_KEY_DROPS, Drop, checks, is_check_drawn
 from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
@@ -2433,6 +2433,10 @@ class GraphModel:
                 kind = "big key" if name in BIG_KEY_DROPS else check["flags"][0][0]
                 spots.append(CheckSpot(name, (check["x"] / 512 - 0.5) * THUMB, (check["y"] / 512 - 0.5) * THUMB, kind))
         return spots
+
+    def checks_drawn(self, node: Node) -> list[CheckSpot]:
+        """Those of a node's checks that have a square: see is_check_drawn."""
+        return [spot for spot in self.check_spots(node) if is_check_drawn(spot.name, self.settings, self.progress.collected)]
 
     def _check_node(self, name: str) -> Node:
         """The part of its supertile a check is in: the one with a door of the check's region.

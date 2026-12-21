@@ -19,7 +19,7 @@ from typing import NamedTuple
 from data.interior_rooms import room_pieces
 from data.new_location_data import underworld_items
 from gui.Doors import drawing, hover, style
-from gui.Doors.checks import Drop
+from gui.Doors.checks import Drop, is_check_drawn
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckState, DoorState
 from gui.Doors.overworld import (
     CHARACTER_WIDTH,
@@ -188,12 +188,10 @@ ROOMS = _rooms()
 
 
 def checks_drawn(overworld: Overworld, room: Room) -> list[CaveCheck | Drop]:
-    """What has a check's square in a room: its checks, and its pots and enemies that are checks in the seed. With
-    the Hide Cleared Icons setting on, those collected have none."""
+    """What has a check's square in a room: those of its checks, and of its pots and enemies that are checks in the
+    seed, that is_check_drawn says have one."""
     checks = [*room.checks, *(drop for drop in room.drops if overworld.is_drop_check(drop))]
-    if overworld.settings["hide_cleared"]:
-        checks = [check for check in checks if check.name not in overworld.progress.collected]
-    return checks
+    return [check for check in checks if is_check_drawn(check.name, overworld.settings, overworld.progress.collected)]
 
 
 def rooms_shown(overworld: Overworld) -> tuple[Room, ...]:

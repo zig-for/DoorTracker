@@ -25,7 +25,7 @@ from typing import Any
 from data.interior_rooms import interior_doors, interior_rooms
 from data.new_location_data import darkworld_coordinates, darkworld_items, lightworld_coordinates, lightworld_items
 from gui.Doors import drawing, entrance_shuffle, hover, overworld_reach, seed_settings, style
-from gui.Doors.checks import CAVE_DROPS, Drop
+from gui.Doors.checks import CAVE_DROPS, Drop, is_check_drawn
 from gui.Doors.door_icons import ICON_ROWS
 from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, STARTING_HOUSE, UNSHUFFLED_TARGETS
 from gui.Doors.drawing import DoorLook
@@ -1170,12 +1170,8 @@ def entrances_drawn(overworld: Overworld) -> list[Entrance]:
 
 
 def checks_drawn(overworld: Overworld) -> list[Check]:
-    """The checks that have a square: all of them if the Checks setting is on, but for the collected ones with the
-    Hide Cleared Icons setting on."""
-    if not overworld.settings["show_checks"]:
-        return []
-    hide_cleared = overworld.settings["hide_cleared"]
-    return [check for check in CHECKS.values() if not (hide_cleared and check.name in overworld.progress.collected)]
+    """The checks that have a square: see is_check_drawn."""
+    return [check for check in CHECKS.values() if is_check_drawn(check.name, overworld.settings, overworld.progress.collected)]
 
 
 def markers(overworld: Overworld, under_mouse: Spot | None) -> list[Marker]:

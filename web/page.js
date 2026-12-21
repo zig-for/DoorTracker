@@ -101,8 +101,7 @@ globalThis.page = {
 function optionShown(name) {
   $("fps").hidden = !settings.show_fps;
   showItemsOpen(settings.show_items);
-  if (name === "show_checks") sceneStale = true;
-  else if (name === "show_repulsion") positionsStale = true;
+  if (name === "show_repulsion") positionsStale = true;
   else if (name === "mode") heldStale = true; // the mode decides which slots are shown
   redraw();
 }

@@ -43,7 +43,7 @@ from gui.Doors import drawing, hover, mouse, overworld, pictures, view
 from gui.Doors.drawing import BOSS_SIZE, COUNT_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM
-from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, EnemySpot, GraphModel
+from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, EnemySpot, GraphModel
 from gui.Doors.rooms import DUNGEON_BACKGROUNDS, MIRROR_ROUTE, EdgeKind, Node, Tile, supertile
 from gui.Doors.style import BACKGROUND, DOOR_RADIUS, DOOR_SELECTED, DOOR_STYLES, EDGE_FADED, PLAYER
 from gui.qt.items_panel import ItemsPanel, greyed, picture
@@ -538,7 +538,6 @@ class DoorsItem(QGraphicsItem):
         # What is on the node whatever the player holds. What goes by the items held is asked at each drawing,
         # as they change without the map being rebuilt: the colours, and which enemies are shown
         self.dots = page.model.door_dots(node)
-        self.checks = page.model.check_spots(node) if page.settings["show_checks"] else []
         self.bosses = page.model.boss_spots(node)
         self.setZValue(Z_DOORS)
         # Hit shape is the dots only
@@ -549,6 +548,11 @@ class DoorsItem(QGraphicsItem):
 
     def shape(self):
         return QPainterPath()
+
+    @property
+    def checks(self) -> list[CheckSpot]:
+        """The checks drawn here. Asked each time, as which are goes by the settings and by what is collected."""
+        return self.page.model.checks_drawn(self.node)
 
     @property
     def enemies(self) -> list[EnemySpot]:
@@ -1025,8 +1029,6 @@ class GraphPage(QWidget):
             self._place_items_panel()
         elif name == "mode":
             self.items_panel.show_mode(value)
-        elif name == "show_checks":
-            self.rebuild()
         elif name == "show_repulsion":
             if self._reach is not None:
                 self._reach.setVisible(value)

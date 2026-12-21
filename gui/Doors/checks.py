@@ -14,8 +14,9 @@ the randomizer's own pot or enemy table, numbered by the pot's or enemy's place 
 bit is listed for those as well, in case a version of the rom sets that instead.
 """
 
+from collections.abc import Container, Mapping
 from types import SimpleNamespace
-from typing import NamedTuple, TypedDict
+from typing import Any, NamedTuple, TypedDict
 
 from data.new_location_data import underworld_items
 from gui.Doors.randomizer import dungeon_regions
@@ -40,6 +41,12 @@ class Check(TypedDict):
     x: int  # position in the supertile, 0..512
     y: int
     flags: list[tuple[str, int, int]]
+
+
+def is_check_drawn(name: str, settings: Mapping[str, Any], collected: Container[str]) -> bool:
+    """Whether a check has its square on a map: with the Checks setting on, and not once it is collected with the
+    Hide Cleared Icons setting on. Every tab asks this, of its checks and of the pots and enemies that are checks."""
+    return bool(settings["show_checks"]) and not (settings["hide_cleared"] and name in collected)
 
 
 def pot_place(pot) -> tuple[int, int]:
