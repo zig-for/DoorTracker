@@ -76,8 +76,6 @@ class Enemy:
     number: int  # its place in the room's list of sprites
     x: int  # where it stands in the supertile, 0..512
     y: int
-    original: str  # its kind in the original game, or NA
-    picture: str  # the kind whose picture shows it there
 
 
 @dataclass(frozen=True)
@@ -91,11 +89,6 @@ class KillRoom:
     @property
     def tile(self) -> Tile:
         return tile_of(self.room)
-
-    @property
-    def middle(self) -> tuple[float, float]:
-        """The middle of where its enemies stand, in the supertile, 0..512."""
-        return sum(enemy.x for enemy in self.enemies) / len(self.enemies), sum(enemy.y for enemy in self.enemies) / len(self.enemies)
 
 
 def _shuffled(sprite) -> bool:
@@ -117,8 +110,7 @@ def _rooms() -> dict[str, KillRoom]:
             counts = not _STATS[sprite.kind].ignore_for_kill_room
             # One that neither counts nor can be changed never has to be killed: a statue that shoots
             if sprite.sub_type != SpriteType.Overlord and (counts or _shuffled(sprite)):
-                original = sprite.kind.name if counts else NA
-                enemies.append(Enemy(number, *sprite_place(sprite), original, shown_as(room, original) or original))
+                enemies.append(Enemy(number, *sprite_place(sprite)))
         # Not the caves, and not a room with none: it is listed for a seed with enemies' health shuffled
         if tile_of(room) in SUPERTILES and enemies:
             assert all(check in checks for check in opens.get("checks", ())), name
@@ -213,7 +205,7 @@ def clearing(name: str, kinds: tuple[str, ...], swordless: bool) -> Rule:
     room = KILL_ROOMS[name]
     pairs = []
     for enemy, kind in zip(room.enemies, kinds, strict=True):
-        if kind != NA and _has_to_be_killed(EnemySprite[kind]):
+        if has_to_be_killed(kind):
             # As enemy shuffle leaves it: where it was, with another kind
             sprite = _SPRITES[room.room][enemy.number].copy()
             sprite.kind = EnemySprite[kind]
@@ -224,13 +216,16 @@ def clearing(name: str, kinds: tuple[str, ...], swordless: bool) -> Rule:
     return _by_any_choice(lambda: EnemyLogic.defeat_rule_multiple(world, 1, pairs))
 
 
-def _has_to_be_killed(kind: EnemySprite) -> bool:
-    """Whether an enemy of a kind counts among those a kill room has to be cleared of. Not one that
-    get_challenge_rule in Rules.py leaves out, nor one that cannot be killed: a roller. Enemy shuffle puts none
-    of those where an enemy has to be killed, and the randomizer has no kill rule for them."""
-    requirement = _REQUIREMENTS.get((kind, 0))
+def has_to_be_killed(kind: str) -> bool:
+    """Whether an enemy of a kind counts among those a kill room has to be cleared of. Not NA, not a kind that
+    get_challenge_rule in Rules.py leaves out, and not one that cannot be killed: a roller. Enemy shuffle puts
+    none of those where an enemy has to be killed, and the randomizer has no kill rule for them."""
+    if kind == NA:
+        return False
+    sprite = EnemySprite[kind]
+    requirement = _REQUIREMENTS.get((sprite, 0))
     cannot_be_killed = requirement is not None and not isinstance(requirement, dict) and not requirement.killable
-    return not _STATS[kind].ignore_for_kill_room and not cannot_be_killed
+    return not _STATS[sprite].ignore_for_kill_room and not cannot_be_killed
 
 
 def _by_any_choice(make_rule: Callable[[], Any]) -> Rule:
@@ -266,15 +261,18 @@ def killing(room: int, slot: int, kind: str, swordless: bool) -> Rule:
     return _by_any_choice(lambda: EnemyLogic.defeat_rule_single(world, 1, sprite, _REGION))
 
 
-def kind_of(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> str | None:
-    """The kind of an enemy that can be a check. In a seed with enemies shuffled, what the player picked for it:
-    one of PICKS or NA, or None for one not picked. In any other seed, its kind in the original game. None for a
-    pot."""
-    if drop.kind != "enemy":
-        return None
+def kind_at(room: int, slot: int, settings: Mapping[str, Any], progress: Progress) -> str | None:
+    """The kind of the enemy at a place in a room's list of sprites, for a kill room's enemy and for one that is a
+    check alike. In a seed with enemies shuffled, what the player picked for it: one of PICKS or NA, or None for
+    one not picked. In any other seed, its kind in the original game."""
     if settings["enemy_shuffle"]:
-        return progress.enemy_kinds.get((drop.room, drop.slot))
-    return _SPRITES[drop.room][drop.slot].kind.name
+        return progress.enemy_kinds.get((room, slot))
+    return _SPRITES[room][slot].kind.name
+
+
+def kind_of(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> str | None:
+    """The kind of an enemy that can be a check: see kind_at. None for a pot."""
+    return kind_at(drop.room, drop.slot, settings, progress) if drop.kind == "enemy" else None
 
 
 def drops_nothing(kind: str) -> bool:

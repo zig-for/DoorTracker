@@ -8,7 +8,7 @@ from data.doors_sprite_data import REACHABLE, dungeon_lobbies
 from gui.Doors import drawing, kill_rooms, seed_settings
 from gui.Doors.checks import ENEMY_DROPS
 from gui.Doors.choices import CLEAR
-from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, CheckState, DoorState
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckState, DoorState
 from gui.Doors.kill_rooms import KILL_ROOMS, NA, PICKS, ROOMS_BY_TILE, clearing
 from gui.Doors.logic import SWORDLESS, holds
 from gui.Doors.rules import boss_rules
@@ -52,7 +52,7 @@ def test_a_kind_left_out_as_the_twin_of_another_takes_the_same_to_kill():
 
 def test_killing_a_rooms_enemies_takes_what_the_randomizer_says_it_does():
     def original(room):
-        return clearing(room, tuple(enemy.original for enemy in KILL_ROOMS[room].enemies), False)
+        return new_model("Ganons_Tower").kill_rule(room)
 
     assert original(ROOM) == "Bow"
     # A Terrorpin has to be flipped with the hammer, and a Stalfos Knight bombed
@@ -80,15 +80,18 @@ def test_a_kill_rooms_door_that_is_a_way_in_to_the_dungeon_takes_no_killing():
     assert model.door_state(way) is DoorState.LINKED
 
 
-def test_no_enemy_is_drawn_over_a_check():
+def test_an_enemys_square_is_where_it_stands_and_beside_the_square_of_the_key_it_drops():
     model = new_model("Ganons_Tower", enemy_shuffle=True)
     for tile in ROOMS_BY_TILE:
         model.add_tile(tile, has_been_lit=True)
-    apart = (ENEMY_SIZE + CHECK_SIZE) / 2
+    places = {(spot.room, spot.number): (spot.x, spot.y) for node in model.nodes() for spot in model.enemy_spots(node)}
+    room = KILL_ROOMS[ROOM]
+    red = room.enemies[0]
+    assert places[(ROOM, RED)] == ((red.x / 512 - 0.5) * THUMB, (red.y / 512 - 0.5) * THUMB)
     for node in model.nodes():
         for enemy in model.enemy_spots(node):
             for check in model.check_spots(node):
-                assert abs(enemy.x - check.x) >= apart or abs(enemy.y - check.y) >= apart, (enemy.room, check.name)
+                assert abs(enemy.x - check.x) >= CHECK_SIZE / 2 or abs(enemy.y - check.y) >= CHECK_SIZE / 2, (enemy.room, check.name)
 
 
 def test_a_click_on_an_enemy_beside_a_check_is_on_the_enemy_however_far_out_the_view_is(window, app):
@@ -252,7 +255,10 @@ def test_an_enemy_is_named_on_hover_and_its_kind_picked_by_clicking(window, app,
     page.fit_view()
     app.processEvents()
     node = next(n for n in page.model.nodes() if any(spot.room == ROOM for spot in page.model.enemy_spots(n)))
-    spot = next(spot for spot in page.model.enemy_spots(node) if (spot.room, spot.number) == (ROOM, RED))
+    # A green one: the red one stands under a door's dot
+    green = KILL_ROOMS[ROOM].enemies[1].number
+    sprite = (KILL_ROOMS[ROOM].room, green)
+    spot = next(spot for spot in page.model.enemy_spots(node) if (spot.room, spot.number) == (ROOM, green))
     x, y = page.model.pos[node]
     on_it = page.view.mapFromScene(QPointF(x + spot.x, y + spot.y))
     viewport = page.view.viewport()
@@ -268,21 +274,21 @@ def test_an_enemy_is_named_on_hover_and_its_kind_picked_by_clicking(window, app,
     monkeypatch.setattr(window, "pick_enemy", pick_enemy)
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=on_it)
     kinds = window.tracker.progress.enemy_kinds
-    assert kinds == {(KILL_ROOMS[ROOM].room, RED): NA}
+    assert kinds == {sprite: NA}
     page.set_hover(page.hit_at(At(on_it)))
     assert page.status.text() == f"{ROOM}: {NA}"
     QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=on_it)
     assert kinds == {}
 
     # In any other seed the enemy there is the original game's, which no click changes
-    window.tracker.set_enemy_kind(KILL_ROOMS[ROOM].room, RED, "Stalfos")
+    window.tracker.set_enemy_kind(*sprite, "Stalfos")
     window.tracker.set_option("enemy_shuffle", False)
     page.set_hover(page.hit_at(At(on_it)))
-    assert page.status.text() == f"{ROOM}: RedEyegoreMimic"
+    assert page.status.text() == f"{ROOM}: GreenEyegoreMimic"
     asked.clear()
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=on_it)
     QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=on_it)
-    assert not asked and kinds == {(KILL_ROOMS[ROOM].room, RED): "Stalfos"}
+    assert not asked and kinds == {sprite: "Stalfos"}
 
 
 def test_without_enemies_shuffled_the_original_enemies_that_cannot_be_killed_are_drawn():
@@ -290,13 +296,15 @@ def test_without_enemies_shuffled_the_original_enemies_that_cannot_be_killed_are
     model.add_tile(KILL_ROOMS[ROOM].tile, has_been_lit=True)
 
     def drawn():
-        return [(spot.kind, spot.picture) for node in model.nodes() for spot in model.enemy_spots(node) if spot.room == ROOM]
+        spots = [spot for node in model.nodes() for spot in model.enemy_spots(node) if spot.room == ROOM]
+        return [(spot.kind, drawing.enemy_square(model, spot).picture) for spot in spots]
 
     # The game draws the kind as a mimic in this room, and as an Eyegore in Eastern Palace
+    red, green = (("RedEyegoreMimic", drawing.Picture("enemy", "RedMimic")), ("GreenEyegoreMimic", drawing.Picture("enemy", "GreenMimic")))
     hold(model, frozenset({"Fighter Sword"}))
-    assert drawn() == [("RedEyegoreMimic", "RedMimic")]
+    assert drawn() == [red]
     hold(model, frozenset())
-    assert drawn() == [("RedEyegoreMimic", "RedMimic"), ("GreenEyegoreMimic", "GreenMimic"), ("GreenEyegoreMimic", "GreenMimic")]
+    assert drawn() == [red, green, green]
     hold(model, frozenset({"Bow"}))
     assert drawn() == []
 
@@ -310,7 +318,7 @@ def test_the_enemies_on_screen_change_when_the_items_held_do(window, app):
     node = next(n for n in page.model.nodes() if page.model.enemy_spots(n))
 
     def on_screen():
-        return [enemy.picture for enemy in page._doors[node].enemies]
+        return [page.map_tab.enemy_square(enemy).picture.name for enemy in page._doors[node].enemies]
 
     assert on_screen() == ["RedMimic", "GreenMimic", "GreenMimic"]
     window.tracker.set_held(frozenset({"Fighter Sword"}), {})

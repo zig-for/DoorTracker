@@ -42,7 +42,7 @@ from gui.Doors import drawing, hover, mouse, overworld, pictures
 from gui.Doors.drawing import BOSS_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, View
-from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, EnemySpot
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckSpot, EnemySpot
 from gui.Doors.room_map import DoorOutside, RoomMap
 from gui.Doors.rooms import MIRROR_ROUTE, EdgeKind, Node, Tile, supertile
 from gui.Doors.style import (
@@ -654,24 +654,29 @@ class DoorsItem(QGraphicsItem):
         # Checks are squares, under the door dots: green to find, red when the player's items do not get it,
         # hollow when the map does not lead to it yet, grey once collected
         for check in self.checks:
-            style = drawing.check_style(page.model, check)
-            draw_square(painter, check.x, check.y, CHECK_SIZE, style.fill, style.outline, 1.5)
-            # A key in a pot has a pot in its square, and one an enemy drops a key: fainter once collected. The
-            # square's colour shows through around them
-            shown = page.assets.pixmap_of(drawing.check_picture(check))
-            if shown is not None:
-                tall = drawing.check_picture_height(check.kind)
-                wide = tall * shown.width() / shown.height()
-                painter.setOpacity(drawing.check_picture_opacity(page.model, check))
-                draw_pixel_art(painter, QRectF(check.x - wide / 2, check.y - tall / 2, wide, tall), shown)
-                painter.setOpacity(1.0)
+            self._paint_square(painter, check.x, check.y, drawing.check_square(page.model, check))
+        # A kill room's enemies that are no check have squares too
+        for enemy in self.enemies:
+            self._paint_square(painter, enemy.x, enemy.y, page.map_tab.enemy_square(enemy))
         self._paint_plates(painter)
         for dot in self.dots:
             look = drawing.door_look(page.model, dot.door, dot.door == page.map_tab.selected_door)
             draw_dot(painter, dot.x, dot.y, drawing.under_mouse(look) if dot.door == page.hot_door else look)
 
+    def _paint_square(self, painter, x: float, y: float, square: drawing.Square) -> None:
+        """One square, centred on (x, y). Its picture is fainter once its check is collected, and the square's
+        colour shows through around it."""
+        draw_square(painter, x, y, CHECK_SIZE, square.fill, square.outline, 1.5)
+        shown = self.page.assets.pixmap_of(square.picture)
+        if shown is not None:
+            tall = square.picture_height
+            wide = tall * shown.width() / shown.height()
+            painter.setOpacity(square.picture_opacity)
+            draw_pixel_art(painter, QRectF(x - wide / 2, y - tall / 2, wide, tall), shown)
+            painter.setOpacity(1.0)
+
     def _paint_plates(self, painter) -> None:
-        """The node's bosses and kill room enemies."""
+        """The node's bosses."""
         page = self.page
         # A boss room's boss. Until the player has picked it, a skull with a question mark on the corner
         half = BOSS_SIZE / 2
@@ -689,11 +694,6 @@ class DoorsItem(QGraphicsItem):
                 for dx, dy, colour in ((0.5, 0.5, "black"), (-0.5, -0.5, "black"), (0.5, -0.5, "black"), (-0.5, 0.5, "black"), (0, 0, "white")):
                     painter.setPen(QColor(colour))
                     painter.drawText(corner.translated(dx, dy), Qt.AlignmentFlag.AlignCenter, "?")
-        # A kill room's enemies
-        for enemy in self.enemies:
-            # Its picture, or a question mark until it is picked. Nothing for one that need not be killed
-            shown = page.assets.pixmap_of(drawing.enemy_picture(enemy))
-            draw_plate(painter, enemy.x, enemy.y, ENEMY_SIZE, page.map_tab.enemy_plate(enemy), shown)
 
 
 class PlayerItem(QGraphicsItem):
@@ -1308,15 +1308,16 @@ class GraphPage(QWidget):
         node = hit.node if hit.edge is None else self.node_at(scene_pos)
         if node is not None and node in self._doors:
             x, y = self.model.pos[node]
-            # Plates are tested before checks. They are drawn over the checks, and when zoomed out a check's hit area
-            # is larger than its square, so it can overlap a plate. Of each kind the last drawn is on top
-            for enemy in reversed(self._doors[node].enemies):
-                if abs(scene_pos.x() - x - enemy.x) <= ENEMY_SIZE / 2 and abs(scene_pos.y() - y - enemy.y) <= ENEMY_SIZE / 2:
-                    return Hit(node=node, enemy=(enemy.room, enemy.number))
+            # Plates are tested before squares. They are drawn over them, and when zoomed out a square's hit area
+            # is larger than the square, so it can overlap a plate. Of each kind the last drawn is on top
             for boss in reversed(self._doors[node].bosses):
                 if abs(scene_pos.x() - x - boss.x) <= BOSS_SIZE / 2 and abs(scene_pos.y() - y - boss.y) <= BOSS_SIZE / 2:
                     return Hit(node=node, boss=boss.tile)
             reach = max(CHECK_SIZE / 2, 5 / self.view.zoom())
+            # The enemies' squares are drawn after the checks'
+            for enemy in reversed(self._doors[node].enemies):
+                if abs(scene_pos.x() - x - enemy.x) <= reach and abs(scene_pos.y() - y - enemy.y) <= reach:
+                    return Hit(node=node, enemy=(enemy.room, enemy.number))
             for check in reversed(self._doors[node].checks):
                 if abs(scene_pos.x() - x - check.x) <= reach and abs(scene_pos.y() - y - check.y) <= reach:
                     return Hit(node=node, check=check.name)

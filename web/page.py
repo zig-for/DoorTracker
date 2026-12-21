@@ -20,7 +20,7 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import caves, drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
 from gui.Doors.choices import CLEAR, ENEMY_CHOICES, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
-from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, Edge
 from gui.Doors.kill_rooms import PICKS
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import BIG_KEYS, hearts_held
@@ -425,7 +425,7 @@ class Page:
             "text": model.node_text(node),
             "pinned": node in model.fixed,
             "keptExpanded": node in model.kept_expanded,
-            "checks": [self._check(check) for check in model.checks_drawn(node)],
+            "squares": self._squares(node),
             "doors": doors,
             "plates": self._plates(node),
         }
@@ -439,22 +439,35 @@ class Page:
         box = drawing.door_outside_box(outside)
         return {**dataclasses.asdict(box), "entrance": outside.entrance, "surroundings": overworld.preview_in_world_file(outside.surroundings)}
 
-    def _check(self, check: CheckSpot) -> dict:
-        look = drawing.check_style(self.model, check)
-        return {
-            "name": check.name,
-            "x": check.x,
-            "y": check.y,
-            "fill": look.fill,
-            "edge": look.outline,
-            "picture": picture_path(drawing.check_picture(check)),
-            "pictureHeight": drawing.check_picture_height(check.kind),
-            "pictureOpacity": drawing.check_picture_opacity(self.model, check),
-            "text": hover.check_text(self.model.progress, check.name),
-        }
+    def _squares(self, node: Node) -> list[dict]:
+        """The squares on a node, in the order they are drawn: its checks, with their name, then its kill rooms'
+        enemies that are no check, with their kill room and number as "enemy"."""
+        model = self.model
+
+        def square(x: float, y: float, look: drawing.Square, text: str) -> dict:
+            return {
+                "x": x,
+                "y": y,
+                "fill": look.fill,
+                "edge": look.outline,
+                "picture": picture_path(look.picture),
+                "pictureHeight": look.picture_height,
+                "pictureOpacity": look.picture_opacity,
+                "text": text,
+            }
+
+        checks = [
+            {"name": check.name, **square(check.x, check.y, drawing.check_square(model, check), hover.check_text(model.progress, check.name))}
+            for check in model.checks_drawn(node)
+        ]
+        enemies = [
+            {"enemy": [enemy.room, enemy.number], **square(enemy.x, enemy.y, self.map.enemy_square(enemy), hover.enemy_text(enemy))}
+            for enemy in model.enemy_spots(node)
+        ]
+        return checks + enemies
 
     def _plates(self, node: Node) -> list[dict]:
-        """The plates on a node: its bosses and its kill room enemies."""
+        """The plates on a node: its bosses."""
         model, plates = self.model, []
         for boss in model.boss_spots(node):
             fill, edge = self.map.boss_plate(boss)
@@ -470,20 +483,6 @@ class Page:
                     "picture": picture_path(drawing.boss_picture(boss)),
                     "pictureOpacity": drawing.boss_picture_opacity(model.progress, boss),
                     "unpicked": not boss.boss,
-                }
-            )
-        for enemy in model.enemy_spots(node):
-            fill, edge = self.map.enemy_plate(enemy)
-            plates.append(
-                {
-                    "enemy": [enemy.room, enemy.number],
-                    "text": hover.enemy_text(enemy),
-                    "x": enemy.x,
-                    "y": enemy.y,
-                    "size": ENEMY_SIZE,
-                    "fill": fill,
-                    "edge": edge,
-                    "picture": picture_path(drawing.enemy_picture(enemy)),
                 }
             )
         return plates

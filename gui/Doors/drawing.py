@@ -8,13 +8,13 @@ import math
 from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 
-from data.doors_sprite_data import POT, REACHABLE
+from data.doors_sprite_data import POT
 from gui.Doors import style
 from gui.Doors.bosses import AGAHNIM
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, EnemySpot, GraphModel
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.checks import DROPS_BY_NAME
-from gui.Doors.kill_rooms import NA, shown_as
+from gui.Doors.kill_rooms import KILL_ROOMS, has_to_be_killed, shown_as
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
 from gui.Doors.room_map import CheckSpot, DoorOutside, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
@@ -47,14 +47,26 @@ class Picture:
 
 SKULL_ICON, POT_ICON = Picture("icon", "Skull"), Picture("icon", POT)
 COUNT_PICTURES = {"enemy": SKULL_ICON, "pot": POT_ICON}  # Drop.kind -> picture, for the overworld's counts
-# CheckSpot.kind -> the picture in the check's square
+# CheckSpot.kind -> the picture in the check's square. An "enemy drop" has the enemy's: see enemy_kind_picture
 CHECK_PICTURES = {
     "pot": POT_ICON,
     "enemy": Picture("item", SMALL_KEY_PICTURE),
     "big key": Picture("item", BIG_KEY_PICTURE),
     "pot drop": POT_ICON,
-    "enemy drop": SKULL_ICON,
 }
+ENEMY_DROP = "enemy drop"  # the CheckSpot.kind of an enemy that the seed makes a check of
+
+
+@dataclass(frozen=True)
+class Square:
+    """What the UIs draw for a check and for a kill room's enemy: a square CHECK_SIZE a side, and a picture in it
+    that the square's fill shows around."""
+
+    fill: str
+    outline: str
+    picture: Picture | None
+    picture_height: float  # world units
+    picture_opacity: float
 
 
 @dataclass(frozen=True)
@@ -364,12 +376,36 @@ def check_picture_height(kind: str) -> float:
 
 
 def check_picture(check: CheckSpot) -> Picture | None:
-    """The picture in a check's square: by its kind, or of the enemy it is once that is known. None for a kind that
-    has none, and for an enemy that has none."""
-    if check.enemy is not None:
-        shown = shown_as(DROPS_BY_NAME[check.name].room, check.enemy)
-        return Picture("enemy", shown) if shown else None
+    """The picture in a check's square: by its kind, or of the enemy it is. None for a kind that has none."""
+    if check.kind == ENEMY_DROP:
+        return enemy_kind_picture(DROPS_BY_NAME[check.name].room, check.enemy)
     return CHECK_PICTURES.get(check.kind)
+
+
+def enemy_kind_picture(room: int, kind: str | None) -> Picture | None:
+    """The picture of an enemy in a room, for the square of one that is a check and of a kill room's alike. A skull
+    while its kind is not known. None for N/A.
+
+    room: the game's number for the room. kind: as kill_rooms.kind_of has it."""
+    if kind is None:
+        return SKULL_ICON
+    shown = shown_as(room, kind)
+    return Picture("enemy", shown) if shown else None
+
+
+def check_square(model: RoomMap, check: CheckSpot) -> Square:
+    look = check_style(model, check)
+    return Square(look.fill, look.outline, check_picture(check), check_picture_height(check.kind), check_picture_opacity(model, check))
+
+
+def enemy_square(model: GraphModel, enemy: EnemySpot) -> Square:
+    """The square of a kill room's enemy. Red while the enemy is in model.unkilled(enemy.room). One that need not
+    be killed has the PLATE_NA fill."""
+    killed = enemy.number not in model.unkilled(enemy.room)
+    needs_no_killing = enemy.kind is not None and not has_to_be_killed(enemy.kind)
+    fill = style.PLATE_NA if needs_no_killing else style.PLATE if killed else style.PLATE_BLOCKED
+    picture = enemy_kind_picture(KILL_ROOMS[enemy.room].room, enemy.kind)
+    return Square(fill, style.OUTLINE if killed else style.BLOCKED, picture, check_picture_height(ENEMY_DROP), 1.0)
 
 
 def boss_picture(boss: BossSpot) -> Picture:
@@ -388,22 +424,6 @@ def is_beaten_agahnim(progress: Progress, boss: BossSpot) -> bool:
     return boss.boss == AGAHNIM and BEAT_AGAHNIM in progress.items
 
 
-def enemy_picture(enemy: EnemySpot) -> Picture | None:
-    """A kill room enemy's picture. While its kind is not set, Picture("icon", REACHABLE), which the UIs draw as "?".
-    None if its kind has no picture (N/A)."""
-    if enemy.picture:
-        return Picture("enemy", enemy.picture)
-    return Picture("icon", REACHABLE) if enemy.kind is None else None
-
-
 def boss_plate(model: GraphModel, boss: BossSpot) -> tuple[str, str]:
     """(fill, edge) colours of a boss's plate. Red while the player's items cannot beat the boss."""
     return (style.PLATE, style.OUTLINE) if model.can_beat_boss(boss.tile) else (style.PLATE_BLOCKED, style.BLOCKED)
-
-
-def enemy_plate(model: GraphModel, enemy: EnemySpot) -> tuple[str, str]:
-    """(fill, edge) colours of a kill room enemy's plate. Red while the enemy is in model.unkilled(enemy.room). An
-    enemy set to N/A has the PLATE_NA fill."""
-    killed = enemy.number not in model.unkilled(enemy.room)
-    fill = style.PLATE_NA if enemy.kind == NA else style.PLATE if killed else style.PLATE_BLOCKED
-    return fill, style.OUTLINE if killed else style.BLOCKED

@@ -433,7 +433,7 @@ function inPolygon(corners, x, y) {
   return sides.every((side) => side >= 0) || sides.every((side) => side <= 0);
 }
 
-// Draws the plate of a boss or of a kill room enemy, centred on (x, y)
+// Draws the plate of a boss, centred on (x, y)
 function drawPlate(plate, x, y) {
   drawSquare(x, y, plate.size, plate.fill, plate.edge, 1);
   const image = plate.picture && picture(plate.picture);
@@ -444,22 +444,22 @@ function drawPlate(plate, x, y) {
     context.drawImage(image, x - wide / 2, y - tall / 2, wide, tall);
     context.globalAlpha = 1;
   }
-  // "?" for an unset boss goes on the skull's corner. For an unset enemy it is drawn instead of a picture
+  // "?" for an unset boss goes on the skull's corner
   if (plate.unpicked) drawText("?", x + plate.size / 2 - 3, y - plate.size / 2 + 3.5, 7, "white", "center", 1.5);
-  else if (plate.picture === null) drawText("?", x, y + 0.5, 7, "#111", "center");
 }
 
 function drawDoorsAndChecks() {
   context.imageSmoothingEnabled = false;
   scene.rooms.forEach((room, number) => {
     const [cx, cy] = positions.rooms[number];
-    for (const check of room.checks) {
-      drawSquare(cx + check.x, cy + check.y, scene.checkSize, check.fill, check.edge, 1.5);
-      const image = check.picture && picture(check.picture);
+    // The squares of the checks and of the kill rooms' enemies
+    for (const square of room.squares) {
+      drawSquare(cx + square.x, cy + square.y, scene.checkSize, square.fill, square.edge, 1.5);
+      const image = square.picture && picture(square.picture);
       if (image) {
-        const tall = check.pictureHeight, wide = tall * image.naturalWidth / image.naturalHeight;
-        context.globalAlpha = check.pictureOpacity;
-        context.drawImage(image, cx + check.x - wide / 2, cy + check.y - tall / 2, wide, tall);
+        const tall = square.pictureHeight, wide = tall * image.naturalWidth / image.naturalHeight;
+        context.globalAlpha = square.pictureOpacity;
+        context.drawImage(image, cx + square.x - wide / 2, cy + square.y - tall / 2, wide, tall);
         context.globalAlpha = 1;
       }
     }
@@ -844,9 +844,9 @@ function worldPoint([left, top]) {
   return [(left - canvas.clientWidth / 2) / zoom + x, (top - canvas.clientHeight / 2) / zoom + y];
 }
 
-// The topmost thing at a canvas point: {text, room, and at most one of icon, door, plate, check and link}.
-// icon and plate are objects from the scene. door and check are names. room and link are indexes into scene.rooms and
-// scene.links
+// The topmost thing at a canvas point: {text, room, and at most one of icon, door, plate, check, enemy and link}.
+// icon and plate are objects from the scene. door and check are names, and enemy is a kill room's enemy as its
+// square has it. room and link are indexes into scene.rooms and scene.links
 function hitAt(point) {
   const [x, y] = worldPoint(point), { zoom } = cameras[shown];
   const icon = scene.icons.findLast((icon) => {
@@ -871,13 +871,13 @@ function hitAt(point) {
   });
   if (doorHit) return doorHit;
   for (let number = scene.rooms.length - 1; number >= 0; number--) {
-    const [cx, cy] = positions.rooms[number], { checks, plates } = scene.rooms[number];
+    const [cx, cy] = positions.rooms[number], { squares, plates } = scene.rooms[number];
     const within = (thing, reach) => Math.abs(cx + thing.x - x) <= reach && Math.abs(cy + thing.y - y) <= reach;
     // The last drawn is on top
     const plate = plates.findLast((plate) => within(plate, plate.size / 2));
     if (plate) return { plate, room: number, text: plate.text };
-    const check = checks.findLast((check) => within(check, Math.max(scene.checkSize / 2, 5 / zoom)));
-    if (check) return { check: check.name, room: number, text: check.text };
+    const square = squares.findLast((square) => within(square, Math.max(scene.checkSize / 2, 5 / zoom)));
+    if (square) return { check: square.name, enemy: square.enemy, room: number, text: square.text };
   }
 
   const roomNumber = scene.rooms.findLastIndex(({ pieces }, number) => {
@@ -898,7 +898,7 @@ function hitAt(point) {
 
 // Serialises a hitAt result for page.py's Page._hit
 const found = (hit) => JSON.stringify({
-  icon: hit.icon?.door, door: hit.door, link: hit.link, boss: hit.plate?.boss, enemy: hit.plate?.enemy, check: hit.check, room: hit.room,
+  icon: hit.icon?.door, door: hit.door, link: hit.link, boss: hit.plate?.boss, enemy: hit.enemy, check: hit.check, room: hit.room,
 });
 
 function updateHover() {

@@ -34,7 +34,7 @@ from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGA
 from gui.Doors.seed_map import OWN_BOSSES
 from gui.Doors.checks import BIG_KEY_DROPS, DROPS, DROPS_BY_NAME, ENEMY_DROPS, Drop, checks
 from gui.Doors.options import is_drop_check
-from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing, drops_nothing, kind_of, killing, shown_as
+from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, NA, ROOMS_BY_TILE, clearing, drops_nothing, has_to_be_killed, kind_at, kind_of, killing
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
 from gui.Doors.rules import (
@@ -98,9 +98,7 @@ for _name, _check in checks.items():
 
 # Geometry, in world units (canvas pixels at zoom 1.0)
 THUMB = 128  # supertile thumbnail edge
-CHECK_SIZE = 9.0  # side of a check's square, world units
-ENEMY_SIZE = 8.0  # side of one of a kill room's enemies, world units
-ENEMIES_ACROSS = 5  # the most of them in a row
+CHECK_SIZE = 9.0  # side of the square of a check and of a kill room's enemy, world units
 COMPACT_W = 104  # pass-through tiles collapse to a pill
 COMPACT_H = 26
 JOIN_GAP = 4  # gap between joined rooms
@@ -184,7 +182,6 @@ class EnemySpot:
     room: str  # the kill room, in gui/Doors/kill_rooms.py
     number: int  # the enemy's place in the room's list of sprites
     kind: str | None  # its kind, or NA; None for one not yet picked, in a seed with enemies shuffled
-    picture: str | None  # the kind whose picture shows it, where it has a kind
     x: float  # relative to the node's centre, world units
     y: float
 
@@ -199,27 +196,6 @@ class CheckCounts:
     out_of_logic: int  # the rest
     open_doors: int  # doors and holes on the map that are not linked to anything yet, and the player can go out by
 
-
-def plate_places(count: int, x: float, y: float, checks: Sequence[CheckSpot]) -> list[tuple[float, float]]:
-    """Where the middles of this many of a kill room's enemies are drawn, relative to the node's centre: in rows
-    centred on (x, y), kept inside the supertile and off the checks' squares.
-
-    An enemy that drops a key stands where its check is drawn. The rows go above or below the checks in their
-    way, whichever is nearer.
-    """
-    wide, tall = min(count, ENEMIES_ACROSS) * ENEMY_SIZE, -(-count // ENEMIES_ACROSS) * ENEMY_SIZE
-    edge = THUMB / 2 - 2
-    left = min(max(x - wide / 2, -edge), edge - wide)
-    top = min(max(y - tall / 2, -edge), edge - tall)
-    reach = CHECK_SIZE / 2
-
-    def covered(top: float) -> bool:
-        return any(left - reach < check.x < left + wide + reach and top - reach < check.y < top + tall + reach for check in checks)
-
-    if covered(top):
-        clear = [at for check in checks for at in (check.y + reach, check.y - reach - tall) if -edge <= at <= edge - tall and not covered(at)]
-        top = min(clear, key=lambda at: abs(at - top), default=top)
-    return [(left + (place % ENEMIES_ACROSS + 0.5) * ENEMY_SIZE, top + (place // ENEMIES_ACROSS + 0.5) * ENEMY_SIZE) for place in range(count)]
 
 
 def regions_at(name: str) -> list[str]:
@@ -2278,12 +2254,9 @@ class GraphModel(RoomMap):
         self._find_reach()
 
     def enemy_kinds(self, room: str) -> list[str | None]:
-        """The kind of each of a kill room's enemies, in their order, or NA: the original game's, or in a seed
-        with enemies shuffled as the player picked it (progress.enemy_kinds), and None until they have."""
+        """The kind of each of a kill room's enemies, in their order: see kill_rooms.kind_at."""
         kill_room = KILL_ROOMS[room]
-        if not self.enemy_shuffle:
-            return [enemy.original for enemy in kill_room.enemies]
-        return [self.progress.enemy_kinds.get((kill_room.room, enemy.number)) for enemy in kill_room.enemies]
+        return [kind_at(kill_room.room, enemy.number, self.settings, self.progress) for enemy in kill_room.enemies]
 
     def kill_rule(self, room: str) -> Rule:
         """What killing a kill room's enemies takes. One not known could be anything: it is taken as one that
@@ -2341,7 +2314,7 @@ class GraphModel(RoomMap):
         if holds(self.kill_rule(room), self._held, self._reachable):
             return set()
         enemies = KILL_ROOMS[room].enemies
-        counted = [(place, enemy.number, kind) for place, (enemy, kind) in enumerate(zip(enemies, self.enemy_kinds(room))) if kind not in (None, NA)]
+        counted = [(place, enemy.number, kind) for place, (enemy, kind) in enumerate(zip(enemies, self.enemy_kinds(room))) if kind is not None and has_to_be_killed(kind)]
         alone = set()
         for place, number, kind in counted:
             only = tuple(kind if at == place else NA for at in range(len(enemies)))
@@ -2354,30 +2327,32 @@ class GraphModel(RoomMap):
         return self._unkilled[room]
 
     def enemy_spots(self, node: Node) -> list[EnemySpot]:
-        """The enemies drawn on a node, for each kill room on it. In a seed with enemies shuffled, every one; in
-        any other, those the player's items do not kill. None on a pill, or on a dark room not yet seen lit."""
+        """The enemies of the kill rooms on a node that have a square of their own, each where it stands. In a
+        seed with enemies shuffled, every one; in any other, those the player's items do not kill. Not one that
+        has a square as a check, which shows it. None on a pill, or on a dark room not yet seen lit."""
         if node in self.compact or self.is_hidden_dark(node.tile):
             return []
         split = self.rooms.part_count(node.tile) > 1
-        checks = self.check_spots(node)
-        squares = {spot.name for spot in self.checks_drawn(node)}
+        checks = self.checks_drawn(node)
+        squares = {spot.name for spot in checks}
+        reach = CHECK_SIZE / 2
         spots = []
         for name in ROOMS_BY_TILE.get(node.tile, ()):
             room = KILL_ROOMS[name]
-            x, y = room.middle
-            if split and self.player_node(node.tile, x, y) != node:
-                continue
-            shown = []
             for enemy, kind in zip(room.enemies, self.enemy_kinds(name)):
-                if self.enemy_shuffle:
-                    # One that has a square as a check is picked there, and the square shows its kind
-                    drop = ENEMY_DROPS.get((room.room, enemy.number))
-                    if drop is None or drop.name not in squares:
-                        shown.append((enemy.number, kind, kind and shown_as(room.room, kind)))
-                elif enemy.number in self._unkilled[name]:
-                    shown.append((enemy.number, kind, enemy.picture))
-            places = plate_places(len(shown), (x / 512 - 0.5) * THUMB, (y / 512 - 0.5) * THUMB, checks)
-            spots += [EnemySpot(name, number, kind, picture, *place) for (number, kind, picture), place in zip(shown, places)]
+                drop = ENEMY_DROPS.get((room.room, enemy.number))
+                if drop is not None and drop.name in squares:
+                    continue
+                if not self.enemy_shuffle and enemy.number not in self._unkilled[name]:
+                    continue
+                # In a split supertile each is on the part it is drawn in
+                if split and self.player_node(node.tile, enemy.x, enemy.y) != node:
+                    continue
+                x, y = (enemy.x / 512 - 0.5) * THUMB, (enemy.y / 512 - 0.5) * THUMB
+                # One that drops a key stands where the key's square is: it goes beside that
+                if any(abs(check.x - x) < reach and abs(check.y - y) < reach for check in checks):
+                    x += CHECK_SIZE
+                spots.append(EnemySpot(name, enemy.number, kind, x, y))
         return spots
 
     def check_spots(self, node: Node) -> list[CheckSpot]:

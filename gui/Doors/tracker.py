@@ -264,8 +264,8 @@ class MapTab[Model: RoomMap, Mouse: MapMouse]:
         """(fill, edge) colours of a boss's plate."""
         raise NotImplementedError
 
-    def enemy_plate(self, enemy: EnemySpot) -> tuple[str, str]:
-        """(fill, edge) colours of a kill room enemy's plate."""
+    def enemy_square(self, enemy: EnemySpot) -> drawing.Square:
+        """The square of a kill room's enemy."""
         raise NotImplementedError
 
 
@@ -329,8 +329,8 @@ class DungeonMap(MapTab[GraphModel, DungeonMouse]):
     def boss_plate(self, boss: BossSpot) -> tuple[str, str]:
         return drawing.boss_plate(self.model, boss)
 
-    def enemy_plate(self, enemy: EnemySpot) -> tuple[str, str]:
-        return drawing.enemy_plate(self.model, enemy)
+    def enemy_square(self, enemy: EnemySpot) -> drawing.Square:
+        return drawing.enemy_square(self.model, enemy)
 
     def changed(self) -> None:
         self.tracker.ui.map_changed(self.name)
