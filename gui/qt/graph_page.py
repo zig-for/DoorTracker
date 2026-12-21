@@ -42,7 +42,7 @@ from gui.Doors import drawing, hover, mouse, overworld, pictures
 from gui.Doors.drawing import BOSS_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, View
-from gui.Doors.graph_model import CHECK_SIZE, THUMB, CheckSpot
+from gui.Doors.graph_model import CHECK_SIZE, THUMB, WORLD_UNITS_PER_PIXEL, CheckSpot
 from gui.Doors.room_map import DoorOutside, RoomMap
 from gui.Doors.rooms import MIRROR_ROUTE, EdgeKind, Node, Tile, supertile
 from gui.Doors.style import (
@@ -661,7 +661,7 @@ class DoorsItem(QGraphicsItem):
         draw_square(painter, x, y, CHECK_SIZE, square.fill, square.outline, 1.5)
         shown = self.page.assets.pixmap_of(square.picture)
         if shown is not None:
-            tall = square.picture_height
+            tall = shown.height() * WORLD_UNITS_PER_PIXEL if square.picture_height is None else square.picture_height
             wide = tall * shown.width() / shown.height()
             painter.setOpacity(square.picture_opacity)
             draw_pixel_art(painter, QRectF(x - wide / 2, y - tall / 2, wide, tall), shown)

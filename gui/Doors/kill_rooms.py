@@ -34,6 +34,15 @@ from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa
 # One for each of PICKS, by its name. The game draws some kinds from either of two sheets of graphics, whichever
 # the room has, and they look different on each: the picture of one of those is half of each look
 PICTURES = Path(__file__).parent.parent.parent / "data" / "enemies"
+# The kinds whose picture is too long and thin to make out in the enemy picker. Each has a square one for it as
+# well, in PICTURES / "icons"
+KINDS_WITH_PICKER_ICON = frozenset({"RollerVerticalUp", "RollerVerticalDown", "RollerHorizontalLeft", "RollerHorizontalRight"})
+
+
+def picker_picture(kind: str) -> str:
+    """The name of the picture of a kind in the enemy picker, among PICTURES. kind: one of PICKS."""
+    return f"icons/{kind}" if kind in KINDS_WITH_PICKER_ICON else kind
+
 # In place of a kind: anything that need not be killed, like a Beamos
 NA = "N/A"
 # A kind that looks the same as another and takes the same to kill -> the other, which is the one to pick

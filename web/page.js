@@ -457,7 +457,9 @@ function drawDoorsAndChecks() {
       drawSquare(cx + square.x, cy + square.y, scene.checkSize, square.fill, square.edge, 1.5);
       const image = square.picture && picture(square.picture);
       if (image) {
-        const tall = square.pictureHeight, wide = tall * image.naturalWidth / image.naturalHeight;
+        // An enemy's picture has no height given: it is as large as the enemy is in the room's picture
+        const tall = square.pictureHeight ?? image.naturalHeight * scene.thumb / scene.supertile;
+        const wide = tall * image.naturalWidth / image.naturalHeight;
         context.globalAlpha = square.pictureOpacity;
         context.drawImage(image, cx + square.x - wide / 2, cy + square.y - tall / 2, wide, tall);
         context.globalAlpha = 1;

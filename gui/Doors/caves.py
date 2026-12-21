@@ -19,7 +19,7 @@ from data.interior_rooms import room_pieces
 from data.new_location_data import underworld_items
 from gui.Doors import style
 from gui.Doors.checks import DROPS_BY_NAME, Drop
-from gui.Doors.graph_model import THUMB
+from gui.Doors.graph_model import THUMB, WORLD_UNITS_PER_PIXEL  # a room is as large on the map as a dungeon's
 from gui.Doors.overworld import DROPS_BY_ENTRANCE, CHECKS, ENTRANCES, INTERIOR_DOORS, Entrance, Overworld, regions_of_cave, surroundings_preview
 from gui.Doors.overworld_reach import Reached
 from gui.Doors.room_map import CheckSpot, CheckState, DoorDot, DoorOutside, DoorState, Frame, RoomLook, RoomMap
@@ -32,7 +32,6 @@ CAVE_ROOM_GAP = 8  # between two rooms of one cave, in the game's pixels
 # next to each other are drawn edge to edge: this one's are three supertiles one above the other, of small rooms
 CAVES_SIDE_BY_SIDE = frozenset({"Paradox Cave"})
 BACKGROUND = "#191414"  # of the tab, between the caves' frames
-WORLD_UNITS_PER_PIXEL = THUMB / SUPERTILE  # a room is as large on the map as a dungeon's
 # A cave's frame, in world units: how far it is from the cave's rooms, the height of the name's letters and of the
 # strip the name is in, and the space between two frames
 FRAME_PADDING, TITLE_HEIGHT, TITLE_STRIP, FRAME_GAP = 5.0, 8.0, 13.0, 10.0

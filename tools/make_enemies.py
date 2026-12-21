@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 from PIL import Image, ImageDraw, ImageOps  # noqa: E402
 
-from gui.Doors.kill_rooms import PICKS  # noqa: E402
+from gui.Doors.kill_rooms import KINDS_WITH_PICKER_ICON, PICKS, picker_picture  # noqa: E402
 from tools.make_numbers import TILE  # noqa: E402
 from tools.make_overworld import decode_tile, decompress_sheet, read_colours  # noqa: E402
 
@@ -138,15 +138,24 @@ SWORD_TILES = (0x32, 0x22)  # from the top down: the sheet has the sword with it
 SPRITE_COLOURS = 0xDD218  # the colours of the light world's sprites
 SWORD_COLOURS = 45  # where the sword's seven are among them
 # The pack has one picture for the four Rollers, of the bar lying across. Each kind's is that turned to lie across
-# the way it rolls, with an arrow that way, which is not the game's: how far each is turned from the one that rolls
-# up, in degrees counterclockwise. That a kind rolls the way its name ends with is taken from the name
+# the way it rolls, with an arrow that way on its middle, which is not the game's: how far each is turned from the
+# one that rolls up, in degrees counterclockwise. That a kind rolls the way its name ends with is taken from the name
 ROLLER_TURNS = {"RollerVerticalUp": 0, "RollerHorizontalLeft": 90, "RollerVerticalDown": 180, "RollerHorizontalRight": 270}
 ARROW, ARROW_EDGE = (255, 255, 255, 255), (17, 17, 17, 255)
 
 
 def roller_rolling_up(bar: Image.Image) -> Image.Image:
-    """A square picture of a Roller that rolls up: the bar's two ends joined, so that it is as short as the square is
-    wide, with an arrow over it."""
+    """The picture of a Roller that rolls up: the bar, with an arrow on its middle."""
+    picture = bar.copy()
+    middle, tip, base = bar.width // 2, 2, bar.height - 4
+    reach = base - tip
+    ImageDraw.Draw(picture).polygon([(middle - 1, tip), (middle, tip), (middle + reach, base), (middle - 1 - reach, base)], ARROW, ARROW_EDGE)
+    return picture
+
+
+def roller_icon_rolling_up(bar: Image.Image) -> Image.Image:
+    """A square picture of a Roller that rolls up, for the enemy picker: the bar's two ends joined, so that it is as
+    short as the square is wide, with an arrow over it."""
     end = bar.height
     side = 2 * end
     picture = Image.new("RGBA", (side, side))
@@ -197,7 +206,9 @@ def main():
         return game_size(Image.open(pack / f"{name}.png").convert("RGBA"))
 
     assert {*PICTURES, STATUE, FAKE_SWORD} == set(PICKS), {*PICTURES, STATUE, FAKE_SWORD} ^ set(PICKS)
-    Image.MAX_IMAGE_PIXELS = None  # the picture of the dungeons is larger than PIL reads without being told to
+    assert set(ROLLER_TURNS) == KINDS_WITH_PICKER_ICON
+    (ROOT / "data" / "enemies" / "icons").mkdir(exist_ok=True)
+    Image.MAX_IMAGE_PIXELS = None # the picture of the dungeons is larger than PIL reads without being told to
     with Image.open(DUNGEONS) as dungeons:
         dungeons.crop(STATUE_BOX).convert("RGBA").save(ROOT / "data" / "enemies" / f"{STATUE}.png")
     draw_fake_sword(Path(sys.argv[2]).read_bytes()).save(ROOT / "data" / "enemies" / f"{FAKE_SWORD}.png")
@@ -211,7 +222,8 @@ def main():
             middle = picture.width // 2
             picture.paste(second.crop((middle, 0, second.width, second.height)), (middle, 0))
         if kind in ROLLER_TURNS:
-            picture = roller_rolling_up(picture).rotate(ROLLER_TURNS[kind])
+            roller_icon_rolling_up(picture).rotate(ROLLER_TURNS[kind]).save(ROOT / "data" / "enemies" / f"{picker_picture(kind)}.png")
+            picture = roller_rolling_up(picture).rotate(ROLLER_TURNS[kind], expand=True)
         picture.save(ROOT / "data" / "enemies" / f"{kind}.png")
 
 

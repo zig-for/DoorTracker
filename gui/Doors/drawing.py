@@ -63,7 +63,9 @@ class Square:
     fill: str
     outline: str
     picture: Picture | None
-    picture_height: float  # world units
+    # In world units. None for an enemy's picture, which is at the game's size and is drawn as large as the enemy
+    # is in the room's picture: WORLD_UNITS_PER_PIXEL a pixel
+    picture_height: float | None
     picture_opacity: float
 
 
@@ -392,7 +394,8 @@ def check_square(model: RoomMap, check: CheckSpot) -> Square:
     """A square's look. A check's is by whether it is done with and whether the player can collect it. That of an
     enemy drawn for its kill room (RoomMap.is_drawn_as_check says which it is) is red while the player's items do
     not kill it, and has the PLATE_NA fill if it need not be killed."""
-    picture, height = check_picture(model, check), check_picture_height(check.kind)
+    picture = check_picture(model, check)
+    height = None if picture is not None and picture.kind == "enemy" else check_picture_height(check.kind)
     if model.is_drawn_as_check(check):
         assert check.name is not None
         is_cleared = model.is_cleared(check)
