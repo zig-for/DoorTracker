@@ -1178,7 +1178,7 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     assert marker.node == model.rooms.node(MIRROR_ROUTE) and (marker.x, marker.y) == model.port_offset(MIRROR_ROUTE)
     assert marker.picture == "Magic Mirror" and marker.lobby is None
     # It is linked to the door of an entrance, and to no other door. A click on the marker starts the link
-    asyncio.run(mouse.left_click(desert, mouse.Hit(icon=MIRROR_ROUTE)))
+    asyncio.run(desert.mouse.left_click(mouse.Hit(icon=MIRROR_ROUTE)))
     assert desert.selected_door == MIRROR_ROUTE
     desert.click_door("Desert West Lobby NW")
     assert mirror_links() == []
@@ -1190,8 +1190,8 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     desert.remove_annotation("Desert West S")
     assert mirror_links() == []
     # A click on an entrance's own icon ends the link too
-    asyncio.run(mouse.left_click(desert, mouse.Hit(icon=MIRROR_ROUTE)))
-    asyncio.run(mouse.left_click(desert, mouse.Hit(icon="Desert East Lobby S")))
+    asyncio.run(desert.mouse.left_click(mouse.Hit(icon=MIRROR_ROUTE)))
+    asyncio.run(desert.mouse.left_click(mouse.Hit(icon="Desert East Lobby S")))
     assert mirror_links() == ["Desert East Lobby S"]
     # The randomizer does not pick an entrance on a door it has as a dead end
     model.add_tile(DOORS["Desert Boss SW"].tile, has_been_lit=True)
@@ -1205,7 +1205,7 @@ def test_in_a_dungeon_with_several_entrances_the_mirror_leads_to_the_entrance_it
     hera = tracker.maps["Tower_of_Hera"]
     hera.model.add_tile(DOORS["Sanctuary S"].tile, has_been_lit=True)
     hera.model.add_tile(DOORS["Hera Lobby S"].tile, has_been_lit=True)
-    asyncio.run(mouse.left_click(hera, mouse.Hit(icon=MIRROR_ROUTE)))
+    asyncio.run(hera.mouse.left_click(mouse.Hit(icon=MIRROR_ROUTE)))
     hera.click_door("Hera Lobby S")
     assert ("Hera Lobby S", "Hera") in [(lobby.door, lobby.lobby) for lobby in hera.model.lobby_doors]
     assert [(link.door, link.linked_door) for link in hera.model.door_links] == [(MIRROR_ROUTE, "Hera Lobby S")]
@@ -1254,7 +1254,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     # The entrance's marker is then not drawn, and a click on the node is a click on the marker
     hera = tracker.maps["Tower_of_Hera"]
     assert overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
-    assert mouse.marker_under(hera, mouse.Hit(node=entrance_node)) == mouse.Hit(icon="Hera Lobby S")
+    assert hera.mouse.marker_under(mouse.Hit(node=entrance_node)) == mouse.Hit(icon="Hera Lobby S")
     # The line from the node starts on the door in the picture. The Swamp Palace's door is near the right edge of its
     # screen, and so right of the picture's middle
     swamp = tracker.maps["Swamp_Palace"].model
@@ -1271,7 +1271,7 @@ def test_an_entrances_node_shows_the_surroundings_of_its_door_outside(tracker):
     assert swamp.port_offset(way_in_from_outside) == (0, 0)
     assert model.room_look(entrance_node).way_in is None and model.box(entrance_node) != box_with_preview
     assert not overworld.marker_is_hidden(tracker.overworld.model, model, "Hera Lobby S")
-    assert mouse.marker_under(hera, mouse.Hit(node=entrance_node)) == mouse.Hit(node=entrance_node)
+    assert hera.mouse.marker_under(mouse.Hit(node=entrance_node)) == mouse.Hit(node=entrance_node)
 
 
 def test_every_interior_has_a_name_of_its_own():

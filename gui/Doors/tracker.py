@@ -17,10 +17,11 @@ import sni_tracker
 from data.doors_data import dungeon_lobbies, eg_tile_multiuse
 from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
-from gui.Doors import caves, overworld, seed_settings, spoiler, style, view
+from gui.Doors import caves, drawing, hover, overworld, seed_settings, spoiler, style, view
 from gui.Doors.checks import CAVE_DROPS, DROPS, Drop, checks
 from gui.Doors.choices import CLEAR, ways_in
-from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
+from gui.Doors.graph_model import THUMB, BossSpot, Edge, EnemySpot, GraphModel, Link, TileState
+from gui.Doors.mouse import DungeonMouse, MapMouse
 from gui.Doors.items import Slot, clicked
 from gui.Doors.layout import LINK_GAP
 from gui.Doors.logic import (
@@ -182,11 +183,13 @@ def is_autosave(name: str) -> bool:
     return name == autosave_name(None) or (name.startswith("autosave-") and name.endswith(".yaml"))
 
 
-class MapTab[Model: RoomMap]:
+class MapTab[Model: RoomMap, Mouse: MapMouse]:
     """A tab that shows a map of rooms: a dungeon's (DungeonMap), or the caves'. What the UIs ask of either is here,
-    as it is for a map on which nothing is linked, counted or dragged."""
+    as it is for a map with no lines between doors, no icons on them and no plates, on which nothing is linked or
+    moved. What is asked only about a line, an icon or a plate is given by a tab that has them."""
 
     model: Model
+    mouse: Mouse  # what the mouse does on the map
     selected_door: str | None = None  # the first door of a link in progress
 
     def __init__(self, tracker: "Tracker", name: str):
@@ -229,13 +232,49 @@ class MapTab[Model: RoomMap]:
 
     def cancel_link(self) -> None: ...
 
+    def relayout(self) -> None:
+        """Lay the rooms out anew."""
 
-class CavesTab(MapTab[caves.CaveRooms]):
+    def link_start(self) -> tuple[Node, tuple[float, float]] | None:
+        """Where the first door of a link in progress is: its node, and the door's place relative to the node's
+        centre in world units. None while no link is in progress."""
+        return None
+
+    def lines(self) -> list[drawing.Line]:
+        """The lines drawn between doors."""
+        return []
+
+    def line_text(self, edge: Edge) -> str:
+        """The hover text of a line."""
+        raise NotImplementedError
+
+    def door_icons(self) -> list[drawing.DoorIcon]:
+        """The icons drawn on doors."""
+        return []
+
+    def icon_look(self, icon: drawing.DoorIcon) -> drawing.IconLook:
+        raise NotImplementedError
+
+    def icon_node(self, door: str) -> Node:
+        """The node that the icon on a door is drawn on."""
+        raise NotImplementedError
+
+    def boss_plate(self, boss: BossSpot) -> tuple[str, str]:
+        """(fill, edge) colours of a boss's plate."""
+        raise NotImplementedError
+
+    def enemy_plate(self, enemy: EnemySpot) -> tuple[str, str]:
+        """(fill, edge) colours of a kill room enemy's plate."""
+        raise NotImplementedError
+
+
+class CavesTab(MapTab[caves.CaveRooms, MapMouse]):
     """The Caves tab. Its camera is not kept: the caves are fitted to the view whenever the tracker starts."""
 
     def __init__(self, tracker: "Tracker", outside: overworld.Overworld):
         super().__init__(tracker, caves.TAB)
         self.model = caves.CaveRooms(outside)
+        self.mouse = MapMouse(self)
 
     @property
     def background(self) -> str:
@@ -245,7 +284,7 @@ class CavesTab(MapTab[caves.CaveRooms]):
         return self.model.lay_out_for(area)
 
 
-class DungeonMap(MapTab[GraphModel]):
+class DungeonMap(MapTab[GraphModel, DungeonMouse]):
     """One dungeon's map, and the operations on it that the user and sni_tracker.py perform."""
 
     def __init__(self, tracker: "Tracker", name: str):
@@ -254,6 +293,7 @@ class DungeonMap(MapTab[GraphModel]):
         super().__init__(tracker, name)
         for option, attribute in MODEL_OPTIONS.items():
             setattr(self.model, attribute, tracker.settings[option])
+        self.mouse = DungeonMouse(self)
         self._followed: Node | None = None  # the player's node at the last follow_player call
         self.selected_door = None
         self._forces_stale = False  # True: a setting in FORCE_OPTIONS changed, and the layout has not been settled since
@@ -261,6 +301,35 @@ class DungeonMap(MapTab[GraphModel]):
     @property
     def background(self) -> str:
         return DUNGEON_BACKGROUNDS.get(self.name, style.BACKGROUND)
+
+    def link_start(self) -> tuple[Node, tuple[float, float]] | None:
+        door = self.selected_door
+        return None if door is None else (self.model.node_of_door(door), self.model.port_offset(door))
+
+    def lines(self) -> list[drawing.Line]:
+        return drawing.lines(self.model)
+
+    def line_text(self, edge: Edge) -> str:
+        return hover.edge_text(self.model, edge)
+
+    def door_icons(self) -> list[drawing.DoorIcon]:
+        return drawing.door_icons(self.model)
+
+    def icon_look(self, icon: drawing.DoorIcon) -> drawing.IconLook:
+        return drawing.IconLook(
+            drawing.picture_is_greyed(self.model, icon),
+            overworld.marker_is_hidden(self.tracker.overworld.model, self.model, icon.door),
+            bool(icon.lobby) and self.model.assumed(icon.door),
+        )
+
+    def icon_node(self, door: str) -> Node:
+        return self.model.marker_node(door)
+
+    def boss_plate(self, boss: BossSpot) -> tuple[str, str]:
+        return drawing.boss_plate(self.model, boss)
+
+    def enemy_plate(self, enemy: EnemySpot) -> tuple[str, str]:
+        return drawing.enemy_plate(self.model, enemy)
 
     def changed(self) -> None:
         self.tracker.ui.map_changed(self.name)

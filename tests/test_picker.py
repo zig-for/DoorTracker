@@ -2,7 +2,6 @@
 
 import asyncio
 
-from gui.Doors import mouse
 from gui.Doors.rooms import DOORLESS_ROOMS, SUPERTILES, Node, door_vector
 from gui.Doors.tracker import NO, YES
 from gui.qt.pickers import EgPicker
@@ -48,7 +47,7 @@ def test_every_known_supertile_can_be_picked_and_drawn(window, app, monkeypatch)
 
     page = window.pages["Ice_Palace"]
     monkeypatch.setattr(window, "pick_tile", pick_tile)
-    window.run(mouse.add_tile(page.dungeon, 0.0, 0.0))
+    window.run(window.tracker.maps["Ice_Palace"].mouse.add_tile(0.0, 0.0))
     app.processEvents()
     assert Node(*fairy) in page._rooms
     assert page._rooms[Node(*fairy)].title == "Ice Fairy"

@@ -5,7 +5,7 @@ import asyncio
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
-from gui.Doors import caves, drawing, hover, mouse, overworld, style
+from gui.Doors import caves, drawing, hover, overworld, style
 from gui.Doors.mouse import Hit
 from gui.Doors.overworld import ENTRANCES, View
 from gui.Doors.room_map import DoorState
@@ -85,9 +85,9 @@ def test_an_enemy_is_a_check_in_its_room_that_a_click_collects_and_a_right_click
     assert any(left <= enemy.x <= right and top <= enemy.y <= bottom for left, top, right, bottom in cave_map.pieces(node))
     assert drawing.check_picture(enemy.kind) == drawing.SKULL_ICON
     assert drawing.check_style(cave_map, enemy.name) != style.CHECK_COLLECTED
-    asyncio.run(mouse.left_click(tracker.caves, Hit(node=node, check=enemy.name)))
+    asyncio.run(tracker.caves.mouse.left_click(Hit(node=node, check=enemy.name)))
     assert enemy.name in tracker.progress.collected and drawing.check_style(cave_map, enemy.name) == style.CHECK_COLLECTED
-    asyncio.run(mouse.right_click(tracker.caves, Hit(node=node, check=enemy.name), 0, 0))
+    asyncio.run(tracker.caves.mouse.right_click(Hit(node=node, check=enemy.name), 0, 0))
     assert enemy.name not in tracker.progress.collected
 
 

@@ -261,6 +261,15 @@ def door_icons(model: GraphModel) -> list[DoorIcon]:
     return found
 
 
+@dataclass(frozen=True)
+class IconLook:
+    """What of a DoorIcon's look changes without the map being rebuilt, so is asked each time the icon is drawn."""
+
+    picture_is_greyed: bool  # see picture_is_greyed
+    marker_is_hidden: bool  # only the entrance's name is drawn: overworld.marker_is_hidden
+    is_assumed: bool  # an entrance the player cannot get to from outside (GraphModel.assumed): a white question mark on black
+
+
 def picture_is_greyed(model: GraphModel, icon: DoorIcon) -> bool:
     """Whether an icon's picture is drawn in grey. The mirror route's marker is, while the player cannot use the
     route. That changes with what the player has done, with the map as it is, so it is asked each time the icon is

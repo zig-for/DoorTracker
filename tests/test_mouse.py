@@ -20,11 +20,11 @@ def a_map(dungeon="Turtle_Rock", picks=(), answers=()):
 
 
 def click(dungeon, hit):
-    asyncio.run(mouse.left_click(dungeon, hit))
+    asyncio.run(dungeon.mouse.left_click(hit))
 
 
 def right_click(dungeon, hit, x=0.0, y=0.0):
-    return asyncio.run(mouse.right_click(dungeon, hit, x, y))
+    return asyncio.run(dungeon.mouse.right_click(hit, x, y))
 
 
 def test_a_click_collects_a_check_and_a_right_click_takes_that_back():
@@ -85,7 +85,7 @@ def test_dragging_an_entrances_marker_moves_the_entrances_node():
     model = dungeon.model
     entrance, room = model.marker_node("Sewer Drop"), model.rooms.node("Sewer Drop")
     before = positions(model)
-    press = mouse.Press(dungeon, Hit(icon="Sewer Drop"), entrance)
+    press = dungeon.mouse.press(Hit(icon="Sewer Drop"), entrance)
     assert press.drag(40.0, 25.0)
     asyncio.run(press.release(clicked=False))
     assert entrance != room and model.pos[entrance] == [before[entrance][0] + 40.0, before[entrance][1] + 25.0]
@@ -169,8 +169,8 @@ def test_a_double_click_adds_a_supertile_beyond_a_door_or_where_the_background_w
     places = []
     dungeon.add_tile = lambda tile, x, y: places.append((tile, x, y))
     dungeon.tracker.ui.picks = [(1, 1), (2, 2)]
-    asyncio.run(mouse.double_click(dungeon, Hit(door=door), 0.0, 0.0))
-    asyncio.run(mouse.double_click(dungeon, Hit(), 30.0, 40.0))
+    asyncio.run(dungeon.mouse.double_click(Hit(door=door), 0.0, 0.0))
+    asyncio.run(dungeon.mouse.double_click(Hit(), 30.0, 40.0))
     assert places == [((1, 1), *dungeon.place_beyond(door)), ((2, 2), 30.0, 40.0)]
 
 
@@ -180,22 +180,22 @@ def test_dragging_moves_what_was_pressed_on_or_else_the_view():
     node = next(n for n in model.nodes() if len(model.blocks.of(n)) > 1)
     before = positions(model)
 
-    press = mouse.Press(dungeon, Hit(node=node), node)
+    press = dungeon.mouse.press(Hit(node=node), node)
     assert press.drag(10.0, 0.0)
     asyncio.run(press.release(clicked=True))
     assert model.pos[node][0] == before[node][0] + 10.0 and not model.held
     # A press on a link that is drawn over a room drags that room
     edge = next(edge for edge in model.edges() if edge.link is not None)
-    assert mouse.Press(dungeon, Hit(edge=edge), node).node == node
+    assert dungeon.mouse.press(Hit(edge=edge), node).node == node
     # A press on the background drags no room: drag() returns False, and the UI pans the view
-    assert not mouse.Press(dungeon, Hit(), None).drag(10.0, 0.0)
+    assert not dungeon.mouse.press(Hit(), None).drag(10.0, 0.0)
 
 
 def test_a_ctrl_click_pins_the_block_and_a_middle_click_keeps_a_room_expanded():
     dungeon = a_map()
     model = grow(dungeon.model, 5)
     node = next(n for n in model.nodes() if len(model.blocks.of(n)) > 1)
-    mouse.ctrl_click(dungeon, Hit(node=node), node)
+    dungeon.mouse.ctrl_click(Hit(node=node), node)
     assert model.fixed == set(model.blocks.of(node))
-    mouse.middle_click(dungeon, Hit(node=node))
+    dungeon.mouse.middle_click(Hit(node=node))
     assert node in model.kept_expanded

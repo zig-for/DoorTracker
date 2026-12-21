@@ -42,7 +42,7 @@ from gui.Doors import drawing, hover, mouse, overworld, pictures
 from gui.Doors.drawing import BOSS_SIZE
 from gui.Doors.mouse import Hit
 from gui.Doors.view import MAX_ZOOM, MIN_ZOOM
-from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, EnemySpot, GraphModel
+from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, EnemySpot
 from gui.Doors.room_map import DoorOutside, RoomMap
 from gui.Doors.rooms import MIRROR_ROUTE, EdgeKind, Node, Tile, supertile
 from gui.Doors.style import (
@@ -56,7 +56,7 @@ from gui.Doors.style import (
     INTERIOR_PREVIEW_FILL,
     PLAYER,
 )
-from gui.Doors.tracker import DungeonMap, MapTab
+from gui.Doors.tracker import MapTab
 from gui.qt.items_panel import ItemsPanel, greyed, picture
 
 if TYPE_CHECKING:
@@ -671,16 +671,14 @@ class DoorsItem(QGraphicsItem):
             draw_dot(painter, dot.x, dot.y, drawing.under_mouse(look) if dot.door == page.hot_door else look)
 
     def _paint_plates(self, painter) -> None:
-        """A dungeon's bosses and kill room enemies."""
+        """The node's bosses and kill room enemies."""
         page = self.page
-        if not isinstance(page.model, GraphModel):
-            return
         # A boss room's boss. Until the player has picked it, a skull with a question mark on the corner
         half = BOSS_SIZE / 2
         for boss in self.bosses:
             shown = page.assets.pixmap_of(drawing.boss_picture(boss))
             opacity = drawing.boss_picture_opacity(page.model.progress, boss)
-            draw_plate(painter, boss.x, boss.y, BOSS_SIZE, drawing.boss_plate(page.model, boss), shown, opacity)
+            draw_plate(painter, boss.x, boss.y, BOSS_SIZE, page.dungeon.boss_plate(boss), shown, opacity)
             if not boss.boss:
                 corner = QRectF(boss.x + half - 6, boss.y - half, 6, 7)
                 font = QFont()
@@ -695,7 +693,7 @@ class DoorsItem(QGraphicsItem):
         for enemy in self.enemies:
             # Its picture, or a question mark until it is picked. Nothing for one that need not be killed
             shown = page.assets.pixmap_of(drawing.enemy_picture(enemy))
-            draw_plate(painter, enemy.x, enemy.y, ENEMY_SIZE, drawing.enemy_plate(page.model, enemy), shown)
+            draw_plate(painter, enemy.x, enemy.y, ENEMY_SIZE, page.dungeon.enemy_plate(enemy), shown)
 
 
 class PlayerItem(QGraphicsItem):
@@ -722,10 +720,9 @@ class PlayerItem(QGraphicsItem):
 class IconItem(QGraphicsItem):
     """Icon on a door: an annotation or a lobby entrance."""
 
-    def __init__(self, parent: QGraphicsItem, page: GraphPage, model: GraphModel, icon: drawing.DoorIcon):
+    def __init__(self, parent: QGraphicsItem, page: GraphPage, icon: drawing.DoorIcon):
         super().__init__(parent)
         self.page = page
-        self.model = model  # the page's: only a dungeon's map has icons
         self.door = icon.door
         self.hit = Hit(icon=icon.door)
         self.icon = page.assets.icon(icon.picture)
@@ -753,9 +750,11 @@ class IconItem(QGraphicsItem):
         return path
 
     def paint(self, painter, option, widget=None):
-        # Asked each time: it changes once the overworld's map has the entrance's door outside
-        if not overworld.marker_is_hidden(self.page.tracker.overworld.model, self.model, self.door):
-            self._paint_marker(painter)
+        # Asked each time: it changes once the overworld's map has the entrance's door outside, and with what the
+        # player has done
+        look = self.page.dungeon.icon_look(self.door_icon)
+        if not look.marker_is_hidden:
+            self._paint_marker(painter, look)
         if self.lobby:
             lod = option.levelOfDetailFromTransform(painter.worldTransform())
             if lod * 10 >= 5:
@@ -768,10 +767,10 @@ class IconItem(QGraphicsItem):
                 text_rect = QRectF(self.spot.x() - 60, self.spot.y() + 16, 120, 14)
                 painter.drawText(text_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, self.lobby.replace("_", " "))
 
-    def _paint_marker(self, painter):
+    def _paint_marker(self, painter, look: drawing.IconLook):
         box = QRectF(self.spot.x() - 9, self.spot.y() - 9, 18, 18)
         # A drop the player cannot get to from outside: a white question mark on black
-        assumed = bool(self.lobby) and self.model.assumed(self.door)
+        assumed = look.is_assumed
         painter.setPen(QPen(QColor("#111") if self.lobby else QColor("white"), 2 if self.lobby else 1))
         painter.setBrush(QColor("black" if assumed else "white"))
         if self.corners:
@@ -803,7 +802,7 @@ class IconItem(QGraphicsItem):
             painter.restore()
         elif self.icon is not None:
             picture_drawn = self.icon
-            if self.greyed_icon is not None and drawing.picture_is_greyed(self.model, self.door_icon):
+            if self.greyed_icon is not None and look.picture_is_greyed:
                 picture_drawn = self.greyed_icon
             draw_pixel_art(painter, QRectF(self.spot.x() - 8, self.spot.y() - 8, 16, 16), picture_drawn)
 
@@ -1136,16 +1135,15 @@ class GraphPage(QWidget):
                 self.scene.addItem(label)
                 self._labels[node] = label
 
-        # Icons on doors, and lines between them, are a dungeon's
-        if isinstance(model, GraphModel):
-            for icon in drawing.door_icons(model):
-                IconItem(self._doors[icon.node], self, model, icon)
-            for line in drawing.lines(model):
-                link = LinkItem(self, line)
-                self.scene.addItem(link)
-                self._links.append(link)
+        for icon in self.dungeon.door_icons():
+            IconItem(self._doors[icon.node], self, icon)
         self._player = PlayerItem(self)
         self.scene.addItem(self._player)
+
+        for line in self.dungeon.lines():
+            link = LinkItem(self, line)
+            self.scene.addItem(link)
+            self._links.append(link)
 
         self.update_positions(links=False)
         if self.dungeon.camera is None and model.pos and self.view.viewport().width() > 50 and self.isVisible():
@@ -1185,10 +1183,10 @@ class GraphPage(QWidget):
                     link.update_path()
         if moved:
             self._refresh_reach()
-        if self._rubber is not None and self.dungeon.selected_door and isinstance(model, GraphModel):
+        link_start = self._link_start()
+        if self._rubber is not None and link_start is not None:
             line = self._rubber.line()
-            start = model.port(self.dungeon.selected_door)
-            self._rubber.setLine(start[0], start[1], line.x2(), line.y2())
+            self._rubber.setLine(link_start.x(), link_start.y(), line.x2(), line.y2())
 
     def view_area(self) -> overworld.View:
         """The map's area, with the two panels over its right corners: the settings panels' tabs, which the window
@@ -1259,9 +1257,8 @@ class GraphPage(QWidget):
         panel.move(self.view.width() - panel.width(), self.view.height() - panel.height())
 
     def relayout(self):
-        if isinstance(self.dungeon, DungeonMap):
-            with wait_cursor():
-                self.dungeon.relayout()
+        with wait_cursor():
+            self.dungeon.relayout()
 
     # ------------------------------------------------------------- hit testing
 
@@ -1333,19 +1330,19 @@ class GraphPage(QWidget):
         hit = self.hit_at(event)
         scene_pos = self.view.mapToScene(event.position().toPoint())
         if event.button() == Qt.MouseButton.RightButton:
-            picked = self.top.run(mouse.right_click(self.dungeon, hit, scene_pos.x(), scene_pos.y()))
+            picked = self.top.run(self.dungeon.mouse.right_click(hit, scene_pos.x(), scene_pos.y()))
             if picked == mouse.FIT:
                 self.fit_view()
             elif picked == mouse.RELAYOUT:
                 self.relayout()
         elif event.button() == Qt.MouseButton.MiddleButton:
-            mouse.middle_click(self.dungeon, hit)
+            self.dungeon.mouse.middle_click(hit)
         elif event.button() == Qt.MouseButton.LeftButton:
             room_under = self.node_at(scene_pos)
             if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-                mouse.ctrl_click(self.dungeon, hit, room_under)
+                self.dungeon.mouse.ctrl_click(hit, room_under)
             else:
-                self._press, self._press_at = mouse.Press(self.dungeon, hit, room_under), event.position()
+                self._press, self._press_at = self.dungeon.mouse.press(hit, room_under), event.position()
 
     def on_move(self, event):
         press = self._press
@@ -1375,20 +1372,29 @@ class GraphPage(QWidget):
             return
         self._press = None
         scene_pos = self.view.mapToScene(event.position().toPoint())
-        self.top.run(mouse.double_click(self.dungeon, self.hit_at(event), scene_pos.x(), scene_pos.y()))
+        self.top.run(self.dungeon.mouse.double_click(self.hit_at(event), scene_pos.x(), scene_pos.y()))
+
+    def _link_start(self) -> QPointF | None:
+        """Where the first door of a link in progress is, in the scene. None while no link is in progress."""
+        link_start = self.dungeon.link_start()
+        if link_start is None:
+            return None
+        node, (from_centre_x, from_centre_y) = link_start
+        x, y = self.model.pos[node]
+        return QPointF(x + from_centre_x, y + from_centre_y)
 
     def _draw_rubber(self, scene_pos: QPointF) -> None:
         """Draw the line from the door being linked to the mouse."""
-        if self.dungeon.selected_door is None or not isinstance(self.model, GraphModel):
+        start = self._link_start()
+        if start is None:
             return
-        start = self.model.port(self.dungeon.selected_door)
         if self._rubber is None:
             self._rubber = QGraphicsLineItem()
             self._rubber.setPen(QPen(QColor(DOOR_SELECTED), 2, Qt.PenStyle.DashLine))
             self._rubber.setZValue(Z_RUBBER)
             self._rubber.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
             self.scene.addItem(self._rubber)
-        self._rubber.setLine(start[0], start[1], scene_pos.x(), scene_pos.y())
+        self._rubber.setLine(start.x(), start.y(), scene_pos.x(), scene_pos.y())
 
     def _repaint_doors(self):
         for item in self._doors.values():
@@ -1406,8 +1412,8 @@ class GraphPage(QWidget):
         if hit.door is not None:
             text = hover.door_text(model, hit.door)
             focus = model.node_of_door(hit.door)
-        elif hit.edge is not None and isinstance(model, GraphModel):
-            text = hover.edge_text(model, hit.edge)
+        elif hit.edge is not None:
+            text = self.dungeon.line_text(hit.edge)
             focus = self._focus
         elif hit.node is not None:
             node = hit.node
@@ -1422,9 +1428,9 @@ class GraphPage(QWidget):
             else:
                 text = model.node_text(node)
             focus = node
-        elif hit.icon is not None and isinstance(model, GraphModel):
+        elif hit.icon is not None:
             text = model.icon_text(hit.icon)
-            focus = model.marker_node(hit.icon)
+            focus = self.dungeon.icon_node(hit.icon)
         else:
             text, focus = "", None
         if self.dungeon.selected_door:

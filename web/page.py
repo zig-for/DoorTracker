@@ -20,7 +20,7 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import caves, drawing, hover, items, mouse, overworld, style, view
 from gui.Doors.bosses import BOSSES
 from gui.Doors.choices import CLEAR, ICON_ROWS, INTERIOR_PICTURE_SIDE, WAY_IN_TEXTS, InteriorChoice, interior_choices, tile_pages
-from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge, GraphModel
+from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, Edge
 from gui.Doors.kill_rooms import NA, PICKS
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import BIG_KEYS, hearts_held
@@ -349,16 +349,16 @@ class Page:
                 # None: page.js draws "?"
                 "picture": None if icon.picture == REACHABLE else icon_path(icon.picture),
                 "lobby": icon.lobby,
-                "greyed": drawing.picture_is_greyed(model, icon),
-                "markerHidden": overworld.marker_is_hidden(self.tracker.overworld.model, model, icon.door),
+                "greyed": look.picture_is_greyed,
+                "markerHidden": look.marker_is_hidden,
                 "corners": icon.corners,
-                "assumed": bool(icon.lobby) and model.assumed(icon.door),
+                "assumed": look.is_assumed,
                 "text": model.icon_text(icon.door),
             }
-            # Icons on doors, and lines between them, are a dungeon's
-            for icon in (drawing.door_icons(model) if isinstance(model, GraphModel) else [])
+            for icon in self.map.door_icons()
+            for look in [self.map.icon_look(icon)]
         ]
-        self.lines = drawing.lines(model) if isinstance(model, GraphModel) else []
+        self.lines = self.map.lines()
         self.edges = [line.edge for line in self.lines]
         # The links' paths are in positions()
         links = [
@@ -368,13 +368,13 @@ class Page:
                 "colour": line.colour,
                 "interior": line.edge.kind is EdgeKind.INTERIOR,
                 "dashed": line.edge.kind in (EdgeKind.WARP, EdgeKind.INTERIOR, EdgeKind.ENTRANCE),
-                "text": hover.edge_text(model, line.edge),
+                "text": self.map.line_text(line.edge),
             }
             for line in self.lines
         ]
-        linking = None
-        if isinstance(model, GraphModel) and first_door is not None and model.node_of_door(first_door) in numbers:
-            linking = {"room": numbers[model.node_of_door(first_door)], "from": model.port_offset(first_door), "text": hover.linking_text(first_door)}
+        linking, link_start = None, self.map.link_start()
+        if first_door is not None and link_start is not None and link_start[0] in numbers:
+            linking = {"room": numbers[link_start[0]], "from": link_start[1], "text": hover.linking_text(first_door)}
         return json.dumps(
             {
                 "rooms": [self._room(node) for node in self.nodes],
@@ -456,10 +456,8 @@ class Page:
     def _plates(self, node: Node) -> list[dict]:
         """The plates on a node: its bosses and its kill room enemies."""
         model, plates = self.model, []
-        if not isinstance(model, GraphModel):
-            return plates
         for boss in model.boss_spots(node):
-            fill, edge = drawing.boss_plate(model, boss)
+            fill, edge = self.map.boss_plate(boss)
             plates.append(
                 {
                     "boss": boss.tile,
@@ -475,7 +473,7 @@ class Page:
                 }
             )
         for enemy in model.enemy_spots(node):
-            fill, edge = drawing.enemy_plate(model, enemy)
+            fill, edge = self.map.enemy_plate(enemy)
             plates.append(
                 {
                     "enemy": [enemy.room, enemy.number],
@@ -541,7 +539,7 @@ class Page:
         """Called by page.js on pointerdown. found: page.js's hit, as JSON. release() acts on the map that was shown
         when the button went down."""
         hit, room_under = self._hit(found)
-        self._press = mouse.Press(self.map, hit, room_under)
+        self._press = self.map.mouse.press(hit, room_under)
 
     def drag(self, dx: float, dy: float) -> bool:
         """Called by page.js when the mouse moves by (dx, dy) world units with the left button down. Returns False if
@@ -560,16 +558,16 @@ class Page:
             return None
         await press.release(clicked == LEFT_BUTTON)
         if clicked == MIDDLE_BUTTON:
-            mouse.middle_click(press.dungeon, press.hit)
+            press.mouse.middle_click(press.hit)
         elif clicked == RIGHT_BUTTON:
-            return await mouse.right_click(press.dungeon, press.hit, x, y)
+            return await press.mouse.right_click(press.hit, x, y)
         return None
 
     def ctrl_click(self, found: str) -> None:
-        mouse.ctrl_click(self.map, *self._hit(found))
+        self.map.mouse.ctrl_click(*self._hit(found))
 
     async def double_click(self, found: str, x: float, y: float) -> None:
-        await mouse.double_click(self.map, self._hit(found)[0], x, y)
+        await self.map.mouse.double_click(self._hit(found)[0], x, y)
 
     # ------------------------------------------------------------ the overworld's map
     # page.js draws it in the canvas while the overworld's tab is shown. Each method takes view: the fields of

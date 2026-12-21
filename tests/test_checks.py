@@ -10,7 +10,7 @@ from data.doors_data import regions_to_doors
 from data.doors_sprite_data import REACHABLE
 from gui.Doors.checks import DROPS, checks
 from gui.Doors.graph_model import CHECKS_BY_TILE, CheckState, DoorState
-from gui.Doors import drawing, mouse, seed_settings
+from gui.Doors import drawing, seed_settings
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import HEARTS, ITEMS_AT, ITEMS_LENGTH, ORANGE, READABLE, holds, items_held, with_hearts
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, SPLIT, SUPERTILES, Node, tile_of
@@ -634,7 +634,7 @@ def test_a_pot_the_seed_makes_a_check_has_a_square_in_its_room_that_a_click_coll
     node, spot = spots()[name]
     assert spot.kind == "pot drop" and drawing.check_picture(spot.kind) == drawing.POT_ICON
     assert any(left <= spot.x <= right and top <= spot.y <= bottom for left, top, right, bottom in model.pieces(node))
-    asyncio.run(mouse.left_click(dungeon, Hit(node=node, check=name)))
+    asyncio.run(dungeon.mouse.left_click(Hit(node=node, check=name)))
     assert name in tracker.progress.collected and drawing.check_style(model, name) == CHECK_COLLECTED
 
 
