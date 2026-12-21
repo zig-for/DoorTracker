@@ -180,13 +180,39 @@ def draw_fake_sword(rom: bytes) -> Image.Image:
 
 
 def game_size(picture: Image.Image) -> Image.Image:
-    """A picture the pack has enlarged, each pixel a square of them, brought back to one pixel each."""
+    """A picture the pack has enlarged, each pixel a square of them, brought back to one pixel each. The squares
+    need not start at the picture's corner: the pack's Fairy is a pixel to the right, with its last squares cut."""
     for times in range(min(picture.size), 1, -1):
-        if picture.width % times == 0 and picture.height % times == 0:
-            small = picture.resize((picture.width // times, picture.height // times), Image.Resampling.NEAREST)
-            if small.resize(picture.size, Image.Resampling.NEAREST).tobytes() == picture.tobytes():
-                return small
+        for left in range(times):
+            for top in range(times):
+                small = _one_pixel_per_square(picture, times, left, top)
+                if small is not None:
+                    return small
     return picture
+
+
+def _one_pixel_per_square(picture: Image.Image, times: int, left: int, top: int) -> Image.Image | None:
+    """A picture made of squares of one colour, `times` pixels a side, the first whole one at (left, top), as one
+    pixel for each square. A square cut by the picture's edge counts by the part that is in the picture, and is left
+    out if a whole row or column of them is clear. None if a square has more than one colour."""
+    pixels = picture.load()
+    assert pixels is not None
+    columns = [(max(start, 0), min(start + times, picture.width)) for start in range(left - times if left else 0, picture.width, times)]
+    rows = [(max(start, 0), min(start + times, picture.height)) for start in range(top - times if top else 0, picture.height, times)]
+    small = Image.new("RGBA", (len(columns), len(rows)))
+    for y, (from_y, to_y) in enumerate(rows):
+        for x, (from_x, to_x) in enumerate(columns):
+            colours = {pixels[at_x, at_y] for at_x in range(from_x, to_x) for at_y in range(from_y, to_y)}
+            if len(colours) != 1:
+                return None
+            small.putpixel((x, y), colours.pop())
+    # Only the squares at the edges are cut, so only those rows and columns can be left out
+    box = small.getbbox() or (0, 0, *small.size)
+    keep_left = box[0] if columns[0][1] - columns[0][0] < times else 0
+    keep_top = box[1] if rows[0][1] - rows[0][0] < times else 0
+    keep_right = box[2] if columns[-1][1] - columns[-1][0] < times else small.width
+    keep_bottom = box[3] if rows[-1][1] - rows[-1][0] < times else small.height
+    return small.crop((min(keep_left, 1), min(keep_top, 1), max(keep_right, small.width - 1), max(keep_bottom, small.height - 1)))
 
 
 def whole(picture: Image.Image, half: str) -> Image.Image:
