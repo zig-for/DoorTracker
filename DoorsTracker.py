@@ -134,6 +134,8 @@ class MainWindow(QMainWindow):
         for name, dungeon in self.tracker.maps.items():
             self.pages[name] = GraphPage(self, dungeon, self.assets, use_gl=not args.no_gl)
             self._add_tab(name, self.pages[name])
+        # Every page that draws a map of rooms, by its tab's name as Tracker.map_tabs has it
+        self._map_pages: dict[str, GraphPage] = {caves.TAB: self.caves_page, **self.pages}
         # The tab of the dungeon the player is in has an arrow. Every other tab has the arrow's space, so that no
         # tab moves when the arrow does
         self._tab_arrow, self._no_tab_arrow = tab_arrows(self.tab_bar.palette().color(QPalette.ColorRole.WindowText))
@@ -249,10 +251,6 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------------ tabs
 
-    def _room_map_pages(self) -> list[GraphPage]:
-        """Every page that draws a map of rooms: the dungeons' and the Caves tab's."""
-        return [*self.pages.values(), self.caves_page]
-
     def _shown_room_map_page(self) -> GraphPage | None:
         """The page shown, if it draws a map of rooms. None while the overworld's tab is shown."""
         page = self.tabs.currentWidget()
@@ -338,7 +336,7 @@ class MainWindow(QMainWindow):
             self.panels.controls[name].setEnabled(self.tracker.can_set(name))
         if name == "show_fps":
             self.fps_label.setVisible(value)
-        for page in self._room_map_pages():
+        for page in self._map_pages.values():
             page.option_changed(name)
 
     def autosave_changed(self) -> None:
@@ -361,8 +359,8 @@ class MainWindow(QMainWindow):
         self.device_list.setPlaceholderText("" if devices else "No Devices")
         self.device_list.setEnabled(self.tracker.tracking and bool(devices))
 
-    def map_changed(self, dungeon: str) -> None:
-        self.pages[dungeon].rebuild()
+    def map_changed(self, name: str) -> None:
+        self._map_pages[name].rebuild()
 
     def map_replaced(self, dungeon: str) -> None:
         self.pages[dungeon].map_replaced()
@@ -375,21 +373,14 @@ class MainWindow(QMainWindow):
 
     def overworld_changed(self) -> None:
         self.overworld_page.map_changed()
-        # Which caves are shown, and what the player can get to in them, go by the overworld's map
-        self.caves_page.rebuild()
 
     def held_changed(self) -> None:
-        for page in self._room_map_pages():
+        for page in self._map_pages.values():
             page.held_changed()
-        # What the player can get to on the overworld and in the caves goes by the items held
-        self.overworld_page.map_changed()
-        self.caves_page.rebuild()
 
     def repaint_maps(self) -> None:
         for page in self.pages.values():
             page.scene.update()
-        self.overworld_page.map_changed()
-        self.caves_page.rebuild()  # which caves are shown goes by what is collected
 
     def player_head(self) -> QPixmap | None:
         """The player's head sprite as a pixmap. None if tracker.player_head is None. The player is then drawn as a cross."""

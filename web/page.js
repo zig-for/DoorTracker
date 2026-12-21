@@ -38,8 +38,7 @@ globalThis.page = {
     cameras[name] = { x, y, zoom };
     if (name === shown) redraw();
   },
-  // What the player can get to in the caves goes by the overworld's map
-  overworldChanged() { if (overworldShown) redraw(); else if (shown === contents.caves.tab) page.mapChanged(); },
+  overworldChanged() { if (overworldShown) redraw(); },
   heldChanged() { heldStale = true; page.mapChanged(); },
   ask(title, text, answers, isWarning) { return askQuestion(title, text, JSON.parse(answers), { isHtml: isWarning, isWarning }); },
   warn(title, text) { askQuestion(title, text, ["OK"]); },
@@ -989,7 +988,7 @@ function showTab(name) {
   overworldShown = name === contents.overworld.tab;
   overworldButtonDown = null;
   shown = overworldShown ? null : name;
-  mapTab = overworldShown ? null : name === contents.caves.tab ? tracker.caves : tracker.maps.get(name);
+  mapTab = overworldShown ? null : tracker.map_tabs.get(name);
   tracker.show(name);
   for (const tab of $("tabs").children) tab.classList.toggle("on", tab.dataset.name === name);
   // Clear the previous tab's hover text. Drawing the new tab sets it again

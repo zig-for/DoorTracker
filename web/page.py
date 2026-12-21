@@ -149,7 +149,7 @@ class Page:
     def map(self) -> MapTab:
         """The tab shown, while it is a dungeon's or the Caves tab."""
         assert self.tracker.shown is not None
-        return self.tracker.caves if self.tracker.shown == caves.TAB else self.tracker.maps[self.tracker.shown]
+        return self.tracker.map_tabs[self.tracker.shown]
 
     @property
     def model(self) -> RoomMap:
@@ -214,8 +214,8 @@ class Page:
     def devices_changed(self) -> None:
         js_page.showDevices(json.dumps(self.tracker.devices), self.tracker.device or "")
 
-    def map_changed(self, dungeon: str) -> None:
-        if dungeon == self.tracker.shown:
+    def map_changed(self, name: str) -> None:
+        if name == self.tracker.shown:
             js_page.mapChanged()
 
     def map_replaced(self, dungeon: str) -> None:

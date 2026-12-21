@@ -337,19 +337,20 @@ class CaveRooms(RoomMap):
         self.overworld = overworld
         self.view = VIEW  # the view the caves are placed to fit
         self._placed: tuple[PlacedCave, ...] = ()
-        self._reached: Reached | None = None  # what the player can get to, as of the last nodes()
+        self.reached: Reached  # what the player can get to, as of the last refresh()
+        self.refresh()
 
     def lay_out_for(self, view: View) -> Camera:
         """Place the caves to fit a view. Returns the camera that shows them so."""
         self.view = view
-        self.nodes()
+        self.refresh()
         zoom = placed_caves(rooms_shown(self.overworld), view)[1]
         return view.width / 2 / zoom, view.height / 2 / zoom, zoom
 
-    def nodes(self) -> list[Node]:
-        """The nodes of rooms_shown, placed. The UIs ask this before they draw the map anew, so what the map goes
-        by is worked out here: which rooms are shown, and what the player can get to."""
-        self._reached = self.overworld.reached()
+    def refresh(self) -> None:
+        """Work out what the map goes by: which rooms are shown and where, and what the player can get to. The
+        tracker calls this when the overworld's map, the items held, the checks collected or a setting changed."""
+        self.reached = self.overworld.reached()
         placed = placed_caves(rooms_shown(self.overworld), self.view)[0]
         if placed is not self._placed:
             self._placed = placed
@@ -363,12 +364,6 @@ class CaveRooms(RoomMap):
                 for cave in placed
                 for room, left, top in cave.cave.rooms
             }
-        return list(self.pos)
-
-    def reached(self) -> Reached:
-        if self._reached is None:
-            self._reached = self.overworld.reached()
-        return self._reached
 
     def pieces(self, node: Node) -> list[Box]:
         half = THUMB / 2
@@ -408,7 +403,7 @@ class CaveRooms(RoomMap):
         entrance = self.entrance_leading_to(door)
         if entrance is None:
             return DoorState.UNROUTED
-        return DoorState.LINKED if entrance.name in self.reached().exits else DoorState.BLOCKED
+        return DoorState.LINKED if entrance.name in self.reached.exits else DoorState.BLOCKED
 
     def node_of_door(self, door: str) -> Node:
         return NODES_BY_DOOR[door]
@@ -432,4 +427,4 @@ class CaveRooms(RoomMap):
         return [self.check_spot(check) for check in checks]
 
     def check_state(self, name: str) -> CheckState:
-        return self.overworld.check_state(name, self.reached())
+        return self.overworld.check_state(name, self.reached)

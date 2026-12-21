@@ -109,10 +109,9 @@ def test_a_pot_is_judged_as_the_chest_in_its_cave_is(tracker):
     (room,) = [room for room in caves.ROOMS if room.name == "Chicken House"]
     (chest,), pot = room.checks, room.drops[0]
     # No entrance is found to lead to the house yet
-    cave_map.nodes()
     assert cave_map.check_state(chest.name) is cave_map.check_state(pot.name) is CheckState.UNROUTED
     assert tracker.overworld.model.record("Kakariko Shop", "Chicken House")
-    cave_map.nodes()
+    tracker.outside_changed()
     # The chest is behind a wall to bomb
     assert cave_map.check_state(chest.name) is CheckState.BLOCKED and cave_map.check_state(pot.name) is CheckState.OPEN
 
@@ -134,12 +133,11 @@ def test_hide_cleared_icons_leaves_out_a_cave_whose_enemies_all_drop_nothing(tra
 def test_a_door_shows_the_entrance_found_to_lead_in_by_it(tracker):
     tracker.set_option("entrance_shuffle", "crossed")
     cave_map, door = tracker.caves.model, "Mimic Cave"
-    cave_map.nodes()
     assert any(dot.door == door for dot in cave_map.door_dots(cave_map.node_of_door(door)))
     # No entrance is found to lead to the cave yet
     assert cave_map.door_state(door) is DoorState.UNROUTED and cave_map.door_outside(door) is None
     assert tracker.overworld.model.record("Kakariko Shop", "Mimic Cave")
-    cave_map.nodes()
+    tracker.outside_changed()
     outside = cave_map.door_outside(door)
     assert outside is not None and outside.entrance == "Kakariko Shop"
     assert outside.surroundings == overworld.surroundings_preview(ENTRANCES["Kakariko Shop"])

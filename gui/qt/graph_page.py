@@ -1110,7 +1110,6 @@ class GraphPage(QWidget):
         self._focus = None
         self.hot_door = None
 
-        # drawn_nodes first: a map that places its rooms does so when asked for them, and the frames go by that
         nodes = drawing.drawn_nodes(model)
         self._frame_boxes = FramesItem(self)
         self.scene.addItem(self._frame_boxes)

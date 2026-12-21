@@ -128,7 +128,8 @@ class UI(Protocol):
 
     def devices_changed(self) -> None: ...  # Tracker.devices or device changed
 
-    def map_changed(self, dungeon: str) -> None: ...  # anything on the dungeon's map may have changed: draw all of it again
+    # Anything on a map of rooms may have changed: draw all of it again. name: a key of Tracker.map_tabs
+    def map_changed(self, name: str) -> None: ...
 
     # The dungeon's map was loaded or cleared: draw all of it again and move the view to DungeonMap.camera. If camera
     # is None, fit the map to the view
@@ -142,7 +143,8 @@ class UI(Protocol):
 
     def held_changed(self) -> None: ...  # progress.items or progress.small_keys changed
 
-    # Something drawn on every map changed: the collected checks, which drops are checks, or the player's sprite
+    # Something drawn on every dungeon's map changed: the collected checks, which drops are checks, or the player's
+    # sprite. The overworld's map and the Caves tab's get overworld_changed and map_changed
     def repaint_maps(self) -> None: ...
 
     def highlight_dungeon(self, dungeon: str | None) -> None: ...  # mark the tab of the dungeon the player is in. None: mark no tab
@@ -644,13 +646,13 @@ class OverworldMap:
 
     def _changed(self) -> None:
         self.tracker.find_reach()
-        self.tracker.ui.overworld_changed()
+        self.tracker.outside_changed()
         self.tracker.save_later()
 
     def option_changed(self, name: str) -> None:
         # The seed's settings: what the player can get to. COUNTED's: which pots and enemies are checks
         if name in ("show_checks", "hide_cleared", "cave_lines", *seed_settings.DEFAULTS, *COUNTED.values()):
-            self.tracker.ui.overworld_changed()
+            self.tracker.outside_changed()
 
     def save(self) -> dict[str, Any]:
         return self.model.save()
@@ -800,6 +802,8 @@ class Tracker:
         self.overworld = OverworldMap(self)
         self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts() for name, dungeon in self.maps.items()}
         self.caves = CavesTab(self, self.overworld.model)
+        # Every tab that shows a map of rooms, by its name: the UIs draw and handle them alike
+        self.map_tabs: dict[str, MapTab] = {**self.maps, caves.TAB: self.caves}
         self.overworld.model.dungeon_way_in_tiles = lambda: {
             entrance.lobby: DOORS[entrance.door].tile for dungeon in self.maps.values() for entrance in dungeon.model.lobby_doors if entrance.door in DOORS
         }
@@ -853,7 +857,20 @@ class Tracker:
         """Call after anything changed that the player's reach goes by: a map, the items held, a setting of the
         seed. Does nothing while it is already running, or held off by several_maps_changing."""
         if not self._finding_reach and self._find_reach():
-            self.ui.repaint_maps()
+            self.repaint_maps()
+
+    def repaint_maps(self) -> None:
+        """Have the UI draw again what is on every map: the collected checks, which pots and enemies are checks,
+        what the player can get to, and the player's sprite."""
+        self.ui.repaint_maps()
+        self.outside_changed()
+
+    def outside_changed(self) -> None:
+        """Have the UI draw the overworld's map and the Caves tab's again. The caves' map goes by the overworld's:
+        which entrances are found, and what the player can get to."""
+        self.caves.model.refresh()
+        self.ui.overworld_changed()
+        self.ui.map_changed(caves.TAB)
 
     @contextmanager
     def several_maps_changing(self) -> Generator[None]:
@@ -908,7 +925,7 @@ class Tracker:
                 dungeon.option_changed(name)
         self.overworld.option_changed(name)
         if name in ("show_checks", "hide_cleared", *COUNTED.values()):
-            self.ui.repaint_maps()  # which checks have a square, on every map
+            self.repaint_maps()  # which checks have a square, on every map
 
     def show(self, tab: str) -> None:
         """Called by the UI when it switches to a tab: a dungeon's, or the overworld's."""
@@ -1002,6 +1019,7 @@ class Tracker:
             # A file saved before the overworld map existed has no entry for it. That loads as no entrances found
             self.overworld.load(data.get(overworld.TAB, {}))
         self.ui.held_changed()
+        self.outside_changed()
 
     def _clear_map(self) -> None:
         self.progress.collected, self.progress.enemy_kinds = set(), {}
@@ -1329,7 +1347,7 @@ class Tracker:
 
     def _set_collected(self, collected: set[str]) -> None:
         self.progress.collected = collected
-        self.ui.repaint_maps()
+        self.repaint_maps()
         self.save_later()
 
     def set_held(self, items: frozenset[str], small_keys: dict[str, int]) -> None:
@@ -1339,6 +1357,7 @@ class Tracker:
             for dungeon in self.maps.values():
                 dungeon.model.held_changed()
         self.ui.held_changed()
+        self.outside_changed()
         self.save_later()
 
     def set_enemy_kind(self, room: int, slot: int, kind: str | None) -> None:
@@ -1383,7 +1402,7 @@ class Tracker:
         if tables != self.drops.tables:
             self.drops.tables = tables
             self._drop_options_changed()
-            self.ui.repaint_maps()
+            self.repaint_maps()
 
     def _drop_options_changed(self) -> None:
         """Show the Pottery and Enemy Drops controls again: what can_set gives for them may have changed."""
@@ -1537,7 +1556,7 @@ class Tracker:
         link_sprite.decode. They are stored until the next call: clearing the map or disconnecting does not reset them."""
         # Some sprites have a fully transparent head. The player is drawn as a cross for those
         self._player_heads = heads if any(heads[0][3::4]) else []
-        self.ui.repaint_maps()
+        self.repaint_maps()
 
     def drop_checks_read(self, tables: Mapping[str, bytes]) -> None:
         """tables: what seed_map.drop_checks gives of the ROM: which pots and enemies are checks. Stored in

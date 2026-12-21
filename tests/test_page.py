@@ -191,7 +191,7 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
 
     # A click on a check's square collects it, and the page is told to draw again
     asyncio.run(page.overworld_click(0, *view_point_of("Maze Race"), *canvas))
-    assert page.tracker.progress.collected == {"Maze Race"} and browser.page.calls[-1][0] == "mapChanged"
+    assert page.tracker.progress.collected == {"Maze Race"} and browser.page.calls[-1][0] == "overworldChanged"
 
     # The marker under the mouse is drawn larger, and named in the status line
     assert page.overworld_mouse_moved(*view_point_of("Kakariko Shop"), *canvas)
