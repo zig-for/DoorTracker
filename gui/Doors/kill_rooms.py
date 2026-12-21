@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from gui.Doors.checks import Drop, checks, sprite_place
+from gui.Doors.checks import SHUFFLED_ENEMIES, Drop, checks, sprite_place
 from gui.Doors.logic import READABLE, Progress, Rule, combine, enough_magic
 from gui.Doors.rooms import SUPERTILES, Tile, tile_of
 
@@ -100,14 +100,6 @@ class KillRoom:
         return tile_of(self.room)
 
 
-def _shuffled(sprite) -> bool:
-    """Whether enemy shuffle gives a sprite another kind: as get_randomize_able_sprites in Enemizer.py has it."""
-    requirement = _REQUIREMENTS.get((sprite.kind, 0))
-    if requirement is None or isinstance(requirement, dict):
-        return False
-    return not requirement.static and requirement.can_randomize and not sprite.static
-
-
 def _rooms() -> dict[str, KillRoom]:
     listed = {name: (room, numbers, {"ways": tuple(ways), "trap_ways": tuple(traps)}) for name, (ways, traps, room, numbers) in std_kill_rooms.items()}
     listed |= {name: (room, numbers, {"checks": tuple(names)}) for name, (names, room, numbers) in kill_chests.items()}
@@ -118,7 +110,7 @@ def _rooms() -> dict[str, KillRoom]:
             sprite = _SPRITES[room][number]
             counts = not _STATS[sprite.kind].ignore_for_kill_room
             # One that neither counts nor can be changed never has to be killed: a statue that shoots
-            if sprite.sub_type != SpriteType.Overlord and (counts or _shuffled(sprite)):
+            if sprite.sub_type != SpriteType.Overlord and (counts or (room, number) in SHUFFLED_ENEMIES):
                 enemies.append(Enemy(number, *sprite_place(sprite)))
         # Not the caves, and not a room with none: it is listed for a seed with enemies' health shuffled
         if tile_of(room) in SUPERTILES and enemies:
@@ -272,11 +264,17 @@ def killing(room: int, slot: int, kind: str, swordless: bool) -> Rule:
     return _by_any_choice(lambda: EnemyLogic.defeat_rule_single(world, 1, sprite, _REGION))
 
 
+def is_kind_picked(room: int, slot: int, settings: Mapping[str, Any]) -> bool:
+    """Whether the kind of the enemy at a place in a room's list of sprites is for the player to pick: in a seed
+    with enemies shuffled, if the shuffle changes it."""
+    return bool(settings["enemy_shuffle"]) and (room, slot) in SHUFFLED_ENEMIES
+
+
 def kind_at(room: int, slot: int, settings: Mapping[str, Any], progress: Progress) -> str | None:
     """The kind of the enemy at a place in a room's list of sprites, for a kill room's enemy and for one that is a
-    check alike. In a seed with enemies shuffled, what the player picked for it: one of PICKS or NA, or None for
-    one not picked. In any other seed, its kind in the original game."""
-    if settings["enemy_shuffle"]:
+    check alike. Where is_kind_picked, what the player picked for it: one of PICKS or NA, or None for one not
+    picked. Otherwise its kind in the original game."""
+    if is_kind_picked(room, slot, settings):
         return progress.enemy_kinds.get((room, slot))
     return _SPRITES[room][slot].kind.name
 
@@ -292,6 +290,6 @@ def drops_nothing(kind: str) -> bool:
 
 
 def is_picked_not_to_drop(drop: Drop, settings: Mapping[str, Any], progress: Progress) -> bool:
-    """Whether the player picked a kind for an enemy that drops nothing."""
+    """Whether an enemy is of a kind that drops nothing, as kind_of has its kind."""
     kind = kind_of(drop, settings, progress)
     return kind is not None and drops_nothing(kind)

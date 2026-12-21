@@ -19,7 +19,8 @@ from data.interior_rooms import room_pieces
 from data.new_location_data import underworld_items
 from gui.Doors import style
 from gui.Doors.checks import DROPS_BY_NAME, Drop
-from gui.Doors.graph_model import THUMB, WORLD_UNITS_PER_PIXEL  # a room is as large on the map as a dungeon's
+from gui.Doors.kill_rooms import is_picked_not_to_drop
+from gui.Doors.graph_model import THUMB, WORLD_UNITS_PER_PIXEL, in_node  # a room is as large on the map as a dungeon's
 from gui.Doors.overworld import DROPS_BY_ENTRANCE, CHECKS, ENTRANCES, INTERIOR_DOORS, Entrance, Overworld, regions_of_cave, surroundings_preview
 from gui.Doors.overworld_reach import Reached
 from gui.Doors.room_map import CheckSpot, CheckState, DoorDot, DoorOutside, DoorState, Frame, RoomLook, RoomMap
@@ -188,9 +189,15 @@ def checks_of(overworld: Overworld, room: Room) -> list[CaveCheck | Drop]:
 
 def rooms_shown(overworld: Overworld) -> tuple[Room, ...]:
     """Every room of each cave that has a check in one of its rooms. With the Hide Cleared Icons setting on, only of
-    the caves with one not collected."""
-    hide_cleared, collected = overworld.settings["hide_cleared"], overworld.progress.collected
-    caves_with_checks = {room.name for room in ROOMS if any(not (hide_cleared and check.name in collected) for check in checks_of(overworld, room))}
+    the caves with one not done with: not collected, and not an enemy of a kind that drops nothing."""
+    collected = overworld.progress.collected
+
+    def is_cleared(check: CaveCheck | Drop) -> bool:
+        drops_none = isinstance(check, Drop) and is_picked_not_to_drop(check, overworld.settings, overworld.progress)
+        return check.name in collected or drops_none
+
+    hide_cleared = overworld.settings["hide_cleared"]
+    caves_with_checks = {room.name for room in ROOMS if any(not (hide_cleared and is_cleared(check)) for check in checks_of(overworld, room))}
     return tuple(room for room in ROOMS if room.name in caves_with_checks)
 
 
@@ -405,7 +412,7 @@ class CaveRooms(RoomMap):
     # ---------------------------------------------------------------- doors
 
     def door_dots(self, node: Node) -> list[DoorDot]:
-        return [DoorDot(door.entrance, *_in_node(door.x, door.y)) for door in ROOMS_BY_NODE[node].doors]
+        return [DoorDot(door.entrance, *in_node(door.x, door.y)) for door in ROOMS_BY_NODE[node].doors]
 
     def entrance_leading_to(self, door: str) -> Entrance | None:
         """The entrance on the overworld that leads in by a door. None until it has been found, if the seed shuffles
@@ -438,7 +445,7 @@ class CaveRooms(RoomMap):
 
     def check_spots(self, node: Node) -> list[CheckSpot]:
         return [
-            self.drop_spot(check, *_in_node(check.x, check.y)) if isinstance(check, Drop) else CheckSpot(check.name, *_in_node(check.x, check.y), "chest")
+            self.drop_spot(check, *in_node(check.x, check.y)) if isinstance(check, Drop) else CheckSpot(check.name, *in_node(check.x, check.y), "chest")
             for check in checks_of(self.overworld, ROOMS_BY_NODE[node])
         ]
 
@@ -446,12 +453,9 @@ class CaveRooms(RoomMap):
         reached = self.reached()
         drop = DROPS_BY_NAME.get(name)
         if drop is not None:
-            return CheckState.OPEN if drop.region in reached.regions else CheckState.BLOCKED
+            # What the kill rule asks of a region is taken as met: the overworld's reach has no crystal barriers
+            kills = self.kills_for_drop(drop, self.overworld.held(), None)
+            return CheckState.OPEN if drop.region in reached.regions and kills else CheckState.BLOCKED
         if name not in reached.connected_locations:
             return CheckState.UNROUTED
         return CheckState.OPEN if name in reached.locations else CheckState.BLOCKED
-
-
-def _in_node(x: float, y: float) -> tuple[float, float]:
-    """A place in a supertile, 0..512, relative to its node's centre in world units."""
-    return (x - SUPERTILE / 2) * WORLD_UNITS_PER_PIXEL, (y - SUPERTILE / 2) * WORLD_UNITS_PER_PIXEL

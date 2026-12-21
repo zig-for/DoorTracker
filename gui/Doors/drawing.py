@@ -13,7 +13,7 @@ from gui.Doors import style
 from gui.Doors.bosses import AGAHNIM
 from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, GraphModel
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
-from gui.Doors.kill_rooms import has_to_be_killed, shown_as
+from gui.Doors.kill_rooms import has_to_be_killed, is_kind_picked, shown_as
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
 from gui.Doors.room_map import CheckSpot, DoorOutside, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
@@ -374,7 +374,7 @@ def check_picture(model: RoomMap, check: CheckSpot) -> Picture | None:
     of_kind = CHECK_PICTURES.get(check.kind)
     if check.sprite is None:
         return of_kind
-    is_picked = model.settings["enemy_shuffle"] and check.enemy is not None
+    is_picked = check.enemy is not None and is_kind_picked(*check.sprite, model.settings)
     if of_kind is not None and model.is_drawn_as_check(check) and not is_picked:
         return of_kind
     return enemy_kind_picture(check.sprite[0], check.enemy)

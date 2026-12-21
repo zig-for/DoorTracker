@@ -9,7 +9,7 @@ from gui.Doors import caves, drawing, hover, overworld, style
 from gui.Doors.mouse import Hit
 from gui.Doors.overworld import ENTRANCES
 from gui.Doors.view import View
-from gui.Doors.room_map import DoorState
+from gui.Doors.room_map import CheckState, DoorState
 from support import At
 
 # A view with a panel over each of its right corners
@@ -90,6 +90,30 @@ def test_an_enemy_is_a_check_in_its_room_that_a_click_collects_and_a_right_click
     assert enemy.name in tracker.progress.collected and drawing.check_square(cave_map, enemy).fill == style.CHECK_COLLECTED.fill
     asyncio.run(tracker.caves.mouse.right_click(Hit(node=node, check=enemy.name), 0, 0))
     assert enemy.name not in tracker.progress.collected
+
+
+def test_an_enemy_the_items_do_not_kill_cannot_be_collected(tracker):
+    tracker.set_option("enemy_drop_mode", "underworld")
+    tracker.set_option("enemy_shuffle", True)
+    cave_map = tracker.caves.model
+    enemy = next(spot for node in cave_map.nodes() for spot in cave_map.checks_drawn(node) if spot.kind == "enemy drop" and cave_map.check_state(spot.name) is CheckState.OPEN)
+    # A Terrorpin has to be flipped with the hammer
+    tracker.progress.enemy_kinds[enemy.sprite] = "Terrorpin"
+    assert cave_map.check_state(enemy.name) is CheckState.BLOCKED
+
+
+def test_hide_cleared_icons_leaves_out_a_cave_whose_enemies_all_drop_nothing(tracker):
+    tracker.set_option("enemy_drop_mode", "underworld")
+    tracker.set_option("enemy_shuffle", True)
+    tracker.set_option("hide_cleared", True)
+    model = tracker.overworld.model
+    with_a_chest = {room.name for room in caves.ROOMS if room.checks}
+    cave = next(room.name for room in caves.ROOMS if room.name not in with_a_chest and any(drop.kind == "enemy" for drop in room.drops))
+    assert cave in {room.name for room in caves.rooms_shown(model)}
+    for room in caves.ROOMS:
+        if room.name == cave:
+            tracker.progress.enemy_kinds |= {(drop.room, drop.slot): "Keese" for drop in room.drops if drop.kind == "enemy"}
+    assert cave not in {room.name for room in caves.rooms_shown(model)}
 
 
 def test_a_door_shows_the_entrance_found_to_lead_in_by_it(tracker):

@@ -800,12 +800,16 @@ class Overworld:
         if not self.settings["lobby_shuffle"]:
             # In a seed that shuffles the lobbies, the way out of the sanctuary is whatever the castle's map shows
             connections.append(SANCTUARY_DOOR)
-        held = self.progress.items | seed_settings.facts(self.settings) | seed_settings.opened(self.settings, self.progress.items) | self.done_in_dungeons
         inside_dungeon_entrances, inside_as_bunny = (
             frozenset(DUNGEON_WAY_IN_REGIONS[way_in] for way_in in ways_out if way_in in DUNGEON_WAY_IN_REGIONS)
             for ways_out in (self.ways_out_of_dungeons, self.bunny_ways_out_of_dungeons)
         )
-        return overworld_reach.reached(held, frozenset(connections), inside_dungeon_entrances, inside_as_bunny)
+        return overworld_reach.reached(self.held(), frozenset(connections), inside_dungeon_entrances, inside_as_bunny)
+
+    def held(self) -> frozenset[str]:
+        """What a rule can ask for that the player holds: their items, what the settings make true of the seed, and
+        what they can do in the dungeons."""
+        return self.progress.items | seed_settings.facts(self.settings) | seed_settings.opened(self.settings, self.progress.items) | self.done_in_dungeons
 
     def set_reached_in_dungeons(self, ways_out: frozenset[str], done: frozenset[str], bunny_ways_out: frozenset[str] = frozenset()) -> bool:
         """Set ways_out_of_dungeons, done_in_dungeons and bunny_ways_out_of_dungeons. Returns True if any changed."""

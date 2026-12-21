@@ -12,7 +12,7 @@ from gui.Doors.bosses import AGAHNIM_ROOM
 from gui.Doors.checks import DROPS_BY_NAME
 from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import Edge
-from gui.Doors.kill_rooms import is_picked_not_to_drop
+from gui.Doors.kill_rooms import is_kind_picked, is_picked_not_to_drop
 from gui.Doors.rooms import DROPS_IN, ENTRANCES_BY_NODE, MIRROR_ROUTE, Node, Tile
 
 if TYPE_CHECKING:
@@ -98,8 +98,8 @@ class MapMouse:
         tracker = self.tab.tracker
         if hit.check in tracker.progress.collected:
             tracker.set_collected(hit.check, False)
-        elif hit.enemy is not None and tracker.settings["enemy_shuffle"]:
-            # In a seed with enemies shuffled, an enemy's kind is picked on its square
+        elif hit.enemy is not None and is_kind_picked(*hit.enemy, tracker.settings):
+            # In a seed with enemies shuffled, the kind of an enemy that the shuffle changes is picked on its square
             await self.pick_enemy_kind(*hit.enemy)
         return None
 

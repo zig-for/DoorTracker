@@ -36,6 +36,12 @@ from ALttPDoorRandomizer.source.rom.DataTables import get_uw_enemy_table  # noqa
 # The rooms whose enemies enemy shuffle leaves alone: the ones randomize_underworld_rooms in Enemizer.py skips
 ROOMS_ENEMY_SHUFFLE_SKIPS = frozenset({0, 1, 3, 6, 7, 0xD, 0x14, 0x20, 0x29, 0x30, 0x33, 0x4D, 0x5A, 0x90, 0xA4, 0xAC, 0xC8, 0xDE})
 
+_TABLES = SimpleNamespace(uw_enemy_table=get_uw_enemy_table(), sprite_requirements=init_sprite_requirements())
+# The enemies whose kind enemy shuffle changes, each by its room and its place in the room's list of sprites
+SHUFFLED_ENEMIES = frozenset(
+    (room, index) for room in _TABLES.uw_enemy_table.room_map if room not in ROOMS_ENEMY_SHUFFLE_SKIPS for index in get_randomize_able_sprites(room, _TABLES)
+)
+
 KINDS = ("chest", "prize")  # what is placed by data/new_location_data.py
 # The keys dropped that are big keys: the rest are small
 BIG_KEY_DROPS = {name for name, data in PotShuffle.key_drop_data.items() if str(data[3]).startswith("Big Key")}
@@ -71,7 +77,7 @@ def sprite_place(sprite) -> tuple[int, int]:
 def key_drops() -> dict[str, Check]:
     """The keys in pots and dropped by enemies: where the randomizer has the pot or enemy, and the bit it sets,
     worked out as the randomizer's client does."""
-    enemies = get_uw_enemy_table().room_map
+    enemies = _TABLES.uw_enemy_table.room_map
     found: dict[str, Check] = {}
     for name, data in PotShuffle.key_drop_data.items():
         where = data[1]
@@ -94,7 +100,7 @@ def key_drops() -> dict[str, Check]:
 
 class Drop(NamedTuple):
     """A pot, or an enemy, that some seeds make a check of. It is collected like a check, by its name, and
-    drawn as a check's square with a pot or a skull in it."""
+    drawn as a check's square with a pot or the enemy in it."""
 
     name: str  # as the randomizer's client names the check
     kind: str  # "pot" or "enemy": the table its bit is in, as in a check's flags
@@ -145,11 +151,7 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
                 add(name, "pot", room, place, *pot_place(pot), what, frozenset() if pot.item == PotItem.Switch else modes, pot.room)
     # And of an enemy, asked of a seed with every enemy's drop shuffled
     seed = SimpleNamespace(dropshuffle={1: "underworld"}, data_tables={1: SimpleNamespace(enemy_stats=init_enemy_stats())})
-    tables = SimpleNamespace(uw_enemy_table=get_uw_enemy_table(), sprite_requirements=init_sprite_requirements())
-    for room, sprites in tables.uw_enemy_table.room_map.items():
-        # The enemies whose kind enemy shuffle changes. One of them is a check if its new kind drops: setup_enemy_locations
-        # in EnemyList.py asks valid_drop_location after the shuffle
-        shuffled = set() if room in ROOMS_ENEMY_SHUFFLE_SKIPS else set(get_randomize_able_sprites(room, tables))
+    for room, sprites in _TABLES.uw_enemy_table.room_map.items():
         place = 0
         for index, sprite in enumerate(sprites):
             # Overlords are in the list but have no bit
@@ -157,7 +159,9 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
                 is_check = bool(valid_drop_location(sprite, index, seed, 1))
                 # What valid_drop_location asks of an enemy besides whether its kind drops
                 has_key = sprite.drops_item and sprite.drop_item_kind in (0xE4, 0xE5)
-                can_be_check = index in shuffled and not has_key and not sprite.never_drop and not sprite.embedded
+                # One that enemy shuffle changes is a check if its new kind drops: setup_enemy_locations in
+                # EnemyList.py asks valid_drop_location after the shuffle
+                can_be_check = (room, index) in SHUFFLED_ENEMIES and not has_key and not sprite.never_drop and not sprite.embedded
                 if is_check or can_be_check:
                     name = f"{sprite.region} Enemy #{index + 1}"
                     add(name, "enemy", room, place, *sprite_place(sprite), enemy_names[sprite.kind], frozenset({"underworld"}), sprite.region, not is_check, index)
@@ -193,4 +197,3 @@ checks = read()
 DROPS, CAVE_DROPS = drops()
 # Every pot and enemy that some seeds make a check of, in a dungeon or a cave, by its name
 DROPS_BY_NAME = {drop.name: drop for by_place in (DROPS, CAVE_DROPS) for found in by_place.values() for drop in found}
-ENEMY_DROPS = {(drop.room, drop.slot): drop for drop in DROPS_BY_NAME.values() if drop.kind == "enemy"}  # by Drop.room and Drop.slot

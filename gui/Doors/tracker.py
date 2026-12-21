@@ -1375,17 +1375,9 @@ class Tracker:
         """Toggles the dungeon's big key. step is ignored: a click and a right click do the same."""
         self.set_held(self.progress.items ^ {BIG_KEYS[dungeon]}, self.progress.small_keys)
 
-    def drops_left(self, tile: Tile) -> list[Drop]:
-        """The pots and enemies of a supertile that are checks and not collected.
-
-        Once a game has been read for the map, game_drops says which are checks. Otherwise the Pottery and Enemy Drops
-        settings do.
-        """
-        return [drop for drop in self.drop_checks(tile) if drop.name not in self.progress.collected]
-
     def drop_checks(self, tile: Tile) -> list[Drop]:
-        """The pots and enemies of a supertile that are checks, collected or not. See drops_left. Not an enemy
-        picked as a kind that drops nothing."""
+        """The pots and enemies of a supertile that are checks, collected or not: see is_drop_check. Not an enemy
+        of a kind that drops nothing."""
         return [drop for drop in DROPS.get(tile, ()) if self.is_drop_check(drop) and not is_picked_not_to_drop(drop, self.settings, self.progress)]
 
     def is_drop_check(self, drop: Drop) -> bool:

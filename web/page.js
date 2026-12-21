@@ -847,8 +847,8 @@ function worldPoint([left, top]) {
 }
 
 // The topmost thing at a canvas point: {text, room, and at most one of icon, door, plate, check, enemy and link}.
-// icon and plate are objects from the scene. door and check are names, and enemy is a kill room's enemy as its
-// square has it. room and link are indexes into scene.rooms and scene.links
+// icon and plate are objects from the scene. door and check are names, and enemy is an enemy's [room, place in the
+// room's list of sprites], as its square has it. room and link are indexes into scene.rooms and scene.links
 function hitAt(point) {
   const [x, y] = worldPoint(point), { zoom } = cameras[shown];
   const icon = scene.icons.findLast((icon) => {

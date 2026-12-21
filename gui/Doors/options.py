@@ -79,7 +79,7 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
                     Option("drop_shuffle", "Drop Shuffle"),
                     Option("trap_door_shuffle", "Trap Door Shuffle", "The seed puts trap doors on other doors than the original game's"),
                     Option("trap_door_mode", "Trap Door Removal", choices=TRAP_DOOR_MODES),
-                    Option("enemy_shuffle", "Enemy Shuffle", "Each kill room shows its enemies, to pick the kind of each"),
+                    Option("enemy_shuffle", "Enemy Shuffle", "Each kill room shows its enemies. The kind of each enemy is picked on its square"),
                     Option("pottery_mode", "Pottery", "Each room and each cave counts down its pots that are checks", choices=POTTERY),
                     Option("enemy_drop_mode", "Enemy Drops", "Each room and each cave counts down its enemies' drops that are checks", choices=ENEMY_DROPS),
                 ],

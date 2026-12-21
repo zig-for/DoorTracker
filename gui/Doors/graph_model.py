@@ -34,7 +34,7 @@ from gui.Doors.bosses import AGAHNIM, AGAHNIM_ROOM, AGAHNIM_RULE, AGAHNIM_X, AGA
 from gui.Doors.seed_map import OWN_BOSSES
 from gui.Doors.checks import BIG_KEY_DROPS, DROPS, DROPS_BY_NAME, Drop, checks
 from gui.Doors.options import is_drop_check
-from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, KILL_ROOMS_BY_SPRITE, NA, ROOMS_BY_TILE, clearing, drops_nothing, has_to_be_killed, kind_at, kind_of, killing
+from gui.Doors.kill_rooms import KILL_CHECKS, KILL_ROOMS, KILL_ROOMS_BY_SPRITE, NA, ROOMS_BY_TILE, clearing, has_to_be_killed, kind_at
 from gui.Doors.layout import LINK_GAP, REPEL_RANGE, enclosing_circle
 from gui.Doors.logic import BIG_KEYS, EITHER, ORANGE, Progress, Rule, combine, holds
 from gui.Doors.rules import (
@@ -99,6 +99,12 @@ for _name, _check in checks.items():
 # Geometry, in world units (canvas pixels at zoom 1.0)
 THUMB = 128  # supertile thumbnail edge
 WORLD_UNITS_PER_PIXEL = THUMB / rooms.SUPERTILE  # how large one of the game's pixels is on a room's picture
+
+
+def in_node(x: float, y: float) -> tuple[float, float]:
+    """A place in a supertile, in the game's pixels, relative to its node's centre in world units."""
+    return (x - rooms.SUPERTILE / 2) * WORLD_UNITS_PER_PIXEL, (y - rooms.SUPERTILE / 2) * WORLD_UNITS_PER_PIXEL
+
 CHECK_SIZE = 9.0  # side of the square of a check and of a kill room's enemy, world units
 COMPACT_W = 104  # pass-through tiles collapse to a pill
 COMPACT_H = 26
@@ -1508,14 +1514,11 @@ class GraphModel(RoomMap):
 
     def check_state(self, name: str) -> CheckState:
         """Whether a check can be collected, as far as the map and the player's items say. Of a pot or an enemy,
-        whether the player can walk to its region: what killing an enemy takes is looked at only for one the
-        player picked a kind for, in a seed with enemies shuffled."""
+        whether the player can walk to its region, and of an enemy whether their items kill it (kills_for_drop)."""
         drop = DROPS_BY_NAME.get(name)
         if drop is not None:
-            kind = kind_of(drop, self.settings, self.progress)
             if drop.region in self._reachable_as_link:
-                kills = kind is None or drops_nothing(kind) or holds(killing(drop.room, drop.slot, kind, self.settings["swordless"]), self._held, self._reachable)
-                return CheckState.OPEN if kills else CheckState.BLOCKED
+                return CheckState.OPEN if self.kills_for_drop(drop, self._held, self._reachable) else CheckState.BLOCKED
             return CheckState.BLOCKED if drop.region in self._routed else CheckState.UNROUTED
         region = check_regions[name]
         rule = check_rules.get(name, True)
@@ -1544,8 +1547,8 @@ class GraphModel(RoomMap):
         can be in another dungeon. With them, how many of the map's doors and holes are not linked yet
         and the player can go out by.
 
-        drop_checks: gives the pots and enemies of a supertile that are checks. One can be collected now if the
-        player can walk to its region. What killing an enemy takes is not looked at."""
+        drop_checks: gives the pots and enemies of a supertile that are checks. One can be collected now if
+        check_state has it open."""
         led_to: set[str] = set()
         open_now: set[str] = set()
         for tile in self.tiles:
@@ -1557,7 +1560,7 @@ class GraphModel(RoomMap):
             for drop in drop_checks(tile):
                 if drop.region in self._regions_on_map:
                     led_to.add(drop.name)
-                    if drop.region in self._reachable_as_link:
+                    if self.check_state(drop.name) is CheckState.OPEN:
                         open_now.add(drop.name)
         collected = led_to & self.progress.collected
         in_logic = open_now - collected
@@ -2217,11 +2220,11 @@ class GraphModel(RoomMap):
         if node in self.compact or self.is_hidden_dark(node.tile):
             return []
         if node.tile == AGAHNIM_ROOM:
-            return [BossSpot(node.tile, AGAHNIM, (AGAHNIM_X / 512 - 0.5) * THUMB, (AGAHNIM_Y / 512 - 0.5) * THUMB)]
+            return [BossSpot(node.tile, AGAHNIM, *in_node(AGAHNIM_X, AGAHNIM_Y))]
         if node.tile not in BOSS_ROOMS:
             return []
         room = BOSS_ROOMS[node.tile]
-        return [BossSpot(node.tile, self.boss_of(node.tile), (room.x / 512 - 0.5) * THUMB, (room.y / 512 - 0.5) * THUMB)]
+        return [BossSpot(node.tile, self.boss_of(node.tile), *in_node(room.x, room.y))]
 
     def boss_of(self, tile: Tile) -> str | None:
         """A boss room's boss: the one picked for it or read from the seed, or else its own in a seed without
@@ -2314,10 +2317,6 @@ class GraphModel(RoomMap):
                 alone.add(number)
         return alone or {number for _place, number, _kind in counted}
 
-    def unkilled(self, room: str) -> set[int]:
-        """The numbers of a kill room's enemies that the player's items do not kill; see _unkillable."""
-        return self._unkilled[room]
-
     def is_enemy_to_kill(self, spot: CheckSpot) -> bool:
         """In a seed with enemies shuffled, of every enemy of a kill room; in any other, of those the player's
         items do not kill."""
@@ -2334,10 +2333,6 @@ class GraphModel(RoomMap):
         if node in self.compact or self.is_hidden_dark(node.tile):
             return []
         split = self.rooms.part_count(node.tile) > 1
-
-        def in_node(x: int, y: int) -> tuple[float, float]:
-            return (x / 512 - 0.5) * THUMB, (y / 512 - 0.5) * THUMB
-
         spots = []
         for name in CHECKS_BY_TILE.get(node.tile, ()):
             check = checks[name]

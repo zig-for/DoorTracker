@@ -787,6 +787,11 @@ def test_the_race_rom_warning_is_not_shown_again_while_it_is_up():
     assert tracker.ui.asked == ["Warning - Race Rom Detected"]
 
 
+def drops_left(tracker, tile):
+    """The pots and enemies of a supertile that are checks and not collected."""
+    return [drop for drop in tracker.drop_checks(tile) if drop.name not in tracker.progress.collected]
+
+
 def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     tracker = window.tracker
     tile, door = door_facing("No")
@@ -796,9 +801,9 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     pots = [drop for drop in DROPS[room] if drop.kind == "pot" and drop.modes]
     # With no game read, the pots that are checks go by the Seed panel's Pottery. The enemies are not counted: that
     # takes Enemy Drops
-    assert tracker.drops_left(room) == []
+    assert drops_left(tracker,room) == []
     tracker.set_option("pottery_mode", "dungeon")
-    assert tracker.drops_left(room) == pots
+    assert drops_left(tracker,room) == pots
     # The game's own table says which pots the seed made checks of: here two of the room's, as Reduced can
     chosen = [pots[0], pots[2]]
     play(
@@ -808,7 +813,7 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
         collected=[("pot", pots[0].room, pots[0].mask)],
         drop_checks=[("pot", pot.room, pot.mask) for pot in chosen],
     )
-    assert tracker.drops_left(room) == [pots[2]]
+    assert drops_left(tracker,room) == [pots[2]]
     # Pottery is not what the counts go by now, and cannot be set
     assert not window.panels.controls["pottery_mode"].isEnabled()
     # A pot emptied is collected like any check, so it is kept with the map and gone with it
@@ -816,44 +821,44 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     read_from_game = tracker.game_drops
     tracker._clear_map()
     # The table is gone with the map too, until the game's next reading gives it again
-    assert tracker.drops_left(room) == pots
+    assert drops_left(tracker,room) == pots
     tracker.drop_checks_read(read_from_game)
-    assert tracker.drops_left(room) == chosen
+    assert drops_left(tracker,room) == chosen
     # The table is kept with the map once the game is no longer read: saved in its file, and loaded from it
     tracker.connected = False
-    assert tracker.drops_left(room) == chosen and window.panels.controls["pottery_mode"].isEnabled()
+    assert drops_left(tracker,room) == chosen and window.panels.controls["pottery_mode"].isEnabled()
     saved = tracker.tracker_file()
     tracker._clear_map()
     # A map with no table goes by Pottery again
-    assert tracker.drops_left(room) == pots
+    assert drops_left(tracker,room) == pots
     tracker.load_data(yaml.safe_load(saved))
-    assert tracker.drops_left(room) == chosen
+    assert drops_left(tracker,room) == chosen
     # So does one whose Pottery is set by hand
     tracker.set_option("pottery_mode", "dungeon")
-    assert tracker.drops_left(room) == pots
+    assert drops_left(tracker,room) == pots
 
 
 def test_a_pot_over_a_switch_is_counted_only_when_the_games_table_has_it(tracker):
     # No value of Pottery makes it a check: that takes pots being shuffled as well
     tile, switch = next((tile, drop) for tile, drops in DROPS.items() for drop in drops if drop.kind == "pot" and not drop.modes)
     tracker.set_option("pottery_mode", "lottery")
-    assert switch not in tracker.drops_left(tile)
+    assert switch not in drops_left(tracker,tile)
     tables = {name: bytearray(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}
     tables["pot"][switch.room * 2 : switch.room * 2 + 2] = switch.mask.to_bytes(2, "little")
     tracker.drop_checks_read(seed_map.drop_checks(tables))
-    assert tracker.drops_left(tile) == [switch]
+    assert drops_left(tracker,tile) == [switch]
 
 
 def test_an_enemy_that_only_enemy_shuffle_can_make_drop_is_a_check_with_enemies_shuffled(tracker):
     # A keese drops nothing, and enemy shuffle can put an enemy that does where it is
     tile, keese = next((tile, drop) for tile, drops in DROPS.items() for drop in drops if drop.only_with_enemies_shuffled)
     tracker.set_option("enemy_drop_mode", "underworld")
-    assert keese not in tracker.drops_left(tile)
+    assert keese not in drops_left(tracker,tile)
     tracker.set_option("enemy_shuffle", True)
-    assert keese in tracker.drops_left(tile)
+    assert keese in drops_left(tracker,tile)
     # Once a game is read its table says, as of any other
     tracker.drop_checks_read(seed_map.drop_checks({name: bytes(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}))
-    assert keese not in tracker.drops_left(tile)
+    assert keese not in drops_left(tracker,tile)
 
 
 def test_an_enemy_after_one_the_seed_made_a_wallmaster_has_the_bit_one_place_earlier(tracker):
