@@ -8,6 +8,11 @@ from gui.Doors.room_map import CheckState, DoorState
 DOOR_RADIUS = 5.5  # radius of a door's dot in world units, before it is multiplied by DoorStyle.scale
 HOT_DOT_RADIUS, HOT_DOT_OUTLINE = DOOR_RADIUS + 2, 2.5  # of a dot while the mouse is over it, whatever its style
 
+
+def text_width(text: str, letter_height: float) -> float:
+    """About how wide a line of text is drawn, for sizing a box around it before a UI has drawn it."""
+    return len(text) * letter_height * 0.62
+
 DUNGEON_COLOURS = {
     "Hyrule_Castle": "#566573",
     "Eastern_Palace": "#2e8b57",

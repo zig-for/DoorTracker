@@ -279,7 +279,7 @@ def test_options_changed_in_one_window_are_set_in_the_next(open_window, tmp_path
     second = open_window(tmp_path, size=None)
     # Only the height: the test screen is narrower than the window can be, and Qt fits a restored window to the screen
     assert second.height() == 600
-    assert second.current_dungeon() == TAB
+    assert second.current_tab() == TAB
     assert {name: second.tracker.settings[name] for name in changed} == changed
     # Its panels show them, and they are the same in every tab
     assert {name: shown(OPTIONS[name], second.panels.controls[name]) for name in changed} == changed

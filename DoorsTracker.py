@@ -226,15 +226,15 @@ class MainWindow(QMainWindow):
         with wait_cursor() if name in BLOCK_OPTIONS else contextlib.nullcontext():
             self.tracker.set_option(name, value)
 
-    # The View panel's two buttons act on a dungeon's map. The overworld's has no layout, and is always fitted
+    # The View panel's two buttons act on a map of rooms. The overworld's has no layout, and is always fitted
 
     def _fit(self) -> None:
-        page = self._shown_dungeon_page()
+        page = self._shown_room_map_page()
         if page is not None:
             page.fit_view()
 
     def _relayout(self) -> None:
-        page = self._shown_dungeon_page()
+        page = self._shown_room_map_page()
         if page is not None:
             page.relayout()
 
@@ -253,19 +253,19 @@ class MainWindow(QMainWindow):
         """Every page that draws a map of rooms: the dungeons' and the Caves tab's."""
         return [*self.pages.values(), self.caves_page]
 
-    def _shown_dungeon_page(self) -> GraphPage | None:
+    def _shown_room_map_page(self) -> GraphPage | None:
         """The page shown, if it draws a map of rooms. None while the overworld's tab is shown."""
         page = self.tabs.currentWidget()
         return page if isinstance(page, GraphPage) else None
 
     def current_page(self) -> GraphPage:
         """The page shown, which draws a map of rooms. Not to be called while the overworld's tab is shown."""
-        page = self._shown_dungeon_page()
+        page = self._shown_room_map_page()
         assert page is not None
         return page
 
-    def current_dungeon(self) -> str:
-        return self.current_page().dungeon.name
+    def current_tab(self) -> str:
+        return self.current_page().map_tab.name
 
     def _select_tab(self, name: str) -> None:
         self.tab_bar.set_current(self._tab_names.index(name))

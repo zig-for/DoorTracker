@@ -9,9 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from gui.Doors import mouse, overworld
+from gui.Doors import caves, mouse, overworld
 from gui.Doors.choices import CLEAR
 from gui.Doors.graph_model import Player
+from gui.Doors.view import View
 from support import open_doors
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -154,6 +155,22 @@ def test_the_view_is_moved_to_follow_the_player(page, browser):
     assert browser.page.calls[-1] == ("cameraMoved", (TAB, x, y, 1.0))
 
 
+def test_the_caves_tab_is_given_its_rooms_in_frames_and_a_click_on_a_check_collects_it(page, browser):
+    page.tracker.show(caves.TAB)
+    json.loads(page.fit(1280.0, 800.0, 0.0, 0.0, 0.0, 0.0))
+    scene, positions = json.loads(page.scene()), json.loads(page.positions())
+    assert scene["rooms"] and len(positions["rooms"]) == len(scene["rooms"]) and positions["frames"]
+    number, check = next((number, check) for number, room in enumerate(scene["rooms"]) for check in room["checks"])
+    page.press(json.dumps({"room": number, "check": check["name"]}))
+    asyncio.run(page.release(0, 0.0, 0.0))
+    assert check["name"] in page.tracker.progress.collected
+    # A right click off a check offers only to fit the map
+    browser.page.picks = [mouse.FIT]
+    page.press(json.dumps({}))
+    assert asyncio.run(page.release(2, 0.0, 0.0)) == mouse.FIT
+    assert [entries for name, entries in browser.page.calls if name == "showMenu"] == [[mouse.FIT]]
+
+
 def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marker_under_the_mouse(page, browser):
     canvas = (800.0, 600.0, 0.0, 0.0, 0.0, 0.0)  # with no panel over it
     page.tracker.set_option("entrance_shuffle", "crossed")
@@ -170,7 +187,7 @@ def test_the_overworld_is_drawn_to_fit_the_canvas_and_its_clicks_go_to_the_marke
 
     def view_point_of(name):
         spot = overworld.ENTRANCES.get(name) or overworld.CHECKS[name]
-        return overworld.fit(overworld.View(*canvas)).view_point(*overworld.spot_picture_point(spot))
+        return overworld.fit(View(*canvas)).view_point(*overworld.spot_picture_point(spot))
 
     # A click on a check's square collects it, and the page is told to draw again
     asyncio.run(page.overworld_click(0, *view_point_of("Maze Race"), *canvas))

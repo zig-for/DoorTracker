@@ -37,6 +37,7 @@ from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
 from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE, WAY_IN_TEXTS
 from gui.Doors.seed_map import DROP_LANDINGS
 from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
+from gui.Doors.view import View
 
 from ALttPDoorRandomizer.MultiClient import location_table_misc, location_table_npc, location_table_ow, location_table_uw  # noqa: E402
 from ALttPDoorRandomizer.source.overworld import EntranceShuffle2  # noqa: E402
@@ -989,19 +990,6 @@ def marker_is_hidden(overworld: Overworld, model: GraphModel, door: str) -> bool
     if entrance is None or not model.settings.get("exit_preview"):
         return False
     return overworld.door_outside(entrance.way_in) is not None
-
-
-@dataclass(frozen=True)
-class View:
-    """The area the map is drawn in, and the two panels that the UI draws over the area's right corners. All sizes
-    are in view pixels. A panel that is not there has a size of 0."""
-
-    width: float
-    height: float
-    top_panel_width: float = 0  # the panel over the top right corner: the tabs of the settings panels
-    top_panel_height: float = 0
-    bottom_panel_width: float = 0  # the panel over the bottom right corner: the items panel
-    bottom_panel_height: float = 0
 
 
 @dataclass(frozen=True)

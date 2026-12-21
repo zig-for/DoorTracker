@@ -58,7 +58,7 @@ from gui.Doors.room_map import RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, DUNGEON_BACKGROUNDS, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, WHOLE, Node, Tile, door_vector
 from gui.Doors.seed_map import SeedMap
 from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
-from gui.Doors.view import Camera
+from gui.Doors.view import Camera, View
 
 # Delay in seconds between a change to the map and the autosave that writes it
 SAVE_DELAY = 1.0
@@ -219,7 +219,7 @@ class MapTab[Model: RoomMap, Mouse: MapMouse]:
         """Set the camera. The UI calls this when the user pans or zooms."""
         self.camera = (x, y, zoom)
 
-    def fit_camera(self, area: overworld.View) -> Camera:
+    def fit_camera(self, area: View) -> Camera:
         """The camera that shows all of the map in a view. A UI fits the map with it, then asks for the rooms'
         positions again: the Caves tab's map places its rooms to suit the view."""
         return view.fit(self.model.bounds(), area.width, area.height)
@@ -280,7 +280,7 @@ class CavesTab(MapTab[caves.CaveRooms, MapMouse]):
     def background(self) -> str:
         return caves.BACKGROUND
 
-    def fit_camera(self, area: overworld.View) -> Camera:
+    def fit_camera(self, area: View) -> Camera:
         return self.model.lay_out_for(area)
 
 

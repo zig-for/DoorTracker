@@ -7,7 +7,8 @@ from PySide6.QtTest import QTest
 
 from gui.Doors import caves, drawing, hover, overworld, style
 from gui.Doors.mouse import Hit
-from gui.Doors.overworld import ENTRANCES, View
+from gui.Doors.overworld import ENTRANCES
+from gui.Doors.view import View
 from gui.Doors.room_map import DoorState
 from support import At
 

@@ -41,7 +41,7 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, hover, mouse, overworld, pictures
 from gui.Doors.drawing import BOSS_SIZE
 from gui.Doors.mouse import Hit
-from gui.Doors.view import MAX_ZOOM, MIN_ZOOM
+from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, View
 from gui.Doors.graph_model import CHECK_SIZE, ENEMY_SIZE, THUMB, CheckSpot, EnemySpot
 from gui.Doors.room_map import DoorOutside, RoomMap
 from gui.Doors.rooms import MIRROR_ROUTE, EdgeKind, Node, Tile, supertile
@@ -667,7 +667,7 @@ class DoorsItem(QGraphicsItem):
                 painter.setOpacity(1.0)
         self._paint_plates(painter)
         for dot in self.dots:
-            look = drawing.door_look(page.model, dot.door, dot.door == page.dungeon.selected_door)
+            look = drawing.door_look(page.model, dot.door, dot.door == page.map_tab.selected_door)
             draw_dot(painter, dot.x, dot.y, drawing.under_mouse(look) if dot.door == page.hot_door else look)
 
     def _paint_plates(self, painter) -> None:
@@ -678,7 +678,7 @@ class DoorsItem(QGraphicsItem):
         for boss in self.bosses:
             shown = page.assets.pixmap_of(drawing.boss_picture(boss))
             opacity = drawing.boss_picture_opacity(page.model.progress, boss)
-            draw_plate(painter, boss.x, boss.y, BOSS_SIZE, page.dungeon.boss_plate(boss), shown, opacity)
+            draw_plate(painter, boss.x, boss.y, BOSS_SIZE, page.map_tab.boss_plate(boss), shown, opacity)
             if not boss.boss:
                 corner = QRectF(boss.x + half - 6, boss.y - half, 6, 7)
                 font = QFont()
@@ -693,7 +693,7 @@ class DoorsItem(QGraphicsItem):
         for enemy in self.enemies:
             # Its picture, or a question mark until it is picked. Nothing for one that need not be killed
             shown = page.assets.pixmap_of(drawing.enemy_picture(enemy))
-            draw_plate(painter, enemy.x, enemy.y, ENEMY_SIZE, page.dungeon.enemy_plate(enemy), shown)
+            draw_plate(painter, enemy.x, enemy.y, ENEMY_SIZE, page.map_tab.enemy_plate(enemy), shown)
 
 
 class PlayerItem(QGraphicsItem):
@@ -752,7 +752,7 @@ class IconItem(QGraphicsItem):
     def paint(self, painter, option, widget=None):
         # Asked each time: it changes once the overworld's map has the entrance's door outside, and with what the
         # player has done
-        look = self.page.dungeon.icon_look(self.door_icon)
+        look = self.page.map_tab.icon_look(self.door_icon)
         if not look.marker_is_hidden:
             self._paint_marker(painter, look)
         if self.lobby:
@@ -884,7 +884,7 @@ class GraphView(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.TextAntialiasing)
-        self.setBackgroundBrush(QColor(page.dungeon.background))
+        self.setBackgroundBrush(QColor(page.map_tab.background))
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
         self.gl = False
@@ -925,7 +925,7 @@ class GraphView(QGraphicsView):
         # centerOn rounds to whole pixels; correct the remainder
         centre = self.mapToScene(self.viewport().rect().center())
         self.translate(centre.x() - x, centre.y() - y)
-        self.page.dungeon.move_camera(x, y, zoom)
+        self.page.map_tab.move_camera(x, y, zoom)
 
     def zoom_at(self, view_pos, factor):
         """Zoom about a viewport point."""
@@ -934,11 +934,11 @@ class GraphView(QGraphicsView):
         self.scale(factor, factor)
         after = self.mapToScene(view_pos)
         self.translate(after.x() - before.x(), after.y() - before.y())
-        self.page.dungeon.move_camera(*self.camera())
+        self.page.map_tab.move_camera(*self.camera())
 
     def pan(self, dx, dy):
         self.translate(dx / self.zoom(), dy / self.zoom())
-        self.page.dungeon.move_camera(*self.camera())
+        self.page.map_tab.move_camera(*self.camera())
 
     # ---- timing, for Show FPS
 
@@ -979,7 +979,7 @@ class GraphView(QGraphicsView):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
-            self.page.dungeon.cancel_link()
+            self.page.map_tab.cancel_link()
         else:
             super().keyPressEvent(event)
 
@@ -991,16 +991,16 @@ class GraphView(QGraphicsView):
 class GraphPage(QWidget):
     """One dungeon's tab, or the Caves tab. Draws a MapTab and passes mouse input to gui/Doors/mouse.py."""
 
-    def __init__(self, top: MainWindow, dungeon: MapTab, assets: Assets, use_gl: bool = True):
+    def __init__(self, top: MainWindow, map_tab: MapTab, assets: Assets, use_gl: bool = True):
         super().__init__()
         self.top = top
-        self.dungeon = dungeon
-        self.tracker = dungeon.tracker
-        self.settings = dungeon.tracker.settings
-        self.model: RoomMap = dungeon.model
+        self.map_tab = map_tab
+        self.tracker = map_tab.tracker
+        self.settings = map_tab.tracker.settings
+        self.model: RoomMap = map_tab.model
         self.assets = assets
 
-        background = QColor(dungeon.background)
+        background = QColor(map_tab.background)
         self.text_colour = QColor("#111") if background.lightness() > 150 else QColor("white")
         self.hot_door: str | None = None  # door under the mouse
         self._focus: Node | None = None  # hovered room; links not touching it are faded
@@ -1135,18 +1135,18 @@ class GraphPage(QWidget):
                 self.scene.addItem(label)
                 self._labels[node] = label
 
-        for icon in self.dungeon.door_icons():
+        for icon in self.map_tab.door_icons():
             IconItem(self._doors[icon.node], self, icon)
         self._player = PlayerItem(self)
         self.scene.addItem(self._player)
 
-        for line in self.dungeon.lines():
+        for line in self.map_tab.lines():
             link = LinkItem(self, line)
             self.scene.addItem(link)
             self._links.append(link)
 
         self.update_positions(links=False)
-        if self.dungeon.camera is None and model.pos and self.view.viewport().width() > 50 and self.isVisible():
+        if self.map_tab.camera is None and model.pos and self.view.viewport().width() > 50 and self.isVisible():
             self.fit_view()
 
     def _place_player(self) -> None:
@@ -1188,14 +1188,14 @@ class GraphPage(QWidget):
             line = self._rubber.line()
             self._rubber.setLine(link_start.x(), link_start.y(), line.x2(), line.y2())
 
-    def view_area(self) -> overworld.View:
+    def view_area(self) -> View:
         """The map's area, with the two panels over its right corners: the settings panels' tabs, which the window
         draws, and the items panel."""
         size = self.view.viewport().size()
-        return overworld.View(size.width(), size.height(), *self.top.panels.tabs_size(), self.items_panel.width(), self.items_panel.height())
+        return View(size.width(), size.height(), *self.top.panels.tabs_size(), self.items_panel.width(), self.items_panel.height())
 
     def fit_view(self):
-        self.view.set_camera(*self.dungeon.fit_camera(self.view_area()))
+        self.view.set_camera(*self.map_tab.fit_camera(self.view_area()))
         # The Caves tab's map places its rooms to suit the view
         self.update_positions()
         if self._frame_boxes is not None:
@@ -1203,8 +1203,8 @@ class GraphPage(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.tracker.show(self.dungeon.name)
-        if self.dungeon.camera is None and self.model.pos:
+        self.tracker.show(self.map_tab.name)
+        if self.map_tab.camera is None and self.model.pos:
             # A tab not yet shown has no real size: refit on resize until the user moves the camera
             self._settling_size = True
             self.fit_view()
@@ -1222,9 +1222,9 @@ class GraphPage(QWidget):
         """The DungeonMap was loaded or cleared. Rebuild, and move the view to the map's saved camera if it has one.
         A map with no camera is fitted to the view: by rebuild if the tab is visible, otherwise by showEvent."""
         self.rebuild()
-        if self.dungeon.camera is not None:
+        if self.map_tab.camera is not None:
             self._settling_size = False  # otherwise the next resize would call fit_view and discard this camera
-            self.view.set_camera(*self.dungeon.camera)
+            self.view.set_camera(*self.map_tab.camera)
 
     def rooms_moved(self) -> None:
         self.update_positions()
@@ -1239,7 +1239,7 @@ class GraphPage(QWidget):
                 self._rooms[room].update()
         self._place_player()
         size = self.view.viewport().size()
-        camera = self.dungeon.follow_player(size.width(), size.height())
+        camera = self.map_tab.follow_player(size.width(), size.height())
         if camera is not None:
             self.view.set_camera(*camera)
 
@@ -1258,7 +1258,7 @@ class GraphPage(QWidget):
 
     def relayout(self):
         with wait_cursor():
-            self.dungeon.relayout()
+            self.map_tab.relayout()
 
     # ------------------------------------------------------------- hit testing
 
@@ -1330,25 +1330,25 @@ class GraphPage(QWidget):
         hit = self.hit_at(event)
         scene_pos = self.view.mapToScene(event.position().toPoint())
         if event.button() == Qt.MouseButton.RightButton:
-            picked = self.top.run(self.dungeon.mouse.right_click(hit, scene_pos.x(), scene_pos.y()))
+            picked = self.top.run(self.map_tab.mouse.right_click(hit, scene_pos.x(), scene_pos.y()))
             if picked == mouse.FIT:
                 self.fit_view()
             elif picked == mouse.RELAYOUT:
                 self.relayout()
         elif event.button() == Qt.MouseButton.MiddleButton:
-            self.dungeon.mouse.middle_click(hit)
+            self.map_tab.mouse.middle_click(hit)
         elif event.button() == Qt.MouseButton.LeftButton:
             room_under = self.node_at(scene_pos)
             if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-                self.dungeon.mouse.ctrl_click(hit, room_under)
+                self.map_tab.mouse.ctrl_click(hit, room_under)
             else:
-                self._press, self._press_at = self.dungeon.mouse.press(hit, room_under), event.position()
+                self._press, self._press_at = self.map_tab.mouse.press(hit, room_under), event.position()
 
     def on_move(self, event):
         press = self._press
         if press is None or not (event.buttons() & Qt.MouseButton.LeftButton):
             self.set_hover(self.hit_at(event))
-            if self.dungeon.selected_door:
+            if self.map_tab.selected_door:
                 self._draw_rubber(self.view.mapToScene(event.position().toPoint()))
             return
         delta = event.position() - self._press_at
@@ -1363,7 +1363,7 @@ class GraphPage(QWidget):
     def on_release(self, event):
         press, self._press = self._press, None
         if press is None:
-            self.dungeon.drop()
+            self.map_tab.drop()
         else:
             self.top.run(press.release(clicked=event.button() == Qt.MouseButton.LeftButton))
 
@@ -1372,11 +1372,11 @@ class GraphPage(QWidget):
             return
         self._press = None
         scene_pos = self.view.mapToScene(event.position().toPoint())
-        self.top.run(self.dungeon.mouse.double_click(self.hit_at(event), scene_pos.x(), scene_pos.y()))
+        self.top.run(self.map_tab.mouse.double_click(self.hit_at(event), scene_pos.x(), scene_pos.y()))
 
     def _link_start(self) -> QPointF | None:
         """Where the first door of a link in progress is, in the scene. None while no link is in progress."""
-        link_start = self.dungeon.link_start()
+        link_start = self.map_tab.link_start()
         if link_start is None:
             return None
         node, (from_centre_x, from_centre_y) = link_start
@@ -1413,7 +1413,7 @@ class GraphPage(QWidget):
             text = hover.door_text(model, hit.door)
             focus = model.node_of_door(hit.door)
         elif hit.edge is not None:
-            text = self.dungeon.line_text(hit.edge)
+            text = self.map_tab.line_text(hit.edge)
             focus = self._focus
         elif hit.node is not None:
             node = hit.node
@@ -1430,11 +1430,11 @@ class GraphPage(QWidget):
             focus = node
         elif hit.icon is not None:
             text = model.icon_text(hit.icon)
-            focus = self.dungeon.icon_node(hit.icon)
+            focus = self.map_tab.icon_node(hit.icon)
         else:
             text, focus = "", None
-        if self.dungeon.selected_door:
-            text = f"{hover.linking_text(self.dungeon.selected_door)}   {text}"
+        if self.map_tab.selected_door:
+            text = f"{hover.linking_text(self.map_tab.selected_door)}   {text}"
         if text != self.status.text():
             self.status.setText(text)
         if self._press is None and focus != self._focus:

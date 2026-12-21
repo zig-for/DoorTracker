@@ -11,6 +11,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontDatabase, QPainter, QPaint
 from PySide6.QtWidgets import QWidget
 
 from gui.Doors import overworld
+from gui.Doors.view import View
 from gui.Doors.choices import INTERIOR_PICTURE_SIDE
 from gui.Doors.style import BACKGROUND
 from gui.qt.graph_page import dot_outline, draw_dot, draw_player, draw_square
@@ -67,10 +68,10 @@ class OverworldPage(QWidget):
     def _show_status(self) -> None:
         self.top.status.setText(overworld.status_text(self.overworld_map.model, self._spot_under_mouse))
 
-    def view(self) -> overworld.View:
+    def view(self) -> View:
         """The page's area. The window draws the settings panels' tabs over its top right corner. This page has no
         items panel."""
-        return overworld.View(self.width(), self.height(), *self.top.panels.tabs_size())
+        return View(self.width(), self.height(), *self.top.panels.tabs_size())
 
     def _spot_at(self, position: QPointF) -> overworld.Spot | None:
         return overworld.spot_at(self.overworld_map.model, position.x(), position.y(), self.view())

@@ -1,5 +1,7 @@
 """Camera calculations for both UIs: fitting a map in the view, and following the player."""
 
+from dataclasses import dataclass
+
 from gui.Doors.graph_model import THUMB, GraphModel
 from gui.Doors.rooms import Node
 
@@ -12,6 +14,19 @@ FIT_PADDING = 70  # margin that fit() leaves around the map, in world units
 FIT_ZOOM = 1.0  # the highest zoom fit() returns
 # follow() treats a node as in view if its centre is at least this far inside every edge of the view, in world units
 FOLLOW_MARGIN = THUMB / 2 + 20
+
+
+@dataclass(frozen=True)
+class View:
+    """The area a map is drawn in, and the two panels that the UI draws over the area's right corners. All sizes
+    are in view pixels. A panel that is not there has a size of 0."""
+
+    width: float
+    height: float
+    top_panel_width: float = 0  # the panel over the top right corner: the tabs of the settings panels
+    top_panel_height: float = 0
+    bottom_panel_width: float = 0  # the panel over the bottom right corner: the items panel
+    bottom_panel_height: float = 0
 
 
 def fit(bounds: Bounds, width: float, height: float) -> Camera:

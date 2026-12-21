@@ -19,7 +19,8 @@ from gui.Doors.graph_model import CheckCounts, CheckState
 from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, picture_file
 from gui.Doors import logic
 from gui.Doors.logic import BEAT_AGAHNIM, ITEMS_AT, ITEMS_LENGTH, MIRROR_SCROLL, READABLE, STARTING_ITEMS, Progress
-from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside, View
+from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside
+from gui.Doors.view import View
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SUPERTILE
 from gui.qt.pickers import InteriorPicker
 from data.doors_data import default_one_way_connections

@@ -20,11 +20,11 @@ from data.new_location_data import underworld_items
 from gui.Doors import style
 from gui.Doors.checks import DROPS_BY_NAME, Drop
 from gui.Doors.graph_model import THUMB
-from gui.Doors.overworld import DROPS_BY_ENTRANCE, CHECKS, ENTRANCES, INTERIOR_DOORS, Entrance, Overworld, View, regions_of_cave, surroundings_preview
+from gui.Doors.overworld import DROPS_BY_ENTRANCE, CHECKS, ENTRANCES, INTERIOR_DOORS, Entrance, Overworld, regions_of_cave, surroundings_preview
 from gui.Doors.overworld_reach import Reached
 from gui.Doors.room_map import CheckSpot, CheckState, DoorDot, DoorOutside, DoorState, Frame, RoomLook, RoomMap
 from gui.Doors.rooms import SUPERTILE, Box, Node, Tile, room_of, tile_of
-from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, Camera
+from gui.Doors.view import MAX_ZOOM, MIN_ZOOM, Camera, View
 
 TAB = "Caves"  # the name of the tab
 CAVE_ROOM_GAP = 8  # between two rooms of one cave, in the game's pixels
@@ -36,7 +36,6 @@ WORLD_UNITS_PER_PIXEL = THUMB / SUPERTILE  # a room is as large on the map as a 
 # A cave's frame, in world units: how far it is from the cave's rooms, the height of the name's letters and of the
 # strip the name is in, and the space between two frames
 FRAME_PADDING, TITLE_HEIGHT, TITLE_STRIP, FRAME_GAP = 5.0, 8.0, 13.0, 10.0
-TITLE_CHARACTER_WIDTH = 0.62  # of a letter of the name, about, as a share of its height
 MARGIN = 5.0  # around all the frames, in world units
 VIEW = View(1280, 800)  # the view the caves are placed for until the UI gives its own
 
@@ -282,7 +281,7 @@ class PlacedCave:
 
 def _frame_size(cave: Cave) -> tuple[float, float]:
     """Of a cave's frame: around its rooms and its name, whichever is wider."""
-    name_width = len(cave.name) * TITLE_HEIGHT * TITLE_CHARACTER_WIDTH
+    name_width = style.text_width(cave.name, TITLE_HEIGHT)
     return max(cave.width * WORLD_UNITS_PER_PIXEL, name_width) + 2 * FRAME_PADDING, TITLE_STRIP + cave.height * WORLD_UNITS_PER_PIXEL + FRAME_PADDING
 
 

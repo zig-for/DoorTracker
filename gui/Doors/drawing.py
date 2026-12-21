@@ -301,9 +301,9 @@ def door_look(model: RoomMap, door: str, selected: bool) -> DoorLook:
 
 
 # The box of where the door under the mouse leads outside (RoomMap.door_outside), in view pixels whatever the zoom:
-# the side of the picture in it, the space around the picture and the name, how far the box is above the dot, the
-# height of the name's letters, and about how wide a letter is as a share of that
-DOOR_OUTSIDE_SIDE, DOOR_OUTSIDE_PADDING, DOOR_OUTSIDE_FROM_DOT, DOOR_OUTSIDE_NAME_HEIGHT, DOOR_OUTSIDE_LETTER_WIDTH = 112, 4, 12, 11, 0.62
+# the side of the picture in it, the space around the picture and the name, how far the box is above the dot, and
+# the height of the name's letters
+DOOR_OUTSIDE_SIDE, DOOR_OUTSIDE_PADDING, DOOR_OUTSIDE_FROM_DOT, DOOR_OUTSIDE_NAME_HEIGHT = 112, 4, 12, 11
 
 
 @dataclass(frozen=True)
@@ -323,7 +323,7 @@ class DoorOutsideBox:
 
 
 def door_outside_box(outside: DoorOutside) -> DoorOutsideBox:
-    name_width = len(outside.entrance) * DOOR_OUTSIDE_NAME_HEIGHT * DOOR_OUTSIDE_LETTER_WIDTH
+    name_width = style.text_width(outside.entrance, DOOR_OUTSIDE_NAME_HEIGHT)
     width = max(DOOR_OUTSIDE_SIDE, name_width) + 2 * DOOR_OUTSIDE_PADDING
     height = DOOR_OUTSIDE_SIDE + DOOR_OUTSIDE_NAME_HEIGHT + 3 * DOOR_OUTSIDE_PADDING
     top = -DOOR_OUTSIDE_FROM_DOT - height

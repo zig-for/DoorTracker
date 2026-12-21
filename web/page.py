@@ -28,6 +28,7 @@ from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
 from gui.Doors.room_map import RoomMap
 from gui.Doors.rooms import SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, MapTab, Tracker
+from gui.Doors.view import View
 from pictures import boss_path, enemy_path, entrance_icon_path, icon_path, interior_path, item_path, number_path, room_path, world_paths
 
 SNI_PORT = 8190  # SNI's gRPC-web port
@@ -503,8 +504,8 @@ class Page:
 
     def fit(self, *view: float) -> str:
         """As JSON: the camera that fits the shown map in a view (MapTab.fit_camera). view: the fields of
-        overworld.View in order, in CSS pixels."""
-        return json.dumps(self.map.fit_camera(overworld.View(*view)))
+        View in order, in CSS pixels."""
+        return json.dumps(self.map.fit_camera(View(*view)))
 
     def _ways_in(self, dungeon: DungeonMap, door: str) -> str:
         """As JSON: the icon picker's last row for a door of a dungeon, which is the choices from DungeonMap.ways_in.
@@ -571,7 +572,7 @@ class Page:
 
     # ------------------------------------------------------------ the overworld's map
     # page.js draws it in the canvas while the overworld's tab is shown. Each method takes view: the fields of
-    # overworld.View in order, in CSS pixels. A mouse position is in CSS pixels from the canvas's top left corner
+    # View in order, in CSS pixels. A mouse position is in CSS pixels from the canvas's top left corner
 
     def overworld_scene(self, *view: float) -> str:
         """As JSON: everything page.js needs to draw the overworld's map. fit is where the picture is drawn: its
@@ -613,10 +614,10 @@ class Page:
             {
                 "background": style.BACKGROUND,
                 "interiorPreview": interior_preview,
-                "fit": dataclasses.asdict(overworld.fit(overworld.View(*view))),
+                "fit": dataclasses.asdict(overworld.fit(View(*view))),
                 "pictureSize": [overworld.PICTURE_WIDTH, overworld.PICTURE_HEIGHT],
                 "pictureWithBorder": overworld.PICTURE_WITH_BORDER,
-                "fillsPastPicture": [dataclasses.asdict(fill) for fill in overworld.fills_past_picture(overworld.View(*view))],
+                "fillsPastPicture": [dataclasses.asdict(fill) for fill in overworld.fills_past_picture(View(*view))],
                 "worldPictures": world_paths(model.is_inverted),
                 "caveLineGroups": [
                     [dataclasses.asdict(line) for line in group]
@@ -635,7 +636,7 @@ class Page:
     def overworld_mouse_moved(self, x: float, y: float, *view: float) -> bool:
         """Returns True if the mouse is over another marker or square than before, or over none now: page.js then
         draws the map again."""
-        return self._set_spot_under_mouse(overworld.spot_at(self.tracker.overworld.model, x, y, overworld.View(*view)))
+        return self._set_spot_under_mouse(overworld.spot_at(self.tracker.overworld.model, x, y, View(*view)))
 
     def overworld_mouse_left(self) -> bool:
         """The mouse left the canvas. Returns as overworld_mouse_moved does."""
@@ -648,7 +649,7 @@ class Page:
 
     async def overworld_click(self, button: int, x: float, y: float, *view: float) -> None:
         """button: the MouseEvent.button of the click."""
-        spot = overworld.spot_at(self.tracker.overworld.model, x, y, overworld.View(*view))
+        spot = overworld.spot_at(self.tracker.overworld.model, x, y, View(*view))
         if button == LEFT_BUTTON:
             await self.tracker.overworld.click(spot)
         elif button == RIGHT_BUTTON:
