@@ -1,6 +1,7 @@
 """Checks drawn on the cards."""
 
 import asyncio
+import itertools
 from types import SimpleNamespace
 
 from PySide6.QtCore import QPointF, Qt
@@ -9,7 +10,7 @@ from PySide6.QtTest import QTest
 from data.doors_data import regions_to_doors
 from data.doors_sprite_data import REACHABLE
 from gui.Doors.checks import DROPS, checks
-from gui.Doors.graph_model import CHECKS_BY_TILE, CheckState, DoorState
+from gui.Doors.graph_model import CHECK_SIZE, CHECKS_BY_TILE, CheckState, DoorState
 from gui.Doors import drawing, seed_settings
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import HEARTS, ITEMS_AT, ITEMS_LENGTH, ORANGE, READABLE, holds, items_held, with_hearts
@@ -836,6 +837,25 @@ def test_clicking_a_drops_marker_says_the_player_can_use_it(window, app):
     assert not model.assumed("Sewer Drop")
     QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=marker)
     assert model.assumed("Sewer Drop")
+
+
+def test_where_two_squares_overlap_the_mouse_is_on_the_one_drawn_on_top(window, app):
+    window.tracker.set_option("enemy_drop_mode", "underworld")
+    window.select_tab("Hyrule_Castle")
+    page = window.pages["Hyrule_Castle"]
+    page.rebuild()
+    page.fit_view()
+    app.processEvents()
+    model = page.model
+    node, under, over = next(
+        (node, under, over)
+        for node in model.nodes()
+        for under, over in itertools.combinations(model.checks_drawn(node), 2)
+        if abs(under.x - over.x) < CHECK_SIZE / 2 and abs(under.y - over.y) < CHECK_SIZE / 2
+    )
+    x, y = model.pos[node]
+    # The later of the two is drawn second. Its centre is inside the other's square too
+    assert page.hit_at(At(page.view.mapFromScene(QPointF(x + over.x, y + over.y)))).check == over.name
 
 
 def test_a_check_is_named_on_hover_and_collected_by_clicking(window, app):

@@ -1309,15 +1309,15 @@ class GraphPage(QWidget):
         if node is not None and node in self._doors:
             x, y = self.model.pos[node]
             # Plates are tested before checks. They are drawn over the checks, and when zoomed out a check's hit area
-            # is larger than its square, so it can overlap a plate
-            for enemy in self._doors[node].enemies:
+            # is larger than its square, so it can overlap a plate. Of each kind the last drawn is on top
+            for enemy in reversed(self._doors[node].enemies):
                 if abs(scene_pos.x() - x - enemy.x) <= ENEMY_SIZE / 2 and abs(scene_pos.y() - y - enemy.y) <= ENEMY_SIZE / 2:
                     return Hit(node=node, enemy=(enemy.room, enemy.number))
-            for boss in self._doors[node].bosses:
+            for boss in reversed(self._doors[node].bosses):
                 if abs(scene_pos.x() - x - boss.x) <= BOSS_SIZE / 2 and abs(scene_pos.y() - y - boss.y) <= BOSS_SIZE / 2:
                     return Hit(node=node, boss=boss.tile)
             reach = max(CHECK_SIZE / 2, 5 / self.view.zoom())
-            for check in self._doors[node].checks:
+            for check in reversed(self._doors[node].checks):
                 if abs(scene_pos.x() - x - check.x) <= reach and abs(scene_pos.y() - y - check.y) <= reach:
                     return Hit(node=node, check=check.name)
         return hit

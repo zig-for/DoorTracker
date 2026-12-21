@@ -873,9 +873,10 @@ function hitAt(point) {
   for (let number = scene.rooms.length - 1; number >= 0; number--) {
     const [cx, cy] = positions.rooms[number], { checks, plates } = scene.rooms[number];
     const within = (thing, reach) => Math.abs(cx + thing.x - x) <= reach && Math.abs(cy + thing.y - y) <= reach;
-    const plate = plates.find((plate) => within(plate, plate.size / 2));
+    // The last drawn is on top
+    const plate = plates.findLast((plate) => within(plate, plate.size / 2));
     if (plate) return { plate, room: number, text: plate.text };
-    const check = checks.find((check) => within(check, Math.max(scene.checkSize / 2, 5 / zoom)));
+    const check = checks.findLast((check) => within(check, Math.max(scene.checkSize / 2, 5 / zoom)));
     if (check) return { check: check.name, room: number, text: check.text };
   }
 
