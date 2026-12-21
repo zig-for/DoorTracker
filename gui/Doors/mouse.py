@@ -8,7 +8,7 @@ from gui.Doors import overworld
 from gui.Doors.bosses import AGAHNIM_ROOM
 from gui.Doors.graph_model import Edge
 from gui.Doors.rooms import DROPS_IN, ENTRANCES_BY_NODE, MIRROR_ROUTE, Node, Tile
-from gui.Doors.tracker import DungeonMap
+from gui.Doors.tracker import DungeonMap, MapTab
 
 # Context menu entries
 PIN, UNPIN, REMOVE = "Pin in place", "Unpin", "Remove supertile…"
@@ -71,17 +71,18 @@ def node_to_move(dungeon: DungeonMap, hit: Hit, room_under: Node | None) -> Node
 class Press:
     """A mouse button press on a map, from button down to button up."""
 
-    def __init__(self, dungeon: DungeonMap, hit: Hit, room_under: Node | None):
+    def __init__(self, dungeon: MapTab, hit: Hit, room_under: Node | None):
         self.dungeon = dungeon  # the map the press started on. The release acts on it even if another map is shown by then
         self.hit = hit
-        self.node = node_to_move(dungeon, hit, room_under)
+        # Only a dungeon's rooms can be moved
+        self.node = node_to_move(dungeon, hit, room_under) if isinstance(dungeon, DungeonMap) else None
         self.moved = False
 
     def drag(self, dx: float, dy: float) -> bool:
         """Called when the mouse moves by (dx, dy) world units with the left button down. Moves self.node. Returns
         False if there is no node to move, in which case the UI pans the view."""
         self.moved = True
-        if self.node is None or self.node not in self.dungeon.model.pos:
+        if self.node is None or self.node not in self.dungeon.model.pos or not isinstance(self.dungeon, DungeonMap):
             return False
         self.dungeon.drag(self.node, dx, dy)
         return True
@@ -103,7 +104,15 @@ def marker_under(dungeon: DungeonMap, hit: Hit) -> Hit:
     return hit
 
 
-async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
+async def left_click(dungeon: MapTab, hit: Hit) -> None:
+    """A click on a check marks it collected, on any map. The rest is a dungeon's."""
+    if hit.check is not None:
+        dungeon.tracker.set_collected(hit.check, True)
+    elif isinstance(dungeon, DungeonMap):
+        await _left_click_in_dungeon(dungeon, hit)
+
+
+async def _left_click_in_dungeon(dungeon: DungeonMap, hit: Hit) -> None:
     hit = marker_under(dungeon, hit)
     door = door_of(dungeon, hit)
     if door is not None:
@@ -112,8 +121,6 @@ async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
         # A drop has no dot to open the icon picker from, and the only thing to say of it is that the player can
         # get to it. A right click takes the mark off, as it does any icon
         dungeon.annotate(hit.icon, REACHABLE)
-    elif hit.check is not None:
-        dungeon.tracker.set_collected(hit.check, True)
     elif hit.boss == AGAHNIM_ROOM:
         dungeon.tracker.set_beaten_agahnim(True)
     elif hit.boss is not None:
@@ -130,30 +137,37 @@ async def left_click(dungeon: DungeonMap, hit: Hit) -> None:
         dungeon.cancel_link()
 
 
-def ctrl_click(dungeon: DungeonMap, hit: Hit, room_under: Node | None) -> None:
-    node = node_to_move(dungeon, hit, room_under)
-    if node is not None:
-        dungeon.toggle_pinned(node)
+def ctrl_click(dungeon: MapTab, hit: Hit, room_under: Node | None) -> None:
+    if isinstance(dungeon, DungeonMap):
+        node = node_to_move(dungeon, hit, room_under)
+        if node is not None:
+            dungeon.toggle_pinned(node)
 
 
-def middle_click(dungeon: DungeonMap, hit: Hit) -> None:
-    if hit.node is not None:
+def middle_click(dungeon: MapTab, hit: Hit) -> None:
+    if hit.node is not None and isinstance(dungeon, DungeonMap):
         dungeon.toggle_expanded(hit.node)
 
 
-async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str | None:
-    """Handles a right click. On a check, boss, enemy, icon or link it clears what a left click set. On a door it
-    opens the icon picker. On a room or on the background it opens a context menu.
+async def right_click(dungeon: MapTab, hit: Hit, x: float, y: float) -> str | None:
+    """Handles a right click. On a check it takes back that it is collected, on any map. On a map that is not a
+    dungeon's, anywhere else it opens a menu with FIT.
+
+    On a dungeon's map: on a boss, enemy, icon or link it clears what a left click set. On a door it opens the icon
+    picker. On a room or on the background it opens a context menu.
 
     x, y: the click's position in world coordinates, where ADD puts the new supertile.
 
     Returns FIT or RELAYOUT if the user picked that entry from the menu. The UI performs those two, because it owns
     the view and shows a wait cursor during a relayout."""
-    model, ui = dungeon.model, dungeon.tracker.ui
-    hit = marker_under(dungeon, hit)
     if hit.check is not None:
         dungeon.tracker.set_collected(hit.check, False)
-    elif hit.boss == AGAHNIM_ROOM:
+        return None
+    if not isinstance(dungeon, DungeonMap):
+        return await dungeon.tracker.ui.menu(FIT)
+    model, ui = dungeon.model, dungeon.tracker.ui
+    hit = marker_under(dungeon, hit)
+    if hit.boss == AGAHNIM_ROOM:
         dungeon.tracker.set_beaten_agahnim(False)
     elif hit.boss is not None:
         dungeon.set_boss(hit.boss, None)
@@ -191,9 +205,11 @@ async def right_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> str 
     return None
 
 
-async def double_click(dungeon: DungeonMap, hit: Hit, x: float, y: float) -> None:
-    """On a door, opens the supertile picker and places the chosen supertile on the far side of that door. On the
-    background, places it at (x, y), the click's position in world coordinates."""
+async def double_click(dungeon: MapTab, hit: Hit, x: float, y: float) -> None:
+    """On a dungeon's map. On a door, opens the supertile picker and places the chosen supertile on the far side of
+    that door. On the background, places it at (x, y), the click's position in world coordinates."""
+    if not isinstance(dungeon, DungeonMap):
+        return
     door = door_of(dungeon, hit)
     if door is not None:
         place = dungeon.place_beyond(door)

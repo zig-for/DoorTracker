@@ -69,6 +69,7 @@ class RoomLook:
     # For the node of an entrance, with the Exit Preview setting on: the entrance's LobbyDoor.way_in. The UI draws
     # overworld.door_outside_preview of it in the box, where there is one
     way_in: str | None = None
+    has_border: bool = True  # False: no border is drawn around the room
 
 
 @dataclass(frozen=True)

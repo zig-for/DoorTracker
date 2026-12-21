@@ -17,7 +17,7 @@ import sni_tracker
 from data.doors_data import dungeon_lobbies, eg_tile_multiuse
 from data.doors_sprite_data import all_dungeon_lobbies
 from data.worlds_data import dungeon_worlds
-from gui.Doors import drawing, overworld, seed_settings, spoiler, view
+from gui.Doors import caves, drawing, overworld, seed_settings, spoiler, style, view
 from gui.Doors.checks import CAVE_DROPS, DROPS, Drop, checks
 from gui.Doors.choices import CLEAR, ways_in
 from gui.Doors.graph_model import THUMB, GraphModel, Link, TileState
@@ -53,7 +53,8 @@ from gui.Doors.options import (
     parse_settings,
     right_kind,
 )
-from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, WHOLE, Node, Tile, door_vector
+from gui.Doors.room_map import RoomMap
+from gui.Doors.rooms import DOORS, DROPS_IN, DUNGEON_BACKGROUNDS, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, WHOLE, Node, Tile, door_vector
 from gui.Doors.seed_map import SeedMap
 from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
 from gui.Doors.view import Camera
@@ -181,19 +182,87 @@ def is_autosave(name: str) -> bool:
     return name == autosave_name(None) or (name.startswith("autosave-") and name.endswith(".yaml"))
 
 
-class DungeonMap:
-    """One dungeon's map, and the operations on it that the user and sni_tracker.py perform."""
+class MapTab[Model: RoomMap]:
+    """A tab that shows a map of rooms: a dungeon's (DungeonMap), or the caves'. What the UIs ask of either is here,
+    as it is for a map on which nothing is linked, counted or dragged."""
+
+    model: Model
+    selected_door: str | None = None  # the first door of a link in progress
 
     def __init__(self, tracker: "Tracker", name: str):
         self.tracker = tracker
-        self.name = name
+        self.name = name  # the tab's
+        self.camera = None
+
+    @property
+    def camera(self) -> Camera | None:
+        """The view's camera. None: the UI fits the map to its view."""
+        return self._camera
+
+    @camera.setter
+    def camera(self, camera: Camera | None) -> None:
+        self._camera = camera
+        self._camera_set()
+
+    def _camera_set(self) -> None:
+        """Called when the camera has been set."""
+
+    @property
+    def background(self) -> str:
+        """The colour behind the map."""
+        raise NotImplementedError
+
+    def move_camera(self, x: float, y: float, zoom: float) -> None:
+        """Set the camera. The UI calls this when the user pans or zooms."""
+        self.camera = (x, y, zoom)
+
+    def fit_camera(self, area: overworld.View) -> Camera:
+        """The camera that shows all of the map in a view. A UI fits the map with it, then asks for the rooms'
+        positions again: the Caves tab's map places its rooms to suit the view."""
+        return view.fit(self.model.bounds(), area.width, area.height)
+
+    def follow_player(self, width: float, height: float) -> Camera | None:
+        return None
+
+    def counts(self, node: Node) -> list[drawing.Count]:
+        return []
+
+    def drop(self) -> None:
+        """End a drag, if there is one."""
+
+    def cancel_link(self) -> None: ...
+
+
+class CavesTab(MapTab[caves.CaveRooms]):
+    """The Caves tab. Its camera is not kept: the caves are fitted to the view whenever the tracker starts."""
+
+    def __init__(self, tracker: "Tracker", outside: overworld.Overworld):
+        super().__init__(tracker, caves.TAB)
+        self.model = caves.CaveRooms(outside)
+
+    @property
+    def background(self) -> str:
+        return caves.BACKGROUND
+
+    def fit_camera(self, area: overworld.View) -> Camera:
+        return self.model.lay_out_for(area)
+
+
+class DungeonMap(MapTab[GraphModel]):
+    """One dungeon's map, and the operations on it that the user and sni_tracker.py perform."""
+
+    def __init__(self, tracker: "Tracker", name: str):
         self.model = GraphModel(dungeon_worlds[name], tracker.settings, tracker.progress)
+        super().__init__(tracker, name)
         for option, attribute in MODEL_OPTIONS.items():
             setattr(self.model, attribute, tracker.settings[option])
-        self.camera = None
         self._followed: Node | None = None  # the player's node at the last follow_player call
-        self.selected_door: str | None = None  # the first door of a link in progress
+        self.selected_door = None
         self._forces_stale = False  # True: a setting in FORCE_OPTIONS changed, and the layout has not been settled since
+
+    @property
+    def background(self) -> str:
+        return DUNGEON_BACKGROUNDS.get(self.name, style.BACKGROUND)
 
     def changed(self) -> None:
         self.tracker.ui.map_changed(self.name)
@@ -237,16 +306,9 @@ class DungeonMap:
             # Notify the UI even if no room moved: the force settings also change the shapes that Show Repulsion draws
             self._rooms_moved()
 
-    @property
-    def camera(self) -> Camera | None:
-        """The view's camera, saved with the map. None: the UI fits the map to its view."""
-        return self._camera
-
-    @camera.setter
-    def camera(self, camera: Camera | None) -> None:
-        self._camera = camera
+    def _camera_set(self) -> None:
         # The model puts a room that nothing links to the map near the middle of the view
-        self.model.view_centre = None if camera is None else (camera[0], camera[1])
+        self.model.view_centre = None if self.camera is None else (self.camera[0], self.camera[1])
 
     # ----------------------------------------------------------------- saved state
 
@@ -699,6 +761,7 @@ class Tracker:
         self.overworld = OverworldMap(self)
         self.overworld.model.dungeon_check_counts = lambda: {name: dungeon.model.check_counts(self.drop_checks) for name, dungeon in self.maps.items()}
         self.overworld.model.is_drop_check = self.is_drop_check
+        self.caves = CavesTab(self, self.overworld.model)
         self.overworld.model.dungeon_way_in_tiles = lambda: {
             entrance.lobby: DOORS[entrance.door].tile for dungeon in self.maps.values() for entrance in dungeon.model.lobby_doors if entrance.door in DOORS
         }

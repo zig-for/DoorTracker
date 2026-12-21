@@ -16,7 +16,7 @@ from gui.Doors.graph_model import CHECK_SIZE, THUMB, BossSpot, DoorState, Edge, 
 from gui.Doors.items import AGAHNIM_PICTURE, BIG_KEY_PICTURE, SMALL_KEY_PICTURE
 from gui.Doors.kill_rooms import NA
 from gui.Doors.logic import BEAT_AGAHNIM, Progress
-from gui.Doors.room_map import RoomMap
+from gui.Doors.room_map import DoorOutside, RoomMap
 from gui.Doors.rooms import DOORS, DROPS_IN, MANUAL_DROPS, MIRROR_ROUTE, SUPERTILE, EdgeKind, Node, door_direction, door_vector
 
 BOSS_SIZE = 12.0  # side length of the square plate a boss is drawn on, in world units
@@ -322,6 +322,38 @@ def dot_look(state: DoorState, selected: bool, corners: Corners = ()) -> DoorLoo
 def door_look(model: RoomMap, door: str, selected: bool) -> DoorLook:
     """How to draw a door's dot. selected: the door is the first door of a link in progress."""
     return dot_look(model.door_state(door), selected, dot_corners(model, door))
+
+
+# The box of where the door under the mouse leads outside (RoomMap.door_outside), in view pixels whatever the zoom:
+# the side of the picture in it, the space around the picture and the name, how far the box is above the dot, the
+# height of the name's letters, and about how wide a letter is as a share of that
+DOOR_OUTSIDE_SIDE, DOOR_OUTSIDE_PADDING, DOOR_OUTSIDE_FROM_DOT, DOOR_OUTSIDE_NAME_HEIGHT, DOOR_OUTSIDE_LETTER_WIDTH = 112, 4, 12, 11, 0.62
+
+
+@dataclass(frozen=True)
+class DoorOutsideBox:
+    """Where the box of a DoorOutside is drawn, above the door's dot: each place is relative to the dot's centre, in
+    view pixels."""
+
+    left: float  # the box
+    top: float
+    width: float
+    height: float
+    picture_left: float  # the square the surroundings are drawn over
+    picture_top: float
+    picture_side: float
+    name_y: float  # the middle of the entrance's name, which is centred on the dot
+    name_height: float
+
+
+def door_outside_box(outside: DoorOutside) -> DoorOutsideBox:
+    name_width = len(outside.entrance) * DOOR_OUTSIDE_NAME_HEIGHT * DOOR_OUTSIDE_LETTER_WIDTH
+    width = max(DOOR_OUTSIDE_SIDE, name_width) + 2 * DOOR_OUTSIDE_PADDING
+    height = DOOR_OUTSIDE_SIDE + DOOR_OUTSIDE_NAME_HEIGHT + 3 * DOOR_OUTSIDE_PADDING
+    top = -DOOR_OUTSIDE_FROM_DOT - height
+    picture_top = top + DOOR_OUTSIDE_PADDING
+    name_y = picture_top + DOOR_OUTSIDE_SIDE + DOOR_OUTSIDE_PADDING + DOOR_OUTSIDE_NAME_HEIGHT / 2
+    return DoorOutsideBox(-width / 2, top, width, height, -DOOR_OUTSIDE_SIDE / 2, picture_top, DOOR_OUTSIDE_SIDE, name_y, DOOR_OUTSIDE_NAME_HEIGHT)
 
 
 def under_mouse(look: DoorLook) -> DoorLook:

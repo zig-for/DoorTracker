@@ -41,6 +41,7 @@ INTERIOR_COLOUR = "#222"  # line colour of a connection inside a supertile
 # The marker of an overworld entrance found to lead to a dungeon, a cave with another entrance or a check not collected
 ENTRANCE_WITH_SOMETHING_INSIDE = "#2979ff"
 INTERIOR_PREVIEW_FILL, INTERIOR_PREVIEW_EDGE = "#1c1c1c", "white"  # the box of what the entrance under the mouse leads to
+FRAME_FILL, FRAME_EDGE = "#282020", "#6b5a5a"  # a room_map.Frame. The fill is the colour around most caves' rooms in their pictures
 CAVE_LINE_EDGE = "white"  # along each side of the line between two entrances of a cave, on the overworld's picture
 CAVE_CHEVRON = "white"  # the chevrons along such a line that can only be walked one way
 OUTLINE = "#111"  # outline colour of door dots, checks and plates

@@ -1,24 +1,23 @@
-"""The Caves tab: which rooms it shows, where it draws them, and what is drawn of their pots and enemies."""
+"""The Caves tab: which rooms it shows, where it places them, and its checks and doors."""
 
-from PySide6.QtCore import QPoint, Qt
+import asyncio
+
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
-from gui.Doors import caves, drawing, overworld, style
-from gui.Doors.checks import Drop
+from gui.Doors import caves, drawing, hover, mouse, overworld, style
+from gui.Doors.mouse import Hit
 from gui.Doors.overworld import ENTRANCES, View
+from gui.Doors.room_map import DoorState
+from support import At
 
 # A view with a panel over each of its right corners
 VIEW = View(800, 700, 130, 24, 200, 160)
 
 
-def enemy_drawn(model, view):
-    """The first room drawn that has an enemy that is a check, as placed in a view, and that enemy."""
-    return next(
-        (placed, check)
-        for placed in caves.placed_rooms(caves.rooms_shown(model), view)
-        for check in caves.checks_drawn(model, placed.room)
-        if isinstance(check, Drop)
-    )
+def enemy_drawn(cave_map):
+    """The first node that has an enemy that is a check, and that enemy's spot."""
+    return next((node, spot) for node in cave_map.nodes() for spot in cave_map.checks_drawn(node) if spot.kind == "enemy drop")
 
 
 def test_a_cave_is_shown_while_it_has_a_check_or_a_setting_makes_a_check_of_something_in_it(tracker):
@@ -32,85 +31,96 @@ def test_a_cave_is_shown_while_it_has_a_check_or_a_setting_makes_a_check_of_some
 
 
 def test_hide_cleared_icons_leaves_out_collected_checks_and_caves_with_nothing_left(tracker):
-    model = tracker.overworld.model
+    cave_map = tracker.caves.model
     tracker.set_option("hide_cleared", True)
     (room,) = [room for room in caves.ROOMS if room.name == "Mimic Cave"]
     (chest,) = room.checks
-    assert caves.checks_drawn(model, room) == [chest] and room in caves.rooms_shown(model)
+    node = caves.NODES_BY_ROOM[room]
+
+    def names_drawn():
+        return [spot.name for spot in cave_map.checks_drawn(node)]
+
+    assert names_drawn() == [chest.name] and node in cave_map.nodes()
     tracker.set_collected(chest.name, True)
-    assert caves.checks_drawn(model, room) == [] and room not in caves.rooms_shown(model)
+    assert names_drawn() == [] and node not in cave_map.nodes()
     tracker.set_option("hide_cleared", False)
-    assert caves.checks_drawn(model, room) == [chest] and room in caves.rooms_shown(model)
+    assert names_drawn() == [chest.name] and node in cave_map.nodes()
 
 
-def test_the_rooms_are_drawn_in_the_view_clear_of_each_other_and_of_the_panels(tracker):
+def test_the_caves_are_placed_in_the_view_clear_of_each_other_and_of_the_panels(tracker):
     tracker.set_option("pottery_mode", "lottery")
-    placed_rooms = caves.placed_rooms(caves.rooms_shown(tracker.overworld.model), VIEW)
-    assert len(placed_rooms) == len(caves.rooms_shown(tracker.overworld.model))
-    boxes = [(placed.x, placed.y, placed.x + placed.width, placed.y + placed.height) for placed in placed_rooms]
-    panels = [(VIEW.width - 130, 0, VIEW.width, 24), (VIEW.width - 200, VIEW.height - 160, VIEW.width, VIEW.height)]
+    cave_map = tracker.caves.model
+    centre_x, centre_y, zoom = tracker.caves.fit_camera(VIEW)
+
+    def in_view(box):
+        left, top, right, bottom = box
+        return (
+            (left - centre_x) * zoom + VIEW.width / 2,
+            (top - centre_y) * zoom + VIEW.height / 2,
+            (right - centre_x) * zoom + VIEW.width / 2,
+            (bottom - centre_y) * zoom + VIEW.height / 2,
+        )
 
     def overlap(box, other):
         return box[0] < other[2] and other[0] < box[2] and box[1] < other[3] and other[1] < box[3]
 
-    for number, box in enumerate(boxes):
-        assert box[0] >= 0 and box[1] >= 0 and box[2] <= VIEW.width and box[3] <= VIEW.height
-        assert not any(overlap(box, other) for other in (*boxes[:number], *panels))
+    frames = [in_view(frame.box) for frame in cave_map.frames()]
+    assert len(frames) == len(caves.caves_of(caves.rooms_shown(tracker.overworld.model)))
+    panels = [(VIEW.width - 130, 0, VIEW.width, 24), (VIEW.width - 200, VIEW.height - 160, VIEW.width, VIEW.height)]
+    for number, frame in enumerate(frames):
+        assert frame[0] >= 0 and frame[1] >= 0 and frame[2] <= VIEW.width and frame[3] <= VIEW.height
+        assert not any(overlap(frame, other) for other in (*frames[:number], *panels))
+    # Every room is in a frame
+    for node in cave_map.nodes():
+        x, y = cave_map.pos[node]
+        box_left, box_top, box_right, box_bottom = cave_map.box(node)  # relative to the node's centre
+        left, top, right, bottom = in_view((x + box_left, y + box_top, x + box_right, y + box_bottom))
+        assert any(frame[0] <= left and frame[1] <= top and right <= frame[2] and bottom <= frame[3] for frame in frames)
 
 
-def test_a_pot_or_enemy_is_a_check_square_where_a_click_finds_it_and_grey_once_collected(tracker):
+def test_an_enemy_is_a_check_in_its_room_that_a_click_collects_and_a_right_click_takes_back(tracker):
     tracker.set_option("enemy_drop_mode", "underworld")
-    model = tracker.overworld.model
-    placed, enemy = enemy_drawn(model, VIEW)
-    point = placed.view_point(enemy)
-    assert caves.spot_at(model, *point, VIEW) == enemy
-    assert placed.x <= point[0] <= placed.x + placed.width and placed.y <= point[1] <= placed.y + placed.height
-
-    def square_of_the_enemy(under_mouse):
-        (square,) = [check for check in caves.scene(model, VIEW, under_mouse).checks if (check.x, check.y) == point]
-        return square
-
-    square = square_of_the_enemy(None)
-    assert square.fill != style.CHECK_COLLECTED.fill and square.picture == drawing.SKULL_ICON
-    assert square_of_the_enemy(enemy).side > square.side and enemy.name in caves.status_text(model, enemy)
-    tracker.set_collected(enemy.name, True)
-    assert square_of_the_enemy(None).fill == style.CHECK_COLLECTED.fill
+    cave_map = tracker.caves.model
+    node, enemy = enemy_drawn(cave_map)
+    assert any(left <= enemy.x <= right and top <= enemy.y <= bottom for left, top, right, bottom in cave_map.pieces(node))
+    assert drawing.check_picture(enemy.kind) == drawing.SKULL_ICON
+    assert drawing.check_style(cave_map, enemy.name) != style.CHECK_COLLECTED
+    asyncio.run(mouse.left_click(tracker.caves, Hit(node=node, check=enemy.name)))
+    assert enemy.name in tracker.progress.collected and drawing.check_style(cave_map, enemy.name) == style.CHECK_COLLECTED
+    asyncio.run(mouse.right_click(tracker.caves, Hit(node=node, check=enemy.name), 0, 0))
+    assert enemy.name not in tracker.progress.collected
 
 
-def test_a_door_has_a_dot_that_shows_the_entrance_found_to_lead_in_by_it(tracker):
-    tracker.set_option("enemy_drop_mode", "underworld")
+def test_a_door_shows_the_entrance_found_to_lead_in_by_it(tracker):
     tracker.set_option("entrance_shuffle", "crossed")
-    model = tracker.overworld.model
-    placed, door = next((placed, door) for placed in caves.placed_rooms(caves.rooms_shown(model), VIEW) for door in placed.room.doors if door.entrance == "Mimic Cave")
-    point = placed.view_point(door)
-    assert caves.spot_at(model, *point, VIEW) == door
-
-    def dot_of_the_door():
-        (dot,) = [dot for dot in caves.scene(model, VIEW, None).doors if (dot.x, dot.y) == point]
-        return dot
-
+    cave_map, door = tracker.caves.model, "Mimic Cave"
+    cave_map.nodes()
+    assert any(dot.door == door for dot in cave_map.door_dots(cave_map.node_of_door(door)))
     # No entrance is found to lead to the cave yet
-    fill_before_it_is_found = dot_of_the_door().look.fill
-    assert caves.scene(model, VIEW, door).outside_preview is None and "not found" in caves.status_text(model, door)
-    assert model.record("Kakariko Shop", "Mimic Cave")
-    preview = caves.scene(model, VIEW, door).outside_preview
-    assert preview is not None and preview.name.text == "Kakariko Shop" and preview.surroundings == overworld.surroundings_preview(ENTRANCES["Kakariko Shop"])
-    assert dot_of_the_door().look.fill != fill_before_it_is_found and caves.status_text(model, door).endswith("Kakariko Shop")
+    assert cave_map.door_state(door) is DoorState.UNROUTED and cave_map.door_outside(door) is None
+    assert tracker.overworld.model.record("Kakariko Shop", "Mimic Cave")
+    cave_map.nodes()
+    outside = cave_map.door_outside(door)
+    assert outside is not None and outside.entrance == "Kakariko Shop"
+    assert outside.surroundings == overworld.surroundings_preview(ENTRANCES["Kakariko Shop"])
+    assert cave_map.door_state(door) is not DoorState.UNROUTED and "Kakariko Shop" in hover.door_text(cave_map, door)
 
 
-def test_the_desktop_tab_marks_the_enemy_clicked_collected_and_a_right_click_takes_that_back(window, app):
+def test_the_desktop_tab_names_the_enemy_under_the_mouse_and_a_click_collects_it(window, app):
     window.tracker.set_option("enemy_drop_mode", "underworld")
     window.select_dungeon(caves.TAB)
     app.processEvents()
-    page, model = window.caves_page, window.tracker.overworld.model
+    page = window.caves_page
     assert window.tracker.shown == caves.TAB
-    placed, enemy = enemy_drawn(model, page.view())
-    on_enemy = QPoint(*(round(length) for length in placed.view_point(enemy)))
-    QTest.mouseMove(page, on_enemy)
+    page.fit_view()
     app.processEvents()
+    node, enemy = enemy_drawn(page.model)
+    x, y = page.model.pos[node]
+    on_enemy = page.view.mapFromScene(QPointF(x + enemy.x, y + enemy.y))
+    page.set_hover(page.hit_at(At(on_enemy)))
     assert enemy.name in window.status.text()
-    QTest.mouseClick(page, Qt.MouseButton.LeftButton, pos=on_enemy)
+    viewport = page.view.viewport()
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, pos=on_enemy)
     assert enemy.name in window.tracker.progress.collected
-    page.repaint()
-    QTest.mouseClick(page, Qt.MouseButton.RightButton, pos=on_enemy)
+    QTest.mouseClick(viewport, Qt.MouseButton.RightButton, pos=on_enemy)
     assert enemy.name not in window.tracker.progress.collected

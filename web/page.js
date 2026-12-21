@@ -7,11 +7,11 @@ let dungeon; // the DungeonMap shown
 let contents; // the result of page.py's contents()
 let settings = {}; // a copy of tracker.settings
 let scene = { rooms: [], icons: [], links: [] };
-let positions = { rooms: [], player: null, pushes: [], links: [] };
-const cameras = {}; // dungeon name -> {x, y, zoom}. (x, y) is the centre of the view, in world coordinates
-let shown = null; // name of the dungeon shown. null while the overworld's map or the Caves tab is shown
-// "overworld" or "caves" while that tab is shown: what page.py's methods for the tab begin with. null while a dungeon
-// is shown. Each of the two is drawn to fit the canvas, and has no camera
+let positions = { rooms: [], frames: [], player: null, pushes: [], links: [] };
+const cameras = {}; // tab name -> {x, y, zoom}. (x, y) is the centre of the view, in world coordinates
+let shown = null; // name of the tab shown: a dungeon's or the Caves tab. null while the overworld's map is shown
+// "overworld" while that tab is shown: what page.py's methods for the tab begin with. null while any other tab is
+// shown. The overworld's map is drawn to fit the canvas, and has no camera
 let fittedTab = null;
 let sceneStale = false, positionsStale = false, heldStale = true, hoverStale = false, frameAsked = false;
 let optionsToSet = {}; // settings changed in the panels since the last frame
@@ -39,7 +39,8 @@ globalThis.page = {
     cameras[name] = { x, y, zoom };
     if (name === shown) redraw();
   },
-  overworldChanged() { if (fittedTab) redraw(); },
+  // What the player can get to in the caves goes by the overworld's map
+  overworldChanged() { if (fittedTab) redraw(); else if (shown === contents.caves.tab) page.mapChanged(); },
   heldChanged() { heldStale = true; page.mapChanged(); },
   ask(title, text, answers, isWarning) { return askQuestion(title, text, JSON.parse(answers), { isHtml: isWarning, isWarning }); },
   warn(title, text) { askQuestion(title, text, ["OK"]); },
@@ -167,7 +168,7 @@ function frame() {
     heldStale = false;
     showHeld(JSON.parse(ui.held()));
   }
-  if (fittedTab) return fittedTab === "caves" ? drawCaves() : drawOverworld();
+  if (fittedTab) return drawOverworld();
   if (settings.simulate) {
     dungeon.model.settle(3);
     positionsStale = true;
@@ -189,14 +190,17 @@ setInterval(() => {
 
 function moveCamera(x, y, zoom) {
   cameras[shown] = { x, y, zoom };
-  dungeon.move_camera(x, y, zoom); // the DungeonMap saves the camera with the map
+  dungeon.move_camera(x, y, zoom); // a DungeonMap saves the camera with the map
   redraw();
 }
 
-// Fits the shown dungeon's map to the canvas. Does nothing while the overworld's map is shown, which is always fitted
+// Fits the shown map to the canvas. Does nothing while the overworld's map is shown, which is always fitted
 function fit() {
   if (!shown) return;
-  moveCamera(...JSON.parse(ui.fit(canvas.clientWidth, canvas.clientHeight)));
+  moveCamera(...JSON.parse(ui.fit(...overworldView())));
+  // The Caves tab's map places its rooms to suit the canvas
+  positionsStale = true;
+  refresh();
 }
 
 // Builds a Path2D from a drawing.py Curve
@@ -350,7 +354,7 @@ function drawRooms(readable) {
     }
     context.lineWidth = hasPlayer ? 4 : 2;
     context.strokeStyle = hasPlayer ? "#e60000" : room.colour;
-    context.stroke(outline);
+    if (hasPlayer || room.hasBorder) context.stroke(outline);
     if (room.hidden) drawText("?", cx, cy, 40, "#555", "center");
     if (room.pinned) drawPin(cx + room.pieces[0][2] - 23, cy + room.pieces[0][1] + 3);
   });
@@ -358,7 +362,7 @@ function drawRooms(readable) {
   scene.rooms.forEach((room, number) => {
     const [cx, cy] = positions.rooms[number], [left, top, right] = room.pieces[0];
     context.font = "bold 11px system-ui, sans-serif";
-    if (room.plain) return;
+    if (room.plain || !room.title) return;
     if (room.compact) return drawText(shorten(room.title, right - left - 6), cx, cy, 11, "#111", "center");
     context.globalAlpha = 0.6;
     context.fillStyle = room.colour;
@@ -592,12 +596,54 @@ function draw() {
   context.lineJoin = "round";
   const readable = zoom * 11 >= 5;
   drawPushes(zoom);
+  drawFrames();
   drawRooms(readable);
   drawLinks();
   drawDoorsAndChecks();
   drawIcons(readable);
   drawPlayer(positions.player, scene.playerHead);
   drawLinking();
+  drawDoorOutside(zoom);
+}
+
+// A map's frames (room_map.Frame), under its rooms: each a box with its title at the top
+function drawFrames() {
+  const [fill, edge] = scene.frameColours;
+  for (const { box: [left, top, right], box, title, title_height: titleHeight } of positions.frames) {
+    context.beginPath();
+    context.roundRect(left, top, right - left, box[3] - top, 4);
+    context.fillStyle = fill;
+    context.fill();
+    context.strokeStyle = edge;
+    context.lineWidth = 1;
+    context.stroke();
+    drawText(title, (left + right) / 2, top + titleHeight * 0.85, titleHeight, "white", "center");
+  }
+}
+
+// Where the door under the mouse leads outside, over everything else: a box above the door's dot with the
+// surroundings of the entrance and its name. The box is the same size on the screen at any zoom. surroundings is a
+// world and a square of that world's own picture
+function drawDoorOutside(zoom) {
+  if (hover.door === undefined) return;
+  const number = hover.room, door = scene.rooms[number]?.doors.find((door) => door.name === hover.door);
+  if (!door?.outside) return;
+  const outside = door.outside, [cx, cy] = positions.rooms[number];
+  context.save();
+  context.translate(cx + door.x, cy + door.y);
+  context.scale(1 / zoom, 1 / zoom);
+  [context.fillStyle, context.strokeStyle] = scene.doorOutsideColours;
+  context.lineWidth = 1;
+  context.fillRect(outside.left, outside.top, outside.width, outside.height);
+  context.strokeRect(outside.left, outside.top, outside.width, outside.height);
+  const [worldNumber, sourceLeft, sourceTop, sourceSide] = outside.surroundings;
+  const world = picture(scene.worldPictures[worldNumber]);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  if (world) context.drawImage(world, sourceLeft, sourceTop, sourceSide, sourceSide, outside.picture_left, outside.picture_top, outside.picture_side, outside.picture_side);
+  context.imageSmoothingQuality = "low";
+  drawText(outside.entrance, 0, outside.name_y, outside.name_height, "white", "center");
+  context.restore();
 }
 
 // ---------------------------------------------------------------- the overworld's map
@@ -781,60 +827,7 @@ function drawOverworld() {
   $("hover").textContent = view.status;
 }
 
-// ---------------------------------------------------------------- the Caves tab
-// page.py's caves_ methods supply what to draw, in CSS pixels, and handle the clicks. Each takes overworldView()
-
-function drawCaves() {
-  const view = JSON.parse(ui.caves_scene(...overworldView()));
-  clearCanvas(view.background);
-  context.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = "high";
-  for (const box of view.boxes) {
-    context.beginPath();
-    context.roundRect(box.x, box.y, box.width, box.height, box.radius);
-    context.fillStyle = box.fill;
-    context.fill();
-    context.strokeStyle = box.edge;
-    context.lineWidth = box.outline;
-    context.stroke();
-  }
-  for (const room of view.rooms) {
-    const supertile = picture(room.picture);
-    if (supertile) context.drawImage(supertile, ...room.part, room.x, room.y, room.width, room.height);
-  }
-  view.names.forEach(drawMapText);
-  context.imageSmoothingEnabled = false;
-  for (const check of view.checks) {
-    drawSquare(check.x, check.y, check.side, check.fill, check.edge, check.outline);
-    // Only a pot's or an enemy's square has a picture
-    const image = check.picture && picture(check.picture);
-    if (!image) continue;
-    const tall = check.picture_height, wide = tall * image.naturalWidth / image.naturalHeight;
-    context.globalAlpha = check.picture_opacity;
-    context.drawImage(image, check.x - wide / 2, check.y - tall / 2, wide, tall);
-    context.globalAlpha = 1;
-  }
-  for (const door of view.doors) drawDot(door.x, door.y, door.look, door.look.radius, door.look.outline);
-  // Where the door under the mouse is on the overworld, on top of everything else. surroundings is a world and a
-  // square of that world's own picture
-  const preview = view.outsidePreview;
-  if (preview) {
-    context.fillStyle = preview.fill;
-    context.strokeStyle = preview.edge;
-    context.lineWidth = preview.outline;
-    context.fillRect(preview.left, preview.top, preview.width, preview.height);
-    context.strokeRect(preview.left, preview.top, preview.width, preview.height);
-    const [worldNumber, sourceLeft, sourceTop, sourceSide] = preview.surroundings;
-    const world = picture(view.worldPictures[worldNumber]);
-    context.imageSmoothingEnabled = true;
-    if (world) context.drawImage(world, sourceLeft, sourceTop, sourceSide, sourceSide, preview.picture_left, preview.picture_top, preview.picture_side, preview.picture_side);
-    drawMapText(preview.name);
-  }
-  $("hover").textContent = view.status;
-}
-
-// ---------------------------------------------------------------- the mouse on the overworld's map and the Caves tab
+// ---------------------------------------------------------------- the mouse on the overworld's map
 
 // event: the pointer's, or null when the mouse has left the canvas
 function fittedTabMouseMoved(event) {
@@ -843,7 +836,7 @@ function fittedTabMouseMoved(event) {
   if (changed) redraw();
 }
 
-// The button that went down on one of the two and has not come up yet, as its MouseEvent.button. null if none
+// The button that went down on it and has not come up yet, as its MouseEvent.button. null if none
 let fittedTabButtonDown = null;
 
 async function fittedTabButtonReleased(event) {
@@ -1005,10 +998,10 @@ new ResizeObserver(redraw).observe(canvas);
 
 // name: a dungeon's, the overworld's tab or the Caves tab
 function showTab(name) {
-  fittedTab = name === contents.overworld.tab ? "overworld" : name === contents.caves.tab ? "caves" : null;
+  fittedTab = name === contents.overworld.tab ? "overworld" : null;
   fittedTabButtonDown = null;
   shown = fittedTab ? null : name;
-  dungeon = fittedTab ? null : tracker.maps.get(name);
+  dungeon = fittedTab ? null : name === contents.caves.tab ? tracker.caves : tracker.maps.get(name);
   tracker.show(name);
   for (const tab of $("tabs").children) tab.classList.toggle("on", tab.dataset.name === name);
   // Clear the previous tab's hover text and tooltip. Drawing the new tab sets them again

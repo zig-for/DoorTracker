@@ -37,7 +37,6 @@ from gui.Doors.options import AI_DISCLOSURE, CREDITS, OPTIONS, TRACKING_BUTTONS
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Storage, Tracker
 from gui.qt.graph_page import Assets, GraphPage, wait_cursor
 from gui.qt.items_panel import picture
-from gui.qt.caves_page import CavesPage
 from gui.qt.overworld_page import OverworldPage
 from gui.qt.pickers import BossPicker, EgPicker, EnemyPicker, IconPicker, InteriorPicker
 from gui.qt.settings_panel import SettingsPanels
@@ -130,7 +129,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.overworld_page = OverworldPage(self, self.tracker.overworld)
         self._add_tab(overworld.TAB, self.overworld_page)
-        self.caves_page = CavesPage(self, self.tracker)
+        self.caves_page = GraphPage(self, self.tracker.caves, self.assets, use_gl=not args.no_gl)
         self._add_tab(caves.TAB, self.caves_page)
         for name, dungeon in self.tracker.maps.items():
             self.pages[name] = GraphPage(self, dungeon, self.assets, use_gl=not args.no_gl)
@@ -250,13 +249,17 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------------ tabs
 
+    def _room_map_pages(self) -> list[GraphPage]:
+        """Every page that draws a map of rooms: the dungeons' and the Caves tab's."""
+        return [*self.pages.values(), self.caves_page]
+
     def _shown_dungeon_page(self) -> GraphPage | None:
-        """The page of the dungeon whose tab is shown. None while the overworld's tab is."""
+        """The page shown, if it draws a map of rooms. None while the overworld's tab is shown."""
         page = self.tabs.currentWidget()
         return page if isinstance(page, GraphPage) else None
 
     def current_page(self) -> GraphPage:
-        """The page of the dungeon whose tab is shown. Not to be called while the overworld's tab is."""
+        """The page shown, which draws a map of rooms. Not to be called while the overworld's tab is shown."""
         page = self._shown_dungeon_page()
         assert page is not None
         return page
@@ -338,7 +341,7 @@ class MainWindow(QMainWindow):
             self.panels.controls[name].setEnabled(self.tracker.can_set(name))
         if name == "show_fps":
             self.fps_label.setVisible(value)
-        for page in self.pages.values():
+        for page in self._room_map_pages():
             page.option_changed(name)
 
     def autosave_changed(self) -> None:
@@ -375,18 +378,21 @@ class MainWindow(QMainWindow):
 
     def overworld_changed(self) -> None:
         self.overworld_page.map_changed()
-        self.caves_page.map_changed()  # the settings that make checks of pots and enemies are the overworld's
+        # Which caves are shown, and what the player can get to in them, go by the overworld's map
+        self.caves_page.rebuild()
 
     def held_changed(self) -> None:
-        for page in self.pages.values():
+        for page in self._room_map_pages():
             page.held_changed()
-        self.overworld_page.map_changed()  # what the player can get to on the overworld goes by the items held
+        # What the player can get to on the overworld and in the caves goes by the items held
+        self.overworld_page.map_changed()
+        self.caves_page.rebuild()
 
     def repaint_maps(self) -> None:
         for page in self.pages.values():
             page.scene.update()
         self.overworld_page.map_changed()
-        self.caves_page.map_changed()
+        self.caves_page.rebuild()  # which caves are shown goes by what is collected
 
     def player_head(self) -> QPixmap | None:
         """The player's head sprite as a pixmap. None if tracker.player_head is None. The player is then drawn as a cross."""

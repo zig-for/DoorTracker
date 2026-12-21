@@ -25,8 +25,9 @@ from gui.Doors.kill_rooms import NA, PICKS
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import BIG_KEYS, hearts_held
 from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
-from gui.Doors.rooms import DUNGEON_BACKGROUNDS, SUPERTILE, WHOLE, EdgeKind, Node, Tile
-from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Tracker
+from gui.Doors.room_map import RoomMap
+from gui.Doors.rooms import SUPERTILE, WHOLE, EdgeKind, Node, Tile
+from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, MapTab, Tracker
 from pictures import boss_path, enemy_path, entrance_icon_path, icon_path, interior_path, item_path, number_path, room_path, world_paths
 
 SNI_PORT = 8190  # SNI's gRPC-web port
@@ -136,7 +137,6 @@ class Page:
         self._save: asyncio.TimerHandle | None = None
         self._press: mouse.Press | None = None
         self._spot_under_mouse: overworld.Spot | None = None  # on the overworld's map
-        self._cave_spot_under_mouse: caves.Spot | None = None  # in the Caves tab
         storage = BrowserStorage()
         if storage.blocked:
             self.warn("Storage blocked", "This browser does not let the page keep anything, so maps and settings are lost when it is closed.")
@@ -144,12 +144,13 @@ class Page:
         self.tracker = Tracker(self, storage, argparse.Namespace(port=SNI_PORT, debug=False), track_by_default=False)
 
     @property
-    def map(self) -> DungeonMap:
+    def map(self) -> MapTab:
+        """The tab shown, while it is a dungeon's or the Caves tab."""
         assert self.tracker.shown is not None
-        return self.tracker.maps[self.tracker.shown]
+        return self.tracker.caves if self.tracker.shown == caves.TAB else self.tracker.maps[self.tracker.shown]
 
     @property
-    def model(self) -> GraphModel:
+    def model(self) -> RoomMap:
         return self.map.model
 
     # ------------------------------------------------------------ the tracker's UI
@@ -354,9 +355,10 @@ class Page:
                 "assumed": bool(icon.lobby) and model.assumed(icon.door),
                 "text": model.icon_text(icon.door),
             }
-            for icon in drawing.door_icons(model)
+            # Icons on doors, and lines between them, are a dungeon's
+            for icon in (drawing.door_icons(model) if isinstance(model, GraphModel) else [])
         ]
-        self.lines = drawing.lines(model)
+        self.lines = drawing.lines(model) if isinstance(model, GraphModel) else []
         self.edges = [line.edge for line in self.lines]
         # The links' paths are in positions()
         links = [
@@ -371,8 +373,8 @@ class Page:
             for line in self.lines
         ]
         linking = None
-        if first_door is not None and model.rooms.node(first_door) in numbers:
-            linking = {"room": numbers[model.rooms.node(first_door)], "from": model.port_offset(first_door), "text": hover.linking_text(first_door)}
+        if isinstance(model, GraphModel) and first_door is not None and model.node_of_door(first_door) in numbers:
+            linking = {"room": numbers[model.node_of_door(first_door)], "from": model.port_offset(first_door), "text": hover.linking_text(first_door)}
         return json.dumps(
             {
                 "rooms": [self._room(node) for node in self.nodes],
@@ -380,7 +382,9 @@ class Page:
                 "links": links,
                 "linking": linking,  # where the first door of a link in progress is. None if no link is in progress
                 "playerHead": None if head is None else base64.b64encode(head).decode(),
-                "background": DUNGEON_BACKGROUNDS.get(self.map.name, style.BACKGROUND),
+                "background": self.map.background,
+                "frameColours": [style.FRAME_FILL, style.FRAME_EDGE],
+                "doorOutsideColours": [style.INTERIOR_PREVIEW_FILL, style.INTERIOR_PREVIEW_EDGE],
                 "fadedLink": style.EDGE_FADED,
                 "linkingColour": style.DOOR_SELECTED,
                 "thumb": THUMB,
@@ -401,6 +405,7 @@ class Page:
                 "y": dot.y,
                 **dataclasses.asdict(drawing.door_look(model, dot.door, dot.door == self.map.selected_door)),
                 "text": hover.door_text(model, dot.door),
+                "outside": self._door_outside(dot.door),
             }
             for dot in model.door_dots(node)
         ]
@@ -409,6 +414,7 @@ class Page:
         return {
             "picture": None if look.plain else room_path(node.tile, look.trimmed),
             "plain": look.plain,
+            "hasBorder": look.has_border,
             # For an entrance's node: the square to draw in it, as overworld.preview_in_world_file gives it, or None
             "doorOutside": door_outside and overworld.preview_in_world_file(door_outside),
             "pieces": sorted(model.pieces(node), key=lambda piece: (piece[1], piece[0])),
@@ -435,6 +441,15 @@ class Page:
             ],
         }
 
+    def _door_outside(self, door: str) -> dict | None:
+        """What is shown of the overworld while the mouse is on a door's dot: drawing.door_outside_box's box, with
+        the square of the surroundings as overworld.preview_in_world_file gives it. None for nothing."""
+        outside = self.model.door_outside(door)
+        if outside is None:
+            return None
+        box = drawing.door_outside_box(outside)
+        return {**dataclasses.asdict(box), "entrance": outside.entrance, "surroundings": overworld.preview_in_world_file(outside.surroundings)}
+
     def _check(self, check: CheckSpot) -> dict:
         look = drawing.check_style(self.model, check.name)
         return {
@@ -452,6 +467,8 @@ class Page:
     def _plates(self, node: Node) -> list[dict]:
         """The plates on a node: its bosses and its kill room enemies."""
         model, plates = self.model, []
+        if not isinstance(model, GraphModel):
+            return plates
         for boss in model.boss_spots(node):
             fill, edge = drawing.boss_plate(model, boss)
             plates.append(
@@ -494,11 +511,13 @@ class Page:
             player = [*marker, self.nodes.index(model.player.node)]
         pushes = [dataclasses.asdict(shape) for shape in model.repulsion_shapes()] if self.tracker.settings["show_repulsion"] else []
         links = [dataclasses.asdict(drawing.curve(line, model.pos)) for line in self.lines]
-        return json.dumps({"rooms": [model.pos[node] for node in self.nodes], "player": player, "pushes": pushes, "links": links})
+        frames = [dataclasses.asdict(frame) for frame in model.frames()]
+        return json.dumps({"rooms": [model.pos[node] for node in self.nodes], "frames": frames, "player": player, "pushes": pushes, "links": links})
 
-    def fit(self, width: float, height: float) -> str:
-        """As JSON: the camera that fits the shown map in a view of width x height pixels."""
-        return json.dumps(view.fit(self.model.bounds(), width, height))
+    def fit(self, *view: float) -> str:
+        """As JSON: the camera that fits the shown map in a view (MapTab.fit_camera). view: the fields of
+        overworld.View in order, in CSS pixels."""
+        return json.dumps(self.map.fit_camera(overworld.View(*view)))
 
     def _ways_in(self, dungeon: DungeonMap, door: str) -> str:
         """As JSON: the icon picker's last row for a door of a dungeon, which is the choices from DungeonMap.ways_in.
@@ -647,47 +666,3 @@ class Page:
             await self.tracker.overworld.click(spot)
         elif button == RIGHT_BUTTON:
             await self.tracker.overworld.right_click(spot)
-
-    # ------------------------------------------------------------ the Caves tab
-    # page.js draws it in the canvas while the tab is shown. Each method takes view as the overworld's do
-
-    def caves_scene(self, *view: float) -> str:
-        """As JSON: everything page.js needs to draw the Caves tab, in view pixels."""
-        model = self.tracker.overworld.model
-        scene = caves.scene(model, overworld.View(*view), self._cave_spot_under_mouse)
-        preview = scene.outside_preview
-        return json.dumps(
-            {
-                "background": caves.BACKGROUND,
-                "boxes": [dataclasses.asdict(box) for box in scene.boxes],
-                "rooms": [{**dataclasses.asdict(room), "picture": room_path(room.tile)} for room in scene.rooms],
-                "names": [dataclasses.asdict(name) for name in scene.names],
-                "checks": [{**dataclasses.asdict(check), "picture": check.picture and picture_path(check.picture)} for check in scene.checks],
-                "doors": [dataclasses.asdict(door) for door in scene.doors],
-                # surroundings: the square to draw, as overworld.preview_in_world_file gives it
-                "outsidePreview": preview and {**dataclasses.asdict(preview), "surroundings": overworld.preview_in_world_file(preview.surroundings)},
-                "worldPictures": world_paths(model.is_inverted),
-                "status": caves.status_text(model, self._cave_spot_under_mouse),
-            }
-        )
-
-    def caves_mouse_moved(self, x: float, y: float, *view: float) -> bool:
-        """Returns True if the mouse is over another pot, enemy or door than before, or over none now: page.js then
-        draws the tab again."""
-        return self._set_cave_spot_under_mouse(caves.spot_at(self.tracker.overworld.model, x, y, overworld.View(*view)))
-
-    def caves_mouse_left(self) -> bool:
-        """The mouse left the canvas. Returns as caves_mouse_moved does."""
-        return self._set_cave_spot_under_mouse(None)
-
-    def _set_cave_spot_under_mouse(self, spot: caves.Spot | None) -> bool:
-        changed = spot != self._cave_spot_under_mouse
-        self._cave_spot_under_mouse = spot
-        return changed
-
-    async def caves_click(self, button: int, x: float, y: float, *view: float) -> None:
-        """button: the MouseEvent.button of the click. A click marks the pot or enemy collected, and a right click
-        takes that back."""
-        spot = caves.spot_at(self.tracker.overworld.model, x, y, overworld.View(*view))
-        if isinstance(spot, (caves.CaveCheck, caves.Drop)) and button in (LEFT_BUTTON, RIGHT_BUTTON):
-            self.tracker.set_collected(spot.name, button == LEFT_BUTTON)
