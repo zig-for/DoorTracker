@@ -62,8 +62,8 @@ def _picks() -> list[str]:
 
 
 PICKS = _picks()
-# The kinds of PICKS that the pack the pictures are from has none of
-WITHOUT_PICTURE = frozenset({"Statue", "FakeMasterSword"})
+# The kinds of PICKS that there is no picture of
+WITHOUT_PICTURE = frozenset({"FakeMasterSword"})
 PICTURED = [kind for kind in PICKS if kind not in WITHOUT_PICTURE]
 
 

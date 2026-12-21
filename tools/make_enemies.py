@@ -121,6 +121,12 @@ SECOND_LOOKS = {
     "Snake": "New folder/Stalrope",
 }
 
+# The pack has no picture of this kind. It is cut from the tracker's picture of the dungeons, which has the one
+# that stands in room 0x40 of the original game: at tile 0x18, 0x15 of the room, 16 pixels by 24
+STATUE = "Statue"
+DUNGEONS = ROOT / "data" / "maps" / "egmap.png"
+STATUE_BOX = (0x18 * 16, 4 * 512 + 0x15 * 16, 0x18 * 16 + 16, 4 * 512 + 0x15 * 16 + 24)
+
 
 def game_size(picture: Image.Image) -> Image.Image:
     """A picture the pack has enlarged, each pixel a square of them, brought back to one pixel each."""
@@ -148,7 +154,10 @@ def main():
     def read(name: str) -> Image.Image:
         return game_size(Image.open(pack / f"{name}.png").convert("RGBA"))
 
-    assert set(PICTURES) == set(PICTURED), set(PICTURES) ^ set(PICTURED)
+    assert {*PICTURES, STATUE} == set(PICTURED), {*PICTURES, STATUE} ^ set(PICTURED)
+    Image.MAX_IMAGE_PIXELS = None  # the picture of the dungeons is larger than PIL reads without being told to
+    with Image.open(DUNGEONS) as dungeons:
+        dungeons.crop(STATUE_BOX).convert("RGBA").save(ROOT / "data" / "enemies" / f"{STATUE}.png")
     for kind, name in PICTURES.items():
         picture = read(name)
         if kind in MIMIC_HALVES:
