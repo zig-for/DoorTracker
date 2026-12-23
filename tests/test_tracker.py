@@ -986,6 +986,12 @@ def test_a_dungeons_map_reveals_its_rooms_and_its_compass_its_boss(tracker, monk
     compasses_at, eastern_compass = BITS[COMPASSES["Eastern_Palace"]]
     assert maps_at == also_maps_at
     held = {maps_at: eastern_map | desert_map, compasses_at: eastern_compass}
+    # A map clicked by hand reveals nothing, as at the game's title, where what the game holds has not been read
+    tracker.set_held(tracker.progress.items | {MAPS["Tower_of_Hera"]}, tracker.progress.small_keys)
+    at_title = [(None, reading(*here) | {"gamemode": "01"})] * 3
+    play(tracker, monkeypatch, at_title, outside_first=False, rom=a_rom(VANILLA, default_one_way_connections))
+    assert tracker.game_seed is not None and not tracker.maps["Tower_of_Hera"].model.revealed
+    tracker.connected = False
     play(tracker, monkeypatch, [("in a room", reading(*here)), ("still there", reading(*here))], equipment=held, rom=a_rom(VANILLA, default_one_way_connections))
 
     eastern, desert, hera = (tracker.maps[name].model for name in ("Eastern_Palace", "Desert_Palace", "Tower_of_Hera"))
