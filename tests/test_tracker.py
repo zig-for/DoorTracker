@@ -761,8 +761,8 @@ def test_the_cheat_reads_what_every_entrance_outside_leads_to_and_the_medallions
     rom = a_rom(VANILLA, default_one_way_connections, outside=swapped, medallions=("Quake", "Bombos"))
     play(tracker, monkeypatch, [("in a room", reading(*here)), ("still there", reading(*here))], rom=rom)
 
-    assert (tracker.settings["mire_medallion"], tracker.settings["turtle_rock_medallion"]) == ("Quake", "Bombos")
     model = tracker.overworld.model
+    assert model.medallions == {"Misery Mire": "Quake", "Turtle Rock": "Bombos"}
     # The game is a standard seed's, which does not shuffle the way from the player's house to the castle
     assert set(model.found) == {entrance for entrance in ENTRANCES if model.is_shuffled(entrance)} and not model.is_shuffled("Links House")
     assert all(model.leads_to(entrance) == INTERIOR_NAMES[ENTRANCES[swapped.get(entrance, entrance)].own_interior] for entrance in ENTRANCES)

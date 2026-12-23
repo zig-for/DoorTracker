@@ -14,7 +14,6 @@ from gui.Doors.logic import (
     GANONS_TOWER_CRYSTALS,
     HARD_ITEMS,
     ITEMS_AT,
-    MIRE_MEDALLION,
     NO_SWORDS,
     PRIZES,
     PROGRESS_AT,
@@ -23,7 +22,6 @@ from gui.Doors.logic import (
     PYRAMID_OPEN,
     SWORD,
     SWORDLESS,
-    TURTLE_ROCK_MEDALLION,
     ZELDA_DELIVERED,
 )
 
@@ -45,7 +43,8 @@ POTTERY = (
 )
 ENEMY_DROPS = (("none", "None"), ("keys", "Keys"), ("underworld", "Underworld"))
 CRYSTAL_COUNTS = tuple((str(count), str(count)) for count in range(8))
-# Which medallion opens a dungeon is picked for each seed, and the game only says at the dungeon
+# Which medallion opens a dungeon is picked for each seed, and the game only says at the dungeon: the overworld's map
+# records what the player finds (Overworld.medallions)
 UNKNOWN_MEDALLION = "unknown"
 MEDALLIONS = ("Bombos", "Ether", "Quake")
 MEDALLION_CHOICES = ((UNKNOWN_MEDALLION, "Unknown"), *((medallion, medallion) for medallion in MEDALLIONS))
@@ -82,8 +81,6 @@ DEFAULTS: dict[str, Any] = {
     "pottery_mode": "none",  # one of POTTERY
     "enemy_drop_mode": "none",  # one of ENEMY_DROPS
     "crystals_gt": "7",  # how many crystals open Ganon's Tower: one of CRYSTAL_COUNTS
-    "mire_medallion": UNKNOWN_MEDALLION,  # one of MEDALLION_CHOICES
-    "turtle_rock_medallion": UNKNOWN_MEDALLION,
     "open_pyramid": False,  # the pyramid's hole is open from the start, and not only once Agahnim is beaten in Ganon's Tower
 }
 # What the tracker has no setting for, and so takes as the randomizer's default wherever it is asked: the bow's
@@ -112,12 +109,8 @@ def facts(seed: Mapping[str, Any]) -> frozenset[str]:
 
 def opened(seed: Mapping[str, Any], items: frozenset[str]) -> frozenset[str]:
     """What the player's items open in a seed with these settings, by the names the overworld's rules ask for it by:
-    the dungeons a medallion opens, and Ganon's Tower. A dungeon whose medallion is not known takes all three."""
+    Ganon's Tower, and the flute. The dungeons a medallion opens are the overworld's map's to say."""
     found = set()
-    for setting, name in (("mire_medallion", MIRE_MEDALLION), ("turtle_rock_medallion", TURTLE_ROCK_MEDALLION)):
-        needed = MEDALLIONS if seed[setting] == UNKNOWN_MEDALLION else (seed[setting],)
-        if items.issuperset(needed):
-            found.add(name)
     if len(items & CRYSTALS) >= int(seed["crystals_gt"]):
         found.add(GANONS_TOWER_CRYSTALS)
     # An inverted seed's flute works from the start: the bird is freed in the light world, where the player cannot
