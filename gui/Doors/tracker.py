@@ -794,6 +794,9 @@ class Tracker:
         self._connected = False
         self._lost = False
         self.game_seed: str | None = None  # seed hash of the connected game, once read
+        # The items the connected game's save data last showed as held. Empty until that is read. Maps and compasses
+        # reveal by this and not by progress.items, which also holds items clicked by hand
+        self.game_items: frozenset[str] = frozenset()
         # Which pots and enemies are checks in the seed, which every map asks. What the player has seen of that in a
         # game is part of the map: saved in its tracker file, replaced when another map is loaded, and gone when the
         # map is cleared or when Pottery or Enemy Drops is set by hand. The game's tables are not: the auto-tracker
@@ -1226,6 +1229,7 @@ class Tracker:
         async with self._deciding:
             if seed_hash != self.game_seed:
                 self.game_seed = seed_hash
+                self.game_items = frozenset()
                 self._drop_options_changed()
                 self.ui.tracking_changed()
                 self._auto_load_seed_settings()
@@ -1572,6 +1576,7 @@ class Tracker:
         self._connected = connected
         if not connected:
             self.game_seed = None  # the next connection may be to a different game
+            self.game_items = frozenset()
             self.seed_settings_wanted = False
             self._drop_options_changed()
         self.ui.tracking_changed()
@@ -1671,18 +1676,18 @@ class Tracker:
         for name, value in seed_settings.read(memory["items"]).items():
             if self.settings[name] != value:
                 self.set_option(name, value)
-        items = items_held(memory["items"]) | events_held(memory["room"])
+        items = self.game_items = items_held(memory["items"]) | events_held(memory["room"])
         held = items, small_keys(memory["items"], memory["dungeon"][0])
         if held != (self.progress.items, self.progress.small_keys):
             # The game's state replaces items that were clicked by hand
             self.set_held(*held)
 
     def _holding(self, option: str, items: Mapping[str, str]) -> set[str]:
-        """The dungeons whose map or compass is held. Empty if the setting is off.
+        """The dungeons whose map or compass the connected game holds. Empty if the setting is off.
 
         option: "map_reveals" with items=MAPS, or "compass_reveals" with items=COMPASSES.
         """
-        return {dungeon for dungeon, item in items.items() if item in self.progress.items} if self.settings[option] else set()
+        return {dungeon for dungeon, item in items.items() if item in self.game_items} if self.settings[option] else set()
 
     def _rooms_for(self) -> list[DungeonMap]:
         """The maps to reveal the rooms of: all of them for the cheat, otherwise those whose dungeon map is held and

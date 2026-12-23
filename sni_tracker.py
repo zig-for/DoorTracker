@@ -405,8 +405,10 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
         ui.set_status(f"Auto-tracking Forced (!! Race Rom Detected !!) (Connected to {dev_uri})")
 
     game = Game()
-    # The seed hash of the game that game_is_running found before a file was loaded, and when it can next be asked
-    seed_at_title, title_check_due = None, 0.0
+    # The seed hash of the game that game_is_running found before a file was loaded, and when it can next be asked.
+    # seed_checked is the hash read just before game_is_running found a game: it becomes seed_at_title once the
+    # next reading shows it again
+    seed_at_title, seed_checked, title_check_due = None, None, 0.0
     old_data = {k: None for k in mem_request_names}
 
     # Main loop for data collection
@@ -438,12 +440,17 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 continue
             file_loaded = mode in FILE_MODES
             if not file_loaded and data["seed_hash"] != seed_at_title:
-                # Asked once for a game, and until then no more often than every TITLE_CHECK_SECONDS
-                if mode in TITLE_MODES and time.monotonic() >= title_check_due:
-                    title_check_due = time.monotonic() + TITLE_CHECK_SECONDS
-                    if await game_is_running(mem_stub, sni.DeviceInfoStub(channel), dev_uri, dev_addrspace, mem_mapping):
-                        seed_at_title = data["seed_hash"]
-                if data["seed_hash"] != seed_at_title:
+                if data["seed_hash"] == seed_checked:
+                    # Read again since game_is_running found a game. A game started from the cart's menu while that
+                    # was asked would show another hash here
+                    seed_at_title = seed_checked
+                else:
+                    seed_checked = None
+                    # Asked once for a game, and until then no more often than every TITLE_CHECK_SECONDS
+                    if mode in TITLE_MODES and time.monotonic() >= title_check_due:
+                        title_check_due = time.monotonic() + TITLE_CHECK_SECONDS
+                        if await game_is_running(mem_stub, sni.DeviceInfoStub(channel), dev_uri, dev_addrspace, mem_mapping):
+                            seed_checked = data["seed_hash"]
                     await asyncio.sleep(0.1)
                     continue
 
