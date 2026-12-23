@@ -130,15 +130,6 @@ async def read_seed(stub, uri: str, add_space, mem_mapping, reads: Mapping[str, 
     return memory
 
 
-async def rom_file_name(stub, uri: str) -> str:
-    """The name of the file the game was loaded from, as the device gives it: empty for a device that gives none."""
-    try:
-        reply = await stub.FetchFields(sni_pb2.FieldsRequest(uri=uri, fields=[sni_pb2.Field.RomFileName]))
-    except grpc.aio.AioRpcError:
-        return ""
-    return reply.values[0] if reply.values else ""
-
-
 def des_data(mem_request_names, mem_data):
     data = {mem_request_names[n]: x.data.hex() for n, x in enumerate(mem_data.responses)}
     return data
@@ -454,10 +445,7 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     game.seed = seed_map.decode(await read_seed(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.READS))
                 if ui.seed_settings_wanted and game.settings is None and game.seed is not None:
                     settings_read = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.SETTING_READS)
-                    # What the file's name says of a setting is what the seed was made with, where the ROM's bytes
-                    # only show what it did
-                    file_name = await rom_file_name(sni.DeviceInfoStub(channel), dev_uri)
-                    game.settings = seed_map.settings_of(settings_read, game.drop_checks, game.seed) | seed_map.settings_in_file_name(file_name)
+                    game.settings = seed_map.settings_of(settings_read, game.drop_checks, game.seed)
 
             # Before the race check, so a race seed gets its own map even though it is not tracked
             if not await ui.seed_seen(data["seed_hash"]):

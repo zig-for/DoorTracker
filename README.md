@@ -74,7 +74,7 @@ The `Seed`, `View` and `Tracking` tabs at the top right corner of the map open t
 - Seed -> `Swordless` - Set from the game when auto-tracking
 - Seed -> `Item Functionality` - Normal, Hard or Expert
 - The Seed panel's settings are saved with each map, and a new map starts with the defaults
-- Seed -> `Load From ROM` - With auto-tracking connected, set the settings that the game's ROM and the name of its file tell. `Auto-load From ROM` does it for each game connected to
+- Seed -> `Load From ROM` - With auto-tracking connected, set the settings the game's ROM tells. `Auto-load From ROM` does it for each game connected to
 - Seed -> `Boss Shuffle` - Off: each boss room has its own boss
 - Seed -> `Entrance Shuffle` - The seed's type: the Overworld tab records where each entrance it shuffles leads when you enter it. To set one by hand, click the entrance and pick what it leads to
 - Seed -> `Shuffle Link's House` - On: Link's House is shuffled with the other entrances
