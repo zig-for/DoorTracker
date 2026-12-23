@@ -10,12 +10,15 @@ from PySide6.QtWidgets import QAbstractButton, QGridLayout, QHBoxLayout, QLabel,
 
 from gui.Doors.items import (
     BIG_KEY_PICTURE,
+    CRYSTAL_GOAL_CELLS,
+    CRYSTAL_GOAL_PICTURE,
     HEART_PICTURE,
     HEARTS_PLACE,
     OWN_PICTURES,
     PLACES,
     SHORT_NAMES,
     Slot,
+    crystal_goal_contents,
     is_shown,
     number_file,
     picture_file,
@@ -120,20 +123,22 @@ def number(count: int) -> QPixmap:
     return QPixmap(str(number_file(count)))
 
 
-def hearts_picture(count: int) -> QPixmap:
-    """A heart container with how many the player has written on it."""
+def numbered_picture(name: str, number: str, label: str = "") -> QPixmap:
+    """A picture with a number written on it: a heart container with how many the player has, or a crystal with how
+    many a goal takes. label: written small along the top."""
     cell = make_empty_cell()
     painter = QPainter(cell)
-    heart = picture(HEART_PICTURE)
-    painter.drawPixmap((CELL - heart.width()) // 2, 0, heart)
+    pixmap = picture(name)
+    painter.drawPixmap((CELL - pixmap.width()) // 2, 0, pixmap)
     font = QFont()
-    font.setPixelSize(13)
     font.setBold(True)
-    painter.setFont(font)
-    # White on a black edge, to read over the red
-    for dx, dy, colour in ((1, 1, "black"), (-1, -1, "black"), (1, -1, "black"), (-1, 1, "black"), (0, 0, "white")):
-        painter.setPen(QColor(colour))
-        painter.drawText(cell.rect().translated(dx, dy), Qt.AlignmentFlag.AlignCenter, str(count))
+    for text, size, alignment in ((number, 13, Qt.AlignmentFlag.AlignCenter), (label, 9, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)):
+        font.setPixelSize(size)
+        painter.setFont(font)
+        # White on a black edge, to read over the picture
+        for dx, dy, colour in ((1, 1, "black"), (-1, -1, "black"), (1, -1, "black"), (-1, 1, "black"), (0, 0, "white")):
+            painter.setPen(QColor(colour))
+            painter.drawText(cell.rect().translated(dx, dy), alignment, text)
     painter.end()
     return cell
 
@@ -244,6 +249,12 @@ class ItemsPanel(QWidget):
         self.hearts = Cell(tracker.click_hearts)
         self.hearts.setFixedSize(CELL, CELL)
         grid.addWidget(self.hearts, *HEARTS_PLACE)
+        self.overworld_model = tracker.overworld.model
+        self.crystal_goals: dict[str, Cell] = {}
+        for goal, goal_cell in CRYSTAL_GOAL_CELLS.items():
+            self.crystal_goals[goal] = Cell(partial(tracker.overworld.click_crystals_needed, goal))
+            self.crystal_goals[goal].setFixedSize(CELL, CELL)
+            grid.addWidget(self.crystal_goals[goal], *goal_cell.place)
 
         small = QFont(self.font())
         small.setPixelSize(10)
@@ -295,8 +306,12 @@ class ItemsPanel(QWidget):
             label.setPixmap(slot_picture(slot, items, self.devicePixelRatioF()))
             label.setToolTip(slot_contents(slot, items).tip)
         hearts = hearts_held(items)
-        self.hearts.setPixmap(hearts_picture(hearts))
+        self.hearts.setPixmap(numbered_picture(HEART_PICTURE, str(hearts)))
         self.hearts.setToolTip(f"{hearts} hearts")
+        for goal, cell in self.crystal_goals.items():
+            number, tip = crystal_goal_contents(goal, self.overworld_model.crystals_needed.get(goal))
+            cell.setPixmap(numbered_picture(CRYSTAL_GOAL_PICTURE, number, CRYSTAL_GOAL_CELLS[goal].label))
+            cell.setToolTip(tip)
         for dungeon, count in self.counts.items():
             held = self.progress.small_keys.get(dungeon, 0)
             count.setText(str(held))

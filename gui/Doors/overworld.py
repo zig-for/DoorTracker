@@ -30,7 +30,7 @@ from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, S
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CheckCounts
 from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
-from gui.Doors.logic import BEAT_AGAHNIM, MIRE_MEDALLION, TURTLE_ROCK_MEDALLION, Progress, holds
+from gui.Doors.logic import BEAT_AGAHNIM, GANONS_TOWER_CRYSTALS, MIRE_MEDALLION, PRIZES, TURTLE_ROCK_MEDALLION, Progress, holds
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
 from gui.Doors.room_map import CHECK_SIZE, CheckState, DoorOutside, DoorState
@@ -528,6 +528,17 @@ MEDALLION_SPOTS = tuple(
 # A seed setting of older versions -> the MedallionSpot.name whose medallion it held
 OLD_MEDALLION_SETTINGS = {"mire_medallion": "Misery Mire", "turtle_rock_medallion": "Turtle Rock"}
 
+CRYSTALS = frozenset(prize for prize in PRIZES if prize.startswith("Crystal"))
+# What takes a number of crystals that is picked for each seed, and that the game only says on a sign. Only the
+# tower's is asked for by a rule
+GANONS_TOWER, GANON = "Ganons Tower", "Ganon"
+CRYSTAL_GOALS = (GANONS_TOWER, GANON)
+# What a click on a goal's number steps through. None: not known
+CRYSTAL_COUNTS = (None, *range(len(CRYSTALS) + 1))
+# The values of the seed setting that older versions had for Ganon's Tower's number, apart from its default: that
+# one was there whether or not the player had set it, and it opens the tower as a number that is not known does
+OLD_CRYSTALS_SET = tuple(str(count) for count in range(len(CRYSTALS)))
+
 # What the mouse can be over on the map
 def _drops_by_entrance() -> dict[str, tuple[Drop, ...]]:
     """Entrance -> the pots and the enemies that a seed can make checks of, in the cave or house it leads to in the
@@ -592,6 +603,8 @@ class Overworld:
         # MedallionSpot.name -> the medallion that opens the dungeon, one of MEDALLIONS, for each the player has
         # found out
         self.medallions: dict[str, str] = {}
+        # One of CRYSTAL_GOALS -> how many crystals it takes, for each the player has found out
+        self.crystals_needed: dict[str, int] = {}
         self.player: PlayerOutside | None = None  # None while the player is inside, or is not tracked
         # What the dungeons' maps add to where the player can get to: the dungeon entrances they can walk to from
         # inside a dungeon, by their names in DUNGEON_WAYS_IN, and what they can do in the dungeons that a rule
@@ -817,11 +830,13 @@ class Overworld:
 
     def held(self) -> frozenset[str]:
         """What a rule can ask for that the player holds: their items, what the settings make true of the seed, the
-        dungeons their medallions open, and what they can do in the dungeons. A dungeon whose medallion is not known
-        takes all three."""
+        dungeons their medallions and crystals open, and what they can do in the dungeons. A dungeon whose medallion
+        is not known takes all three, and Ganon's Tower takes every crystal while its number is not known."""
         items = self.progress.items
         needed = {spot.opens: (self.medallions[spot.name],) if spot.name in self.medallions else MEDALLIONS for spot in MEDALLION_SPOTS}
         dungeons_opened = {opens for opens, medallions in needed.items() if items.issuperset(medallions)}
+        if len(items & CRYSTALS) >= self.crystals_needed.get(GANONS_TOWER, len(CRYSTALS)):
+            dungeons_opened.add(GANONS_TOWER_CRYSTALS)
         return items | seed_settings.facts(self.settings) | seed_settings.opened(self.settings, items) | dungeons_opened | self.done_in_dungeons
 
     def medallion_of(self, dungeon: str) -> str:
@@ -838,6 +853,15 @@ class Overworld:
         else:
             self.medallions[dungeon] = medallion
         return True
+
+    def step_crystals_needed(self, goal: str, step: int) -> None:
+        """Move the number of crystals one of CRYSTAL_GOALS takes along CRYSTAL_COUNTS: by 1 for a click, by -1 for
+        a right click."""
+        count = CRYSTAL_COUNTS[(CRYSTAL_COUNTS.index(self.crystals_needed.get(goal)) + step) % len(CRYSTAL_COUNTS)]
+        if count is None:
+            del self.crystals_needed[goal]
+        else:
+            self.crystals_needed[goal] = count
 
     def set_reached_in_dungeons(self, ways_out: frozenset[str], done: frozenset[str], bunny_ways_out: frozenset[str] = frozenset()) -> bool:
         """Set ways_out_of_dungeons, done_in_dungeons and bunny_ways_out_of_dungeons. Returns True if any changed."""
@@ -900,22 +924,29 @@ class Overworld:
         self.recorded_with = {}
         self.icons = {}
         self.medallions = {}
+        self.crystals_needed = {}
         self.player = None
 
     def save(self) -> dict[str, Any]:
         """The overworld map's entry in a tracker file: each found entrance with what it leads to, each marked
-        entrance with its icon, and each dungeon's medallion that is known."""
-        return {"found": dict(sorted(self.found.items())), "icons": dict(sorted(self.icons.items())), "medallions": dict(sorted(self.medallions.items()))}
+        entrance with its icon, each dungeon's medallion that is known, and each number of crystals that is."""
+        kept = {"found": self.found, "icons": self.icons, "medallions": self.medallions, "crystals_needed": self.crystals_needed}
+        return {name: dict(sorted(entries.items())) for name, entries in kept.items()}
 
     def load(self, data: Any) -> None:
         """Load what save() returned. Raises ValueError for anything else, and then changes nothing."""
-        # A file from an older version has no icons, and no medallions
-        found, icons, medallions = (data.get(name, {}) for name in ("found", "icons", "medallions")) if isinstance(data, dict) else (None, None, None)
-        if not isinstance(found, dict) or not isinstance(icons, dict) or not isinstance(medallions, dict):
+        # A file from an older version has no icons, no medallions and no numbers of crystals
+        if not isinstance(data, dict):
+            raise ValueError(f"{TAB}: {data!r}")
+        found, icons, medallions, crystals_needed = (data.get(name, {}) for name in ("found", "icons", "medallions", "crystals_needed"))
+        if not all(isinstance(entries, dict) for entries in (found, icons, medallions, crystals_needed)):
             raise ValueError(f"{TAB}: {data!r}")
         for dungeon, medallion in medallions.items():
             if dungeon not in OLD_MEDALLION_SETTINGS.values() or medallion not in MEDALLIONS:
                 raise ValueError(f"{TAB}: {medallion!r} opens {dungeon!r}")
+        for goal, count in crystals_needed.items():
+            if goal not in CRYSTAL_GOALS or count not in CRYSTAL_COUNTS[1:]:
+                raise ValueError(f"{TAB}: {goal!r} takes {count!r} crystals")
         found = {entrance: OLD_KINDS.get(leads_to, leads_to) for entrance, leads_to in found.items()}
         for entrance, leads_to in found.items():
             if entrance not in ENTRANCES or leads_to not in LEADS_TO_NAMES:
@@ -924,7 +955,7 @@ class Overworld:
             if entrance not in ENTRANCES or icon not in ENTRANCE_ICONS:
                 raise ValueError(f"{TAB}: {entrance!r} is marked {icon!r}")
         self.reset()
-        self.found, self.icons, self.medallions = found, icons, dict(medallions)
+        self.found, self.icons, self.medallions, self.crystals_needed = found, icons, dict(medallions), dict(crystals_needed)
 
 
 # ------------------------------------------------------------------ drawing

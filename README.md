@@ -74,6 +74,7 @@ The `Seed`, `View` and `Tracking` tabs at the top right corner of the map open t
 - Seed -> `Swordless` - Set from the game when auto-tracking
 - Seed -> `Item Functionality` - Normal, Hard or Expert
 - The Seed panel's settings are saved with each map, and a new map starts with the defaults
+- Items panel -> `GT`, `Ganon` - How many crystals each takes, set by clicking
 - Seed -> `Load From ROM` - While auto-tracking reads a game, set the settings the game's ROM tells. `Auto-load From ROM` does it for each game connected to
 - Seed -> `Boss Shuffle` - Off: each boss room has its own boss
 - Seed -> `Entrance Shuffle` - The seed's type: the Overworld tab records where each entrance it shuffles leads when you enter it. To set one by hand, click the entrance and pick what it leads to

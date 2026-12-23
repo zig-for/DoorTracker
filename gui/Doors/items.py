@@ -117,6 +117,23 @@ PLACES = [
     *((slot, (row, len(MENU[0]) + place)) for place, slots in enumerate((ABILITIES, EQUIPMENT, [*UPGRADES, *DONE])) for row, slot in enumerate(slots)),
 ]
 HEARTS_PLACE = (len(EQUIPMENT), len(MENU[0]) + 1)  # (row, column) of the heart count's cell, below the EQUIPMENT column
+
+
+@dataclass(frozen=True)
+class CrystalGoalCell:
+    """The cell for how many crystals one of overworld.CRYSTAL_GOALS takes: a crystal with the number on it."""
+
+    place: tuple[int, int]  # (row, column)
+    label: str  # written on the cell, above the number
+    name: str  # in the cell's tip
+
+
+# Goal -> its cell, right of PRIZE_SLOTS
+CRYSTAL_GOAL_CELLS = {
+    "Ganons Tower": CrystalGoalCell((len(MENU), len(PRIZE_SLOTS)), "GT", "Ganon's Tower"),
+    "Ganon": CrystalGoalCell((len(MENU), len(PRIZE_SLOTS) + 1), "Ganon", "Ganon"),
+}
+CRYSTAL_GOAL_PICTURE = "Crystal"
 # The items that pictures.icon makes a 16x16 icon for: each slot's start and its items. A counted slot's items share
 # one picture, so only its first item is listed
 ITEMS =[item for slot in SLOTS for item in (*([slot.start] if slot.start else []), *(slot.items[:1] if slot.counted else slot.items))]
@@ -147,6 +164,14 @@ def number_file(number: int) -> Path:
     """The picture of a number from 0 to 9, which is drawn over the picture of a counted slot. It is the size of an
     item picture, with the number in its bottom right corner."""
     return NUMBERS / f"{number}.png"
+
+
+def crystal_goal_contents(goal: str, count: int | None) -> tuple[str, str]:
+    """What a goal's cell shows for the number of crystals it takes, and its tip. count: None while not known."""
+    name = CRYSTAL_GOAL_CELLS[goal].name
+    if count is None:
+        return "?", f"{name}: crystals not known"
+    return str(count), f"{name}: {count} crystal{'' if count == 1 else 's'}"
 
 
 def is_shown(slot: Slot, mode: str) -> bool:

@@ -16,7 +16,7 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, mouse, options, overworld, pictures, rooms, style
 from gui.Doors.choices import CLEAR, interior_choices
 from gui.Doors.graph_model import CheckCounts, CheckState
-from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, picture_file
+from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, crystal_goal_contents, picture_file
 from gui.Doors import logic
 from gui.Doors.logic import BEAT_AGAHNIM, ITEMS_AT, ITEMS_LENGTH, MIRROR_SCROLL, READABLE, STARTING_ITEMS, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside
@@ -148,6 +148,30 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     asyncio.run(tracker.overworld.click(mire))
     tracker._clear_map()
     assert model.medallions == {} and model.found == {}
+
+
+def test_a_click_in_the_items_panel_steps_how_many_crystals_a_goal_takes():
+    tracker = new_tracker()
+    model = tracker.overworld.model
+    assert crystal_goal_contents("Ganon", model.crystals_needed.get("Ganon")) == ("?", "Ganon: crystals not known")
+    tracker.overworld.click_crystals_needed("Ganon", 1)
+    tracker.overworld.click_crystals_needed("Ganons Tower", -1)
+    assert model.crystals_needed == {"Ganon": 0, "Ganons Tower": 7}
+    assert crystal_goal_contents("Ganons Tower", 7) == ("7", "Ganon's Tower: 7 crystals")
+    # They are kept with the map
+    other = new_tracker()
+    other.load_data(yaml.safe_load(tracker.tracker_file()))
+    assert other.overworld.model.crystals_needed == model.crystals_needed
+    tracker.overworld.click_crystals_needed("Ganon", -1)
+    assert model.crystals_needed == {"Ganons Tower": 7}
+    # A file of an older version has the tower's number among the seed's settings
+    old_file = tracker.tracker_data()
+    del old_file[overworld.TAB]["crystals_needed"]
+    old_file["seed"]["crystals_gt"] = "3"
+    tracker.load_data(old_file)
+    assert model.crystals_needed == {"Ganons Tower": 3}
+    tracker._clear_map()
+    assert model.crystals_needed == {}
 
 
 def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_whether_the_player_has_one():
@@ -450,7 +474,7 @@ def test_the_map_is_saved_and_loaded_with_the_tracker_file(tracker):
     for entrance, leads_to in found.items():
         tracker.overworld.model.record(entrance, leads_to)
     saved = tracker.tracker_file()
-    assert yaml.safe_load(saved)[overworld.TAB] == {"found": found, "icons": {}, "medallions": {}}
+    assert yaml.safe_load(saved)[overworld.TAB] == {"found": found, "icons": {}, "medallions": {}, "crystals_needed": {}}
 
     other = new_tracker()
     other.load_data(yaml.safe_load(saved))
@@ -701,9 +725,16 @@ def test_what_opens_a_dungeon_goes_by_the_seeds_settings():
     assert "Turtle Rock" in entrances(everything - {"Ether", "Bombos"}, {"Turtle Rock": "Quake"})
     assert "Turtle Rock" not in entrances(everything - {"Quake"}, {"Turtle Rock": "Quake"})
 
-    assert "Ganons Tower" not in entrances(everything | {"Crystal 1", "Crystal 5"}, crystals_gt="3")
-    assert "Ganons Tower" in entrances(everything | {"Crystal 1", "Crystal 5", "Crystal 7"}, crystals_gt="3")
-    assert "Ganons Tower" in entrances(everything, crystals_gt="0")
+    def tower_opens(crystals, crystals_needed):
+        model = new_overworld(entrance_shuffle="vanilla", items=everything | crystals)
+        model.crystals_needed = crystals_needed
+        return "Ganons Tower" in got_to(model)[0]
+
+    # A number of crystals that is not known takes all seven
+    assert not tower_opens(overworld.CRYSTALS - {"Crystal 4"}, {}) and tower_opens(overworld.CRYSTALS, {})
+    assert not tower_opens({"Crystal 1", "Crystal 5"}, {"Ganons Tower": 3})
+    assert tower_opens({"Crystal 1", "Crystal 5", "Crystal 7"}, {"Ganons Tower": 3})
+    assert tower_opens(set(), {"Ganons Tower": 0})
 
     assert "Pyramid Hole" not in entrances(everything)
     assert "Pyramid Hole" in entrances(everything, open_pyramid=True)
