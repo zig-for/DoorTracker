@@ -261,6 +261,7 @@ def test_no_entrance_is_added_when_tracking_starts_with_the_player_in_a_dungeon(
     seen = play(tracker, monkeypatch, [("one", here), ("two", here)], rom=rom)
     assert seen["end"]["entrances"] == [doors["So"]["name"]]
     tracker._clear_map()
+    tracker.set_option("lobby_shuffle", True)
     # The session's first reading is at the door: the door the player came in by is unknown
     seen = play(tracker, monkeypatch, [("one", here), ("two", here)], rom=rom, outside_first=False)
     assert seen["end"]["entrances"] == [] and seen["end"]["player"] == tile
@@ -560,7 +561,6 @@ def test_leaving_a_dungeon_before_a_position_is_read_adds_no_entrance(tracker, m
 
 
 def test_loading_another_seed_mid_dungeon_adds_nothing_from_the_old_game(tracker, monkeypatch):
-    tracker.set_option("lobby_shuffle", True)  # no entrance is on the map until it is walked in by
     # The connection survives a change of ROM, so the tracker still remembers the old game's room
     tracker.ui.answers = [NEW_MAP]
     first, north_door = door_facing("No")
@@ -573,7 +573,8 @@ def test_loading_another_seed_mid_dungeon_adds_nothing_from_the_old_game(tracker
     rom = rom_with_entrance_at(south_door["name"])
     seen = play(tracker, monkeypatch, [(f"old {k}", old_game) for k in range(3)] + [(f"new {k}", new_game) for k in range(3)], rom=rom)
     assert tracker.seed_hash == "bbbbbbbbbb"
-    assert (seen["end"]["links"], seen["end"]["entrances"]) == ([], [])
+    # The new map has the entrances any new map has
+    assert (seen["end"]["links"], seen["end"]["entrances"]) == ([], [lobby.door for lobby in new_tracker().maps[TAB].model.lobby_doors])
 
 
 def test_a_map_opened_while_the_tracker_waits_for_a_read_gets_nothing_from_that_reading(tracker, monkeypatch):
@@ -646,6 +647,7 @@ def test_a_door_walked_in_by_is_named_as_the_entrance_the_rom_has_there(tracker,
     assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors] == [(east_door, "Desert East")]
     # A seed that has the west entrance come in by it
     tracker._clear_map()
+    tracker.set_option("lobby_shuffle", True)
     play(tracker, monkeypatch, [("one", at_door), ("two", at_door)], rom=a_rom([], moved={"Desert West": east_door, "Desert East": west_door}))
     assert [(lobby.door, lobby.lobby) for lobby in model.lobby_doors] == [(east_door, "Desert West")]
 
@@ -685,12 +687,14 @@ def test_mirroring_out_of_the_sanctuarys_room_links_the_mirror_route_to_the_entr
     play(tracker, monkeypatch, walked, rom=a_rom([], sanctuary_start="Desert West"), outside_first=False)
     assert mirror_links() == []
     tracker._clear_map()
+    tracker.set_option("lobby_shuffle", True)
     play(tracker, monkeypatch, mirrored, rom=a_rom([], sanctuary_start="Desert West"), outside_first=False)
     assert mirror_links() == [west_door]
     assert (west_door, "Desert West") in [(lobby.door, lobby.lobby) for lobby in model.lobby_doors]
 
     # A seed with that entrance on the south door of the sanctuary's room: the mirror moves the player within the room
     tracker._clear_map()
+    tracker.set_option("lobby_shuffle", True)
     south_door = "Sanctuary S"
     (entry,) = [entry for entry in door_coordinates[DOORS[south_door].tile] if entry["name"] == south_door]
     at_south_door = reading(DOORS[south_door].tile, entry["x"], entry["y"], layer=doors_data[south_door][2], dungeon=desert)
@@ -808,7 +812,9 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     assert pots[0].name in tracker.tracker_data()["collected"]
     read_from_game = tracker.game_drops
     tracker._clear_map()
-    # The table is gone with the map too, until the game's next reading gives it again
+    # The table is gone with the map too, until the game's next reading gives it again. So is Pottery
+    assert tracker.drops_left(room) == []
+    tracker.set_option("pottery_mode", "dungeon")
     assert tracker.drops_left(room) == pots
     tracker.drop_checks_read(read_from_game)
     assert tracker.drops_left(room) == chosen
@@ -817,6 +823,7 @@ def test_a_rooms_pots_are_counted_down_as_they_are_emptied(window, monkeypatch):
     assert tracker.drops_left(room) == chosen and window.panels.controls["pottery_mode"].isEnabled()
     saved = tracker.tracker_file()
     tracker._clear_map()
+    tracker.set_option("pottery_mode", "dungeon")
     # A map with no table goes by Pottery again
     assert tracker.drops_left(room) == pots
     tracker.load_data(yaml.safe_load(saved))

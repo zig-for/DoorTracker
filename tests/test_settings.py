@@ -15,7 +15,7 @@ from gui.Doors.graph_model import DoorState
 from gui.Doors.logic import ZELDA_DELIVERED
 from gui.Doors.options import DEFAULT_SETTINGS, OPTIONS
 from gui.Doors.rooms import DOORS
-from gui.Doors.tracker import NEW_MAP
+from gui.Doors.tracker import NEW_MAP, SETTINGS
 from support import MemoryStorage, grow, new_tracker
 
 TAB = "Turtle_Rock"
@@ -115,7 +115,7 @@ def test_only_a_standard_seed_has_zelda_to_deliver(window):
     assert model.door_state(behind) is DoorState.OPEN and delivered.isHidden()
 
 
-def test_the_seeds_settings_are_kept_with_the_map_and_a_new_map_starts_with_them(window, monkeypatch):
+def test_the_seeds_settings_are_kept_with_the_map_and_a_new_map_starts_with_the_defaults(window, monkeypatch):
     tracker = window.tracker
 
     def seed():
@@ -127,25 +127,29 @@ def test_the_seeds_settings_are_kept_with_the_map_and_a_new_map_starts_with_them
     saved = tracker.tracker_data()
     assert saved["seed"] == changed
 
-    # A map saved with other settings brings them, and one from before they were saved leaves them as they are
+    # They are not in the settings file
+    tracker.set_option("labels", False)
+    assert not seed_settings.DEFAULTS.keys() & yaml.safe_load(tracker.storage.read(SETTINGS)).keys()
+    # A map saved with other settings brings them, and one from before they were saved has the defaults
     other = seed_settings.DEFAULTS | {"enemy_shuffle": True}
     tracker.load_data({name: {} for name in tracker.maps} | {"seed": other})
     assert seed() == other
     tracker.load_data({name: {} for name in tracker.maps})
-    assert seed() == other
+    assert seed() == seed_settings.DEFAULTS
     tracker.load_data(saved)
     assert seed() == changed
     # The Seed panel shows what a map brought
     assert window.panels.controls["mode"].currentData() == "standard"
 
-    # A new map keeps them
+    # A new map has the defaults, and the Seed panel shows them
     async def agree(*args, **more):
         return NEW_MAP
 
     monkeypatch.setattr(window, "ask", agree)
     tracker.set_collected("Turtle Rock - Compass Chest", True)
     window.new_map()
-    assert tracker.progress.collected == set() and tracker.tracker_data()["seed"] == changed
+    assert tracker.progress.collected == set() and tracker.tracker_data()["seed"] == seed_settings.DEFAULTS
+    assert window.panels.controls["mode"].currentData() == "open"
 
 
 def test_a_map_that_cannot_be_loaded_leaves_the_one_on_screen_and_its_settings(window, tmp_path, monkeypatch):
@@ -267,7 +271,7 @@ def test_options_changed_in_one_window_are_set_in_the_next(open_window, tmp_path
         "spacing": 90.0,
         "dead_end_pull": 1.5,
         "repulsion": "circles",
-        "pottery_mode": "nonempty",
+        "cave_lines": "hover",
     }
     first = open_window(tmp_path)
     first.select_dungeon(TAB)
