@@ -8,6 +8,8 @@ into door names, with the randomizer's own doors to say where each is kept. A bo
 sprites (Bossmizer.py), and is read back from there. Where the falls land is read as HOLE_LANDINGS says.
 """
 
+import base64
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,6 +20,7 @@ from gui.Doors.rooms import MANUAL_DROPS, tile_of
 from gui.Doors.seed_settings import MEDALLIONS
 
 # After gui.Doors.randomizer, which makes the randomizer importable
+from ALttPDoorRandomizer import BaseClasses  # noqa: E402
 from ALttPDoorRandomizer.BaseClasses import Direction, DoorType  # noqa: E402
 from ALttPDoorRandomizer.DoorShuffle import default_one_way_connections  # noqa: E402
 from ALttPDoorRandomizer.source.dungeon.EnemyList import SpriteType  # noqa: E402
@@ -320,12 +323,10 @@ SETTING_READS = {
     "enemies_drop_underworld": (snes_to_pc(0x368109), 1),  # write_enemy_shuffle_settings: 1 for "underworld"
     "pots_in_dungeons": (0x142A55, 1),  # Rom.py: bit 0 unless pottery is "none" or "cave"
     "pots_beyond_keys": (snes_to_pc(0x0DB457), 1),  # Rom.py: 0x40 unless pottery is "none" or "keys"
-    # Rom.py's gt_entry: 2, the number of crystals, 0xFF. Another goal for the tower, from a customized seed, is not
-    # those three bytes
-    "ganons_tower_goal": (snes_to_pc(0xB00000 + 0x8198 + 8), 3),
     "pyramid": (NEW_SAVE_AT + 0x280 + 0x5B, 1),  # InitialSram.py's pre_open_pyramid_hole: bit 0x20
     "doors_shuffled": (0x138002, 1),  # Rom.py: 0 in a seed that leaves the dungeons' doors alone
 }
+SETTINGS_CODE_LENGTH = 16  # the bytes of a settings code: see settings_in_file_name
 ITEM_FUNCTIONALITY_BYTES = {0x03: "normal", 0x02: "hard", 0x00: "expert"}
 # The values of Pottery that make checks of pots in dungeons and of more than those with keys: a ROM has no byte
 # that tells them apart, and its table of the pots that are checks does
@@ -335,7 +336,8 @@ POTTERY_BY_TABLE = ("cavekeys", "dungeon", "nonempty", "lottery")
 def settings_of(memory: Mapping[str, bytes], game_checks: Mapping[str, bytes], seed: SeedMap) -> dict[str, Any]:
     """The seed's settings that a ROM tells, by name in seed_settings.DEFAULTS. The type of entrance shuffle, whether
     the player's house is shuffled and the two settings of the trap doors are not among them: the ROM has no record
-    of those.
+    of those, and settings_in_file_name has them. Nor is the number of crystals for Ganon's Tower, which the player
+    finds out in the game.
 
     memory: what was read of the ROM, by name in SETTING_READS. game_checks: the same ROM's tables of the pots and
     enemies that are checks, by name in DROP_CHECK_READS. seed: what decode gives of the same ROM."""
@@ -355,9 +357,6 @@ def settings_of(memory: Mapping[str, bytes], game_checks: Mapping[str, bytes], s
     }
     if memory["item_functionality"][0] in ITEM_FUNCTIONALITY_BYTES:
         found["item_functionality"] = ITEM_FUNCTIONALITY_BYTES[memory["item_functionality"][0]]
-    goal = memory["ganons_tower_goal"]
-    if (goal[0], goal[2]) == (0x02, 0xFF) and goal[1] <= 7:
-        found["crystals_gt"] = str(goal[1])
 
     in_dungeons, beyond_keys = bool(memory["pots_in_dungeons"][0] & 0x01), memory["pots_beyond_keys"][0] == 0x40
     if in_dungeons and beyond_keys:
@@ -374,3 +373,46 @@ def settings_of(memory: Mapping[str, bytes], game_checks: Mapping[str, bytes], s
         _doors, portals = doors_and_portals()
         found["lobby_shuffle"] = any(seed.entrances[portal.name] != portal.door.name for portal in portals)
     return found
+
+
+def _named(numbers: Mapping[str, int], number: int) -> str | None:
+    """The randomizer's value of a setting from its number in a settings code, by one of BaseClasses.py's tables."""
+    return next((value for value, its_number in numbers.items() if its_number == number), None)
+
+
+def settings_in_file_name(file_name: str) -> dict[str, Any]:
+    """The seed's settings that the name of its ROM's file tells, by name in seed_settings.DEFAULTS. The randomizer
+    ends the name it gives a ROM with a code of the settings the seed was made with (Main.py, and Settings.make_code
+    in BaseClasses.py). Nothing for a name without one, or with one of another version of the randomizer.
+
+    The code has what the seed was asked for, which for some settings is to pick at random: those are left out. So is
+    the number of crystals for Ganon's Tower, which the player finds out in the game."""
+    name = re.split(r"[\\/]", file_name)[-1].rpartition(".")[0]
+    try:
+        code = base64.b64decode(name.rpartition("_")[2], b"+-", validate=True)
+    except ValueError:
+        return {}
+    if len(code) != SETTINGS_CODE_LENGTH or code[10] != BaseClasses.settings_version:
+        return {}
+    doors_shuffled = code[0] >> 5 != BaseClasses.dr_mode["vanilla"]
+    pottery = _named(BaseClasses.pottery_mode, code[4] & 0x0F)
+    found = {
+        "entrance_shuffle": _named(BaseClasses.er_mode, code[0] & 0x1F),
+        "mode": _named(BaseClasses.world_mode, code[1] >> 3 & 0x03),
+        "swordless": code[1] >> 1 & 0x03 == BaseClasses.sword_mode["swordless"],
+        "item_functionality": _named(BaseClasses.func_mode, code[2] >> 1 & 0x03),
+        "decoupled_doors": doors_shuffled and bool(code[3] & 0x40),
+        "enemy_drop_mode": _named(BaseClasses.drop_shuffle_mode, code[4] >> 4 & 0x03),
+        # See seed_settings.POTTERY
+        "pottery_mode": "dungeon" if pottery in ("reduced", "clustered") else pottery,
+        "shuffle_links_house": bool(code[6] & 0x80),
+        "open_pyramid": bool(code[6] & 0x04),
+        "enemy_shuffle": code[8] & 0x03 != BaseClasses.enemy_mode["none"],
+        "boss_shuffle": code[9] & 0x07 != BaseClasses.boss_mode["none"],
+        "trap_door_mode": _named(BaseClasses.trap_door_mode, code[14] >> 3 & 0x03),
+        "trap_door_shuffle": doors_shuffled and _named(BaseClasses.door_type_mode, code[15] & 0x03) in ("all", "chaos"),
+    }
+    # 0 for an intensity picked at random
+    if intensity := code[3] & 0x07:
+        found["lobby_shuffle"] = doors_shuffled and intensity >= 3
+    return {setting: value for setting, value in found.items() if value is not None}
