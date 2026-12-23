@@ -757,7 +757,8 @@ class Tracker:
         self.ui = ui
         self.storage = storage
         self.sni_args = sni_args
-        # Every map's GraphModel is given this same dict
+        # Every map's GraphModel is given this same dict. The seed's settings in it (seed_settings.DEFAULTS) are part
+        # of the map: see set_setting
         self.settings: dict[str, Any] = DEFAULT_SETTINGS | {"tracking": track_by_default}
         self._keep_settings = True  # False once writing the settings file has failed. Later changes are then not written
         self._load_settings()
@@ -908,11 +909,14 @@ class Tracker:
                 self.settings[name] = in_range(option, self.settings[name])
 
     def set_setting(self, name: str, value: Any) -> None:
-        """Set a setting and write the settings file. Does not notify the UI or the maps: set_option does."""
+        """Set a setting and save it: one of the seed's with the map, any other in the settings file. Does not
+        notify the UI or the maps: set_option does."""
         self.settings[name] = value
-        if self._keep_settings:
+        if name in seed_settings.DEFAULTS:
+            self.save_later()
+        elif self._keep_settings:
             try:
-                self.storage.write(SETTINGS, yaml.dump(self.settings))
+                self.storage.write(SETTINGS, yaml.dump({name: value for name, value in self.settings.items() if name not in seed_settings.DEFAULTS}))
             except OSError as error:
                 traceback.print_exc()
                 # Warn once, then stop trying to write
@@ -977,18 +981,18 @@ class Tracker:
         items, keys = data.get("items"), data.get("small_keys")
         if items is not None and not isinstance(items, list):
             raise ValueError(f"items: {items!r}")
-        # A seed setting that the file does not have keeps its current value. Keys under "seed" that are not seed
-        # settings are ignored
+        # A seed setting that the file does not have gets its default. Keys under "seed" that are not seed settings
+        # are ignored
         raw_seed = seed = data.get("seed", {})
         if not isinstance(seed, dict):
             raise ValueError(f"seed: {seed!r}")
-        seed = {name: from_old_value(name, value) for name, value in seed.items() if name in seed_settings.DEFAULTS}
+        seed = seed_settings.DEFAULTS | {name: from_old_value(name, value) for name, value in seed.items() if name in seed_settings.DEFAULTS}
         for name, value in seed.items():
             if not right_kind(name, value):
                 raise ValueError(f"seed {name}: {value!r}")
-        if items is not None and SWORDLESS in items:
+        if items is not None and SWORDLESS in items and "swordless" not in raw_seed:
             # Old files saved swordless in the items list
-            seed.setdefault("swordless", True)
+            seed["swordless"] = True
         # Files from older versions have the game's whole tables instead, as "drop_checks": those are not loaded
         drops_seen = data.get("drops_seen") or {}
         if not (isinstance(drops_seen, dict) and all(isinstance(is_check, bool) for is_check in drops_seen.values())):
@@ -1009,10 +1013,7 @@ class Tracker:
         self.progress.small_keys = blank.small_keys if items is None else dict(keys or {})
         self._adopt_seed = self.cheat_wanted = False
         self._drops_changed(self.drops.load(drops_seen), repaint=False)  # every map is drawn again below
-        for name, value in seed.items():
-            if self.settings[name] != value:
-                self.set_setting(name, value)
-                self.ui.option_changed(name)
+        self._replace_seed_settings(seed)
         with self.several_maps_changing():
             for name, dungeon in self.maps.items():
                 if name in data:
@@ -1031,9 +1032,18 @@ class Tracker:
         self.ui.held_changed()
         self.outside_changed()
 
+    def _replace_seed_settings(self, seed: Mapping[str, Any]) -> None:
+        """Set the seed's settings to those of a map that is being loaded, or to their defaults for a new one. The
+        caller has every map worked out and drawn again."""
+        for name, value in seed.items():
+            if self.settings[name] != value:
+                self.set_setting(name, value)
+                self.ui.option_changed(name)
+
     def _clear_map(self) -> None:
         self.progress.collected, self.progress.enemy_kinds = set(), {}
         self._forget_game()
+        self._replace_seed_settings(seed_settings.DEFAULTS)
         with self.several_maps_changing():
             for dungeon in self.maps.values():
                 dungeon.clear()

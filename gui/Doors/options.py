@@ -171,7 +171,9 @@ MODEL_OPTIONS = {
 COUNTED = {"pot": "pottery_mode", "enemy": "enemy_drop_mode"}
 
 
-# Every setting in the settings file, with its default. Other keys in the file are ignored
+# Every setting, with its default. The settings file has all but the seed's (seed_settings.DEFAULTS), which are part
+# of the map: a tracker file has those, and a new map starts from their defaults. Other keys in the settings file are
+# ignored
 DEFAULT_SETTINGS: dict[str, Any] = {
     "autosave": True,
     "autosaves_kept": 20.0,  # slider settings are floats
@@ -197,7 +199,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "dead_end_pull": 2.5,
     "repulsion": "rooms",
     "show_repulsion": False,
-    # The Seed panel's settings. A tracker file saves them too, and loading a tracker file overwrites them
+    # The Seed panel's settings
     **seed_settings.DEFAULTS,
     # The Tracking panel
     "tracking": True,  # the Auto-tracking checkbox. Tracker.connected says whether a game is connected
@@ -255,14 +257,15 @@ def right_kind(name: str, value: Any) -> bool:
 
 
 def parse_settings(text: str) -> dict[str, Any]:
-    """Parse the text of a settings file. Keys that are not settings are dropped. Raises if the text is not YAML, is
-    not a mapping, or has a value of the wrong type for its setting."""
+    """Parse the text of a settings file. Keys that are not settings are dropped, and so are the seed's settings, which
+    older versions kept there. Raises if the text is not YAML, is not a mapping, or has a value of the wrong type for
+    its setting."""
     saved = yaml.safe_load(text)
     if not isinstance(saved, dict):
         raise ValueError("not a list of settings")
     settings = {}
     for name, value in saved.items():
-        if name not in DEFAULT_SETTINGS:
+        if name not in DEFAULT_SETTINGS or name in seed_settings.DEFAULTS:
             continue
         value = from_old_value(name, value)
         if not right_kind(name, value):
