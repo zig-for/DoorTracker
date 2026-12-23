@@ -195,17 +195,18 @@ def _rules(shuffle: str, mode: str, shuffles_house: bool, dark_entrances: frozen
     """conditions_held: the conditions that hold, of those a pool that stays unshuffled names. The pool is shuffled if
     one of its conditions holds: do_vanilla_connect has what each means."""
     everything = frozenset(UNSHUFFLED_TARGETS)
-    if shuffle == VANILLA:
-        return Rules({entrance: frozenset({entrance}) for entrance in everything}, everything, {}, {}, False, True, (), {})
-    type_rules: dict[str, Any] = EntranceShuffle2.modes[shuffle]
-    linked_drops = type_rules.get("keep_drops_together", "on") == "on"
-    starting_house = INVERTED_STARTING_HOUSE if mode == "inverted" else STARTING_HOUSE
-    pools = _Pools(linked_drops, None if shuffles_house else starting_house)
     moved_interiors = dict(zip(INVERTED_SWAP, reversed(INVERTED_SWAP), strict=True)) if mode == "inverted" else {}
 
     def moved(name: str) -> str:
         """An interior's name in the pools from its own, or its own from that."""
         return moved_interiors.get(name, name)
+
+    if shuffle == VANILLA:
+        return Rules({entrance: frozenset({moved(entrance)}) for entrance in everything}, everything, {}, {}, False, True, (), moved_interiors)
+    type_rules: dict[str, Any] = EntranceShuffle2.modes[shuffle]
+    linked_drops = type_rules.get("keep_drops_together", "on") == "on"
+    starting_house = INVERTED_STARTING_HOUSE if mode == "inverted" else STARTING_HOUSE
+    pools = _Pools(linked_drops, None if shuffles_house else starting_house)
 
     def interior_with_exit(way_out: str) -> str:
         """The name in the pools of the interior that an exit leads out of."""
