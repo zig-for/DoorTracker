@@ -29,12 +29,12 @@ from gui.Doors.entrance_shuffle import INVERTED_STARTING_HOUSE, INVERTED_SWAP, S
 from gui.Doors.drawing import DoorLook
 from gui.Doors.graph_model import CHECK_SIZE, CheckCounts, CheckState, DoorState, GraphModel
 from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, PICTURE_NAMES, UNKNOWN_MEDALLION_PICTURE
-from gui.Doors.logic import BEAT_AGAHNIM, Progress
+from gui.Doors.logic import BEAT_AGAHNIM, MIRE_MEDALLION, TURTLE_ROCK_MEDALLION, Progress
 from gui.Doors.options import CAVE_LINES_NEVER, CAVE_LINES_ON_HOVER
 from gui.Doors.randomizer import cave_regions, doors_and_portals, tables_in
 from gui.Doors.rooms import MIRROR_ROUTE, MIRROR_ROUTE_ENTRANCE, ORIGINAL_LOBBIES, SANCTUARY_ENTRANCE, WAY_IN_TEXTS
 from gui.Doors.seed_map import DROP_LANDINGS
-from gui.Doors.seed_settings import MEDALLION_CHOICES, UNKNOWN_MEDALLION
+from gui.Doors.seed_settings import MEDALLION_CHOICES, MEDALLIONS, UNKNOWN_MEDALLION
 
 from ALttPDoorRandomizer.MultiClient import location_table_misc, location_table_npc, location_table_ow, location_table_uw  # noqa: E402
 from ALttPDoorRandomizer.source.overworld import EntranceShuffle2  # noqa: E402
@@ -478,16 +478,18 @@ class MedallionSpot:
     in_dark_world: bool
     x: float  # the entrance's position
     y: float
-    setting: str  # the seed setting that holds the medallion: a value of seed_settings.MEDALLION_CHOICES
+    opens: str  # what a rule asks for that the dungeon's medallion gives: see Overworld.held
     below_entrance: float  # how far the icon's centre is below the centre of the entrance's marker, in picture pixels
 
 
 # Misery Mire's icon is on the platform in front of the dungeon. Above the entrance it would be in the row of Mire
 # Shed's checks. Turtle Rock's is above the entrance
 MEDALLION_SPOTS = tuple(
-    MedallionSpot(entrance, ENTRANCES[entrance].in_dark_world, ENTRANCES[entrance].x, ENTRANCES[entrance].y, setting, below_entrance)
-    for entrance, setting, below_entrance in (("Misery Mire", "mire_medallion", 18), ("Turtle Rock", "turtle_rock_medallion", -16))
+    MedallionSpot(entrance, ENTRANCES[entrance].in_dark_world, ENTRANCES[entrance].x, ENTRANCES[entrance].y, opens, below_entrance)
+    for entrance, opens, below_entrance in (("Misery Mire", MIRE_MEDALLION, 18), ("Turtle Rock", TURTLE_ROCK_MEDALLION, -16))
 )
+# A seed setting of older versions -> the MedallionSpot.name whose medallion it held
+OLD_MEDALLION_SETTINGS = {"mire_medallion": "Misery Mire", "turtle_rock_medallion": "Turtle Rock"}
 
 # What the mouse can be over on the map
 Spot = Entrance | Check | MedallionSpot
@@ -533,6 +535,9 @@ class Overworld:
         # Entrance -> the icon it is marked with, one of ENTRANCE_ICONS: a note of the player's, beside what the
         # entrance leads to. Only used for an entrance that the seed shuffles
         self.icons: dict[str, str] = {}
+        # MedallionSpot.name -> the medallion that opens the dungeon, one of MEDALLIONS, for each the player has
+        # found out
+        self.medallions: dict[str, str] = {}
         self.player: PlayerOutside | None = None  # None while the player is inside, or is not tracked
         # What the dungeons' maps add to where the player can get to: the dungeon entrances they can walk to from
         # inside a dungeon, by their names in DUNGEON_WAYS_IN, and what they can do in the dungeons that a rule
@@ -733,12 +738,35 @@ class Overworld:
         if not self.settings["lobby_shuffle"]:
             # In a seed that shuffles the lobbies, the way out of the sanctuary is whatever the castle's map shows
             connections.append(SANCTUARY_DOOR)
-        held = self.progress.items | seed_settings.facts(self.settings) | seed_settings.opened(self.settings, self.progress.items) | self.done_in_dungeons
         inside_dungeon_entrances, inside_as_bunny = (
             frozenset(DUNGEON_WAY_IN_REGIONS[way_in] for way_in in ways_out if way_in in DUNGEON_WAY_IN_REGIONS)
             for ways_out in (self.ways_out_of_dungeons, self.bunny_ways_out_of_dungeons)
         )
-        return overworld_reach.reached(held, frozenset(connections), inside_dungeon_entrances, inside_as_bunny)
+        return overworld_reach.reached(self.held(), frozenset(connections), inside_dungeon_entrances, inside_as_bunny)
+
+    def held(self) -> frozenset[str]:
+        """What a rule can ask for that the player holds: their items, what the settings make true of the seed, the
+        dungeons their medallions open, and what they can do in the dungeons. A dungeon whose medallion is not known
+        takes all three."""
+        items = self.progress.items
+        needed = {spot.opens: (self.medallions[spot.name],) if spot.name in self.medallions else MEDALLIONS for spot in MEDALLION_SPOTS}
+        dungeons_opened = {opens for opens, medallions in needed.items() if items.issuperset(medallions)}
+        return items | seed_settings.facts(self.settings) | seed_settings.opened(self.settings, items) | dungeons_opened | self.done_in_dungeons
+
+    def medallion_of(self, dungeon: str) -> str:
+        """The medallion that opens a dungeon, or UNKNOWN_MEDALLION. dungeon: a MedallionSpot.name."""
+        return self.medallions.get(dungeon, UNKNOWN_MEDALLION)
+
+    def set_medallion(self, dungeon: str, medallion: str) -> bool:
+        """Record the medallion that opens a dungeon, or with UNKNOWN_MEDALLION that it is not known. Returns
+        whether that changed anything."""
+        if medallion == self.medallion_of(dungeon):
+            return False
+        if medallion == UNKNOWN_MEDALLION:
+            del self.medallions[dungeon]
+        else:
+            self.medallions[dungeon] = medallion
+        return True
 
     def set_reached_in_dungeons(self, ways_out: frozenset[str], done: frozenset[str], bunny_ways_out: frozenset[str] = frozenset()) -> bool:
         """Set ways_out_of_dungeons, done_in_dungeons and bunny_ways_out_of_dungeons. Returns True if any changed."""
@@ -786,19 +814,23 @@ class Overworld:
         self.found = {}
         self.recorded_with = {}
         self.icons = {}
+        self.medallions = {}
         self.player = None
 
     def save(self) -> dict[str, Any]:
-        """The overworld map's entry in a tracker file: each found entrance with what it leads to, and each marked
-        entrance with its icon."""
-        return {"found": dict(sorted(self.found.items())), "icons": dict(sorted(self.icons.items()))}
+        """The overworld map's entry in a tracker file: each found entrance with what it leads to, each marked
+        entrance with its icon, and each dungeon's medallion that is known."""
+        return {"found": dict(sorted(self.found.items())), "icons": dict(sorted(self.icons.items())), "medallions": dict(sorted(self.medallions.items()))}
 
     def load(self, data: Any) -> None:
         """Load what save() returned. Raises ValueError for anything else, and then changes nothing."""
-        found = data.get("found", {}) if isinstance(data, dict) else None
-        icons = data.get("icons", {}) if isinstance(data, dict) else None  # a file from an older version has none
-        if not isinstance(found, dict) or not isinstance(icons, dict):
+        # A file from an older version has no icons, and no medallions
+        found, icons, medallions = (data.get(name, {}) for name in ("found", "icons", "medallions")) if isinstance(data, dict) else (None, None, None)
+        if not isinstance(found, dict) or not isinstance(icons, dict) or not isinstance(medallions, dict):
             raise ValueError(f"{TAB}: {data!r}")
+        for dungeon, medallion in medallions.items():
+            if dungeon not in OLD_MEDALLION_SETTINGS.values() or medallion not in MEDALLIONS:
+                raise ValueError(f"{TAB}: {medallion!r} opens {dungeon!r}")
         found = {entrance: OLD_KINDS.get(leads_to, leads_to) for entrance, leads_to in found.items()}
         for entrance, leads_to in found.items():
             if entrance not in ENTRANCES or leads_to not in LEADS_TO_NAMES:
@@ -807,7 +839,7 @@ class Overworld:
             if entrance not in ENTRANCES or icon not in ENTRANCE_ICONS:
                 raise ValueError(f"{TAB}: {entrance!r} is marked {icon!r}")
         self.reset()
-        self.found, self.icons = found, icons
+        self.found, self.icons, self.medallions = found, icons, dict(medallions)
 
 
 # ------------------------------------------------------------------ drawing
@@ -1627,7 +1659,7 @@ def medallion_picture(medallion: str) -> str:
 def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
     """The icons on the map. Each is larger while the mouse is over it.
 
-    Each of MEDALLION_SPOTS has the medallion its seed setting holds. Each entrance found to be a dark room has a
+    Each of MEDALLION_SPOTS has the medallion recorded for its dungeon. Each entrance found to be a dark room has a
     lamp in place of its marker, in a circle whose outline says whether the player has the lamp to go and look. The
     icon an entrance is marked with is not among them: it is its Marker's, and a dark room marked with one has no
     lamp."""
@@ -1647,7 +1679,7 @@ def map_icons(overworld: Overworld, under_mouse: Spot | None) -> list[MapIcon]:
         return MapIcon(*spot_picture_point(entrance), side, drawing.Picture("item", "Lamp"), circle, entrance == under_mouse)
 
     def medallion(spot: MedallionSpot) -> MapIcon:
-        picture = drawing.Picture("item", medallion_picture(overworld.settings[spot.setting]))
+        picture = drawing.Picture("item", medallion_picture(overworld.medallion_of(spot.name)))
         return MapIcon(*spot_picture_point(spot), MEDALLION_SIDE + growth(spot), picture, is_under_mouse=spot == under_mouse)
 
     return [*map(lamp, dark_rooms), *map(medallion, MEDALLION_SPOTS)]
@@ -1660,7 +1692,7 @@ def status_text(overworld: Overworld, under_mouse: Spot | None) -> str:
     if isinstance(under_mouse, Check):
         return hover.check_text(overworld.progress, under_mouse.name)
     if isinstance(under_mouse, MedallionSpot):
-        return f"{under_mouse.name} medallion: {dict(MEDALLION_CHOICES)[overworld.settings[under_mouse.setting]]}"
+        return f"{under_mouse.name} medallion: {dict(MEDALLION_CHOICES)[overworld.medallion_of(under_mouse.name)]}"
     leads_to = overworld.leads_to(under_mouse.name)
     icon = overworld.icon_at(under_mouse.name)
     notes = [*([f"leads to {leads_to}"] if leads_to is not None else []), *([f"marked {icon}"] if icon is not None else [])]

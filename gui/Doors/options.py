@@ -9,7 +9,7 @@ import yaml
 from gui.Doors import seed_settings
 from gui.Doors.entrance_shuffle import OLD_SHUFFLED_TYPE, TYPES, VANILLA
 from gui.Doors.layout import REPEL_RANGE
-from gui.Doors.seed_settings import CRYSTAL_COUNTS, ENEMY_DROPS, ITEM_FUNCTIONALITY, MEDALLION_CHOICES, MODES, POTTERY, TRAP_DOOR_MODES
+from gui.Doors.seed_settings import CRYSTAL_COUNTS, ENEMY_DROPS, ITEM_FUNCTIONALITY, MODES, POTTERY, TRAP_DOOR_MODES
 
 
 @dataclass(frozen=True)
@@ -156,10 +156,8 @@ TRACKING_BUTTONS = [
 OPTIONS = {
     row.name: row for columns in PANELS.values() for column in columns for _heading, rows in column for row in rows if isinstance(row, Option)
 }
-# setting -> its (value, label) pairs, for each setting that is one of several strings. The medallions have no control
-# in a panel: they are picked on the overworld's map
+# setting -> its (value, label) pairs, for each setting that is one of several strings
 CHOICES = {name: option.choices for name, option in OPTIONS.items() if option.choices}
-CHOICES |= dict.fromkeys(("mire_medallion", "turtle_rock_medallion"), MEDALLION_CHOICES)
 # setting -> the GraphModel attribute it sets
 MODEL_OPTIONS = {
     "show_all_doors": "show_all_doors",

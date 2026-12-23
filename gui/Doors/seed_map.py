@@ -98,8 +98,8 @@ FIRST_DROP_ENTRANCE = min(number for number, _landing in DROP_LANDINGS.values())
 # leads to. Rom.py writes each where it patches the door table
 OUTSIDE_DOOR_INTERIORS = 0xDBB73
 # One byte for each dungeon a medallion opens: the medallion's place in MEDALLIONS. Rom.py writes them where it
-# patches the medallion requirements. Setting -> the byte's address
-MEDALLION_ADDRESSES = {"mire_medallion": 0x180022, "turtle_rock_medallion": 0x180023}
+# patches the medallion requirements. The dungeon's entrance -> the byte's address
+MEDALLION_ADDRESSES = {"Misery Mire": 0x180022, "Turtle Rock": 0x180023}
 # Door outside -> its number, and hole outside -> the first of the addresses its interior's number is written at
 OUTSIDE_DOOR_NUMBERS = {name: place for name, (place, *_rest) in door_addresses.items() if not isinstance(place, list)}
 OUTSIDE_HOLE_ADDRESSES = {name: place[0] for name, (place, *_rest) in door_addresses.items() if isinstance(place, list)}
@@ -121,7 +121,7 @@ def _reads() -> dict[str, tuple[int, int]]:
         "sprite_table_at": (snes_to_pc(SPRITE_TABLE_AT), 2),
         "landings": (snes_to_pc(LANDING_ROWS_AT), rows * LANDING_ROW_SIZE),
         **{name: (table + FIRST_DROP_ENTRANCE * 2, drop_entrances) for name, table in DROP_READS.items()},
-        **{setting: (address, 1) for setting, address in MEDALLION_ADDRESSES.items()},
+        **{f"medallion of {dungeon}": (address, 1) for dungeon, address in MEDALLION_ADDRESSES.items()},
         "outside_door_interiors": (OUTSIDE_DOOR_INTERIORS, max(OUTSIDE_DOOR_NUMBERS.values()) + 1),
         "outside_hole_interiors": (min(OUTSIDE_HOLE_ADDRESSES.values()), max(OUTSIDE_HOLE_ADDRESSES.values()) + 1 - min(OUTSIDE_HOLE_ADDRESSES.values())),
     }
@@ -191,7 +191,7 @@ class SeedMap:
     # Door or hole outside, as the randomizer's door_addresses names it -> the number of the interior it leads to.
     # Empty where the seed was not read from a ROM
     outside_interiors: dict[str, int] = field(default_factory=dict)
-    # The medallion that opens each of the two dungeons one opens, by the dungeon's setting. Empty where the seed was
+    # The medallion that opens each of the two dungeons one opens, by the dungeon's entrance. Empty where the seed was
     # not read from a ROM
     medallions: dict[str, str] = field(default_factory=dict)
 
@@ -298,5 +298,7 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
     first_hole_address = READS["outside_hole_interiors"][0]
     outside_interiors = {name: memory["outside_door_interiors"][number] for name, number in OUTSIDE_DOOR_NUMBERS.items()}
     outside_interiors |= {name: memory["outside_hole_interiors"][address - first_hole_address] for name, address in OUTSIDE_HOLE_ADDRESSES.items()}
-    medallions = {setting: MEDALLIONS[memory[setting][0]] for setting in MEDALLION_ADDRESSES if memory[setting][0] < len(MEDALLIONS)}
+    medallions = {
+        dungeon: MEDALLIONS[number] for dungeon in MEDALLION_ADDRESSES if (number := memory[f"medallion of {dungeon}"][0]) < len(MEDALLIONS)
+    }
     return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory), outside_interiors, medallions)

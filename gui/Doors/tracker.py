@@ -562,7 +562,7 @@ class OverworldMap:
             pictures = {label: overworld.medallion_picture(medallion) for label, medallion in medallions.items()}
             picked = await self.tracker.ui.menu(*medallions, pictures=pictures)
             if picked is not None:
-                self.tracker.set_option(spot.setting, medallions[picked])
+                self.set_medallions({spot.name: medallions[picked]})
         elif spot is not None and self.model.is_shuffled(spot.name):
             leads_to = await self.tracker.ui.pick_interior(spot.name)
             if leads_to is None:
@@ -578,7 +578,7 @@ class OverworldMap:
         if isinstance(spot, overworld.Check):
             self.tracker.set_collected(spot.name, False)
         elif isinstance(spot, overworld.MedallionSpot):
-            self.tracker.set_option(spot.setting, UNKNOWN_MEDALLION)
+            self.set_medallions({spot.name: UNKNOWN_MEDALLION})
         elif spot is not None and self.model.is_shuffled(spot.name):
             icon = await self.tracker.ui.pick_entrance_icon()
             if icon is None:
@@ -599,6 +599,13 @@ class OverworldMap:
         if self.model.player is not None:
             self.model.player = None
             self.tracker.ui.overworld_changed()
+
+    def set_medallions(self, medallions: Mapping[str, str]) -> None:
+        """Record the medallion that opens each dungeon: overworld.MedallionSpot.name -> the medallion, or
+        UNKNOWN_MEDALLION."""
+        # Every one is set: any() over a list, not a generator that stops at the first change
+        if any([self.model.set_medallion(dungeon, medallion) for dungeon, medallion in medallions.items()]):
+            self._changed()
 
     def show_seed(self, outside_interiors: Mapping[str, int]) -> None:
         """Record what every entrance leads to, from the seed: entrance -> the number of its interior. Nothing is
@@ -838,7 +845,7 @@ class Tracker:
             raise ValueError(f"items: {items!r}")
         # A seed setting that the file does not have keeps its current value. Keys under "seed" that are not seed
         # settings are ignored
-        seed = data.get("seed", {})
+        raw_seed = seed = data.get("seed", {})
         if not isinstance(seed, dict):
             raise ValueError(f"seed: {seed!r}")
         seed = {name: from_old_value(name, value) for name, value in seed.items() if name in seed_settings.DEFAULTS}
@@ -872,7 +879,12 @@ class Tracker:
                     dungeon.model.update()
                     dungeon.changed()
             # A file saved before the overworld map existed has no entry for it. That loads as no entrances found
-            self.overworld.load(data.get(overworld.TAB, {}))
+            outside = data.get(overworld.TAB, {})
+            if isinstance(outside, dict) and "medallions" not in outside:
+                # Older versions had the medallions among the seed's settings
+                old = {dungeon: raw_seed.get(setting) for setting, dungeon in overworld.OLD_MEDALLION_SETTINGS.items()}
+                outside = outside | {"medallions": {dungeon: medallion for dungeon, medallion in old.items() if medallion in seed_settings.MEDALLIONS}}
+            self.overworld.load(outside)
         self.ui.held_changed()
 
     def _clear_map(self) -> None:
@@ -1479,8 +1491,7 @@ class Tracker:
         self._show_rooms(self._rooms_for(), seed)
         if self.cheat_wanted:
             self.overworld.show_seed(seed.outside_interiors)
-            for setting, medallion in seed.medallions.items():
-                self.set_option(setting, medallion)
+            self.overworld.set_medallions(seed.medallions)
         # After the rooms, because revealing rooms can add a boss room
         for dungeon in self._bosses_for():
             dungeon.reveal_bosses(seed.bosses)

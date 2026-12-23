@@ -108,7 +108,7 @@ def test_an_interior_behind_one_entrance_only_is_taken_from_the_entrance_it_was_
 
 
 def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
-    tracker = new_tracker(picks=["Ether", None])
+    tracker = new_tracker(picks=["Ether", None, "Bombos"])
     model = tracker.overworld.model
     mire, turtle_rock = overworld.MEDALLION_SPOTS
     # The icon is clear of the entrance's marker, and the mouse finds it there
@@ -123,18 +123,28 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
     unknown = UNKNOWN_MEDALLION_PICTURE
     assert pictures() == [unknown, unknown] and overworld.status_text(model, mire) == "Misery Mire medallion: Unknown"
     asyncio.run(tracker.overworld.click(mire))
-    assert tracker.settings["mire_medallion"] == "Ether" and pictures() == ["Ether", unknown]
+    assert model.medallions == {"Misery Mire": "Ether"} and pictures() == ["Ether", unknown]
+    # It is kept with the map, and is not a setting
+    assert tracker.tracker_data()[overworld.TAB]["medallions"] == {"Misery Mire": "Ether"} and "mire_medallion" not in tracker.settings
     # The menu has each medallion's picture beside its name
     assert tracker.ui.menu_pictures == {"Unknown": unknown, "Bombos": "Bombos", "Ether": "Ether", "Quake": "Quake"}
     assert all(picture_file(picture).exists() for picture in tracker.ui.menu_pictures.values())
     assert overworld.status_text(model, mire) == "Misery Mire medallion: Ether"
     # Closing the menu changes nothing, and a right click sets the medallion back to unknown
     asyncio.run(tracker.overworld.click(mire))
-    assert tracker.settings["mire_medallion"] == "Ether"
-    asyncio.run(tracker.overworld.right_click(mire))
-    assert tracker.settings["mire_medallion"] == "unknown" and pictures() == [unknown, unknown]
-    # Recorded entrances are not touched by a click on the icon
-    assert model.found == {} and turtle_rock.setting == "turtle_rock_medallion"
+    assert model.medallions == {"Misery Mire": "Ether"}
+    # A file of an older version has the medallions among the seed's settings
+    old_file = tracker.tracker_data()
+    del old_file[overworld.TAB]["medallions"]
+    old_file["seed"] |= {"mire_medallion": "unknown", "turtle_rock_medallion": "Quake"}
+    tracker.load_data(old_file)
+    assert model.medallions == {"Turtle Rock": "Quake"}
+    asyncio.run(tracker.overworld.right_click(turtle_rock))
+    assert model.medallions == {} and pictures() == [unknown, unknown]
+    # A medallion is gone with the map
+    asyncio.run(tracker.overworld.click(mire))
+    tracker._clear_map()
+    assert model.medallions == {} and model.found == {}
 
 
 def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_whether_the_player_has_one():
@@ -434,7 +444,7 @@ def test_the_map_is_saved_and_loaded_with_the_tracker_file(tracker):
     for entrance, leads_to in found.items():
         tracker.overworld.model.record(entrance, leads_to)
     saved = tracker.tracker_file()
-    assert yaml.safe_load(saved)[overworld.TAB] == {"found": found, "icons": {}}
+    assert yaml.safe_load(saved)[overworld.TAB] == {"found": found, "icons": {}, "medallions": {}}
 
     other = new_tracker()
     other.load_data(yaml.safe_load(saved))
@@ -671,18 +681,19 @@ def test_starting_in_the_sanctuary_leads_out_by_its_door_unless_the_lobbies_are_
 def test_what_opens_a_dungeon_goes_by_the_seeds_settings():
     everything = READABLE | {BEAT_AGAHNIM}
 
-    def entrances(items, **settings):
+    def entrances(items, medallions=None, **settings):
         model = new_overworld(entrance_shuffle="vanilla", items=items)
         model.settings |= settings
+        model.medallions = medallions or {}
         return got_to(model)[0]
 
     # A medallion that is not known takes all three
     assert "Misery Mire" in entrances(everything)
     assert "Misery Mire" not in entrances(everything - {"Quake"})
-    assert "Misery Mire" in entrances(everything - {"Quake"}, mire_medallion="Ether")
-    assert "Misery Mire" not in entrances(everything - {"Ether"}, mire_medallion="Ether")
-    assert "Turtle Rock" in entrances(everything - {"Ether", "Bombos"}, turtle_rock_medallion="Quake")
-    assert "Turtle Rock" not in entrances(everything - {"Quake"}, turtle_rock_medallion="Quake")
+    assert "Misery Mire" in entrances(everything - {"Quake"}, {"Misery Mire": "Ether"})
+    assert "Misery Mire" not in entrances(everything - {"Ether"}, {"Misery Mire": "Ether"})
+    assert "Turtle Rock" in entrances(everything - {"Ether", "Bombos"}, {"Turtle Rock": "Quake"})
+    assert "Turtle Rock" not in entrances(everything - {"Quake"}, {"Turtle Rock": "Quake"})
 
     assert "Ganons Tower" not in entrances(everything | {"Crystal 1", "Crystal 5"}, crystals_gt="3")
     assert "Ganons Tower" in entrances(everything | {"Crystal 1", "Crystal 5", "Crystal 7"}, crystals_gt="3")
