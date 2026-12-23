@@ -607,6 +607,12 @@ class OverworldMap:
         if any([self.model.set_medallion(dungeon, medallion) for dungeon, medallion in medallions.items()]):
             self._changed()
 
+    def click_crystals_needed(self, goal: str, step: int) -> None:
+        """A click (step 1) or a right click (step -1) on the items panel's cell for one of overworld.CRYSTAL_GOALS."""
+        self.model.step_crystals_needed(goal, step)
+        self._changed()
+        self.tracker.ui.held_changed()
+
     def show_seed(self, outside_interiors: Mapping[str, int]) -> None:
         """Record what every entrance leads to, from the seed: entrance -> the number of its interior. Nothing is
         recorded for a seed without entrance shuffle."""
@@ -894,6 +900,10 @@ class Tracker:
                 # Older versions had the medallions among the seed's settings
                 old = {dungeon: raw_seed.get(setting) for setting, dungeon in overworld.OLD_MEDALLION_SETTINGS.items()}
                 outside = outside | {"medallions": {dungeon: medallion for dungeon, medallion in old.items() if medallion in seed_settings.MEDALLIONS}}
+            old_crystals = raw_seed.get("crystals_gt")
+            if isinstance(outside, dict) and "crystals_needed" not in outside and old_crystals in overworld.OLD_CRYSTALS_SET:
+                # Older versions had Ganon's Tower's number among the seed's settings
+                outside = outside | {"crystals_needed": {overworld.GANONS_TOWER: int(old_crystals)}}
             self.overworld.load(outside)
         self.ui.held_changed()
 
@@ -1158,6 +1168,7 @@ class Tracker:
                 or self.overworld.model.found
                 or self.overworld.model.icons
                 or self.overworld.model.medallions
+                or self.overworld.model.crystals_needed
                 or self.progress != Progress()
             ):
                 # Ask only if the map would be lost: it has no seed, or autosave is off

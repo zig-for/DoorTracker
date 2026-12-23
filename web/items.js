@@ -1,9 +1,9 @@
 // The items panel, over the bottom right corner of the map. Its contents come from gui/Doors/items.py, as on the desktop.
 
-const itemCells = { slots: [], hearts: null, smallKeys: {}, bigKeys: {} };
+const itemCells = { slots: [], hearts: null, crystalGoals: {}, smallKeys: {}, bigKeys: {} };
 const shownSlots = []; // the JSON of each slot as last shown
 
-function buildItems({ places, heartsPlace, dungeons }, { clickSlot, clickHearts, clickSmallKeys, clickBigKey, toggle }) {
+function buildItems({ places, heartsPlace, crystalGoals, crystalGoalPicture, dungeons }, { clickSlot, clickHearts, clickCrystalGoal, clickSmallKeys, clickBigKey, toggle }) {
   // The click handlers take a step as their last argument: 1 for a click, -1 for a right click
   const cell = (clicked, properties = {}) => element("button", { onclick: () => clicked(1), oncontextmenu: () => clicked(-1), ...properties });
   const inGrid = (made, [row, column]) => {
@@ -11,9 +11,17 @@ function buildItems({ places, heartsPlace, dungeons }, { clickSlot, clickHearts,
     made.style.gridArea = `${row + 1} / ${column + 1}`;
     return made;
   };
+  // A picture with a number written on it, which showHeld sets, and a label along its top
+  const numbered = (clicked, place, picture, label = "") => {
+    const made = inGrid(cell(clicked), place);
+    made.append(element("img", { src: encodeURI(picture), alt: "" }), element("span", { className: "label", textContent: label }), element("span", { className: "number" }));
+    return made;
+  };
   itemCells.slots = places.map((place, number) => inGrid(cell((step) => clickSlot(number, step)), place));
-  itemCells.hearts = inGrid(cell(clickHearts), heartsPlace);
-  itemCells.hearts.append(element("img", { src: "items/Heart%20Container.png", alt: "" }), element("span", { className: "hearts" }));
+  itemCells.hearts = numbered(clickHearts, heartsPlace, "items/Heart Container.png");
+  for (const [goal, { place, label }] of Object.entries(crystalGoals)) {
+    itemCells.crystalGoals[goal] = numbered((step) => clickCrystalGoal(goal, step), place, crystalGoalPicture, label);
+  }
   const keys = Object.entries(dungeons).map(([dungeon, short]) => {
     const title = dungeon.replaceAll("_", " ");
     itemCells.smallKeys[dungeon] = cell((step) => clickSmallKeys(dungeon, step), { title });
@@ -22,7 +30,7 @@ function buildItems({ places, heartsPlace, dungeons }, { clickSlot, clickHearts,
     return element("div", {}, element("span", { textContent: short, title }), itemCells.smallKeys[dungeon], itemCells.bigKeys[dungeon]);
   });
   $("items-body").append(
-    element("div", { className: "item-grid" }, ...itemCells.slots, itemCells.hearts),
+    element("div", { className: "item-grid" }, ...itemCells.slots, itemCells.hearts, ...Object.values(itemCells.crystalGoals)),
     element("div", { className: "keys" }, ...keys),
   );
   $("items-tab").onclick = toggle;
@@ -49,8 +57,12 @@ function showHeld(held) {
     cell.title = cell.ariaLabel = tip;
     cell.hidden = hidden;
   });
-  itemCells.hearts.lastChild.textContent = held.hearts;
-  itemCells.hearts.title = `${held.hearts} hearts`;
+  const showNumbered = (cell, number, tip) => {
+    cell.lastChild.textContent = number;
+    cell.title = cell.ariaLabel = tip;
+  };
+  showNumbered(itemCells.hearts, held.hearts, `${held.hearts} hearts`);
+  for (const [goal, [number, tip]] of Object.entries(held.crystalGoals)) showNumbered(itemCells.crystalGoals[goal], number, tip);
   for (const [dungeon, count] of Object.entries(held.smallKeys)) {
     itemCells.smallKeys[dungeon].textContent = count;
     itemCells.smallKeys[dungeon].classList.toggle("none", !count);

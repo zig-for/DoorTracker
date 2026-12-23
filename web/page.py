@@ -273,7 +273,13 @@ class Page:
                 "slowOptions": list(BLOCK_OPTIONS),
                 "trackerButtons": TRACKER_BUTTONS,
                 "zoom": [view.MIN_ZOOM, view.MAX_ZOOM],
-                "items": {"places": [place for _slot, place in items.PLACES], "heartsPlace": items.HEARTS_PLACE, "dungeons": items.SHORT_NAMES},
+                "items": {
+                    "places": [place for _slot, place in items.PLACES],
+                    "heartsPlace": items.HEARTS_PLACE,
+                    "crystalGoals": {goal: {"place": cell.place, "label": cell.label} for goal, cell in items.CRYSTAL_GOAL_CELLS.items()},
+                    "crystalGoalPicture": item_path(items.CRYSTAL_GOAL_PICTURE),
+                    "dungeons": items.SHORT_NAMES,
+                },
                 # Boss and enemy choices, in the format menus.js's pickPicture takes
                 "bosses": [{"value": name, "title": name, "picture": boss_path(name)} for name in BOSSES],
                 "enemies": [
@@ -303,6 +309,7 @@ class Page:
     def held(self) -> str:
         """The items panel's state, as JSON. slots is in the order of contents()'s places."""
         progress, mode = self.tracker.progress, self.tracker.settings["mode"]
+        crystals_needed = self.tracker.overworld.model.crystals_needed
         slots = []
         for slot, _place in items.PLACES:
             contents = items.slot_contents(slot, progress.items)
@@ -322,6 +329,8 @@ class Page:
             {
                 "slots": slots,
                 "hearts": hearts_held(progress.items),
+                # goal -> [the number its cell shows, its tip]
+                "crystalGoals": {goal: items.crystal_goal_contents(goal, crystals_needed.get(goal)) for goal in items.CRYSTAL_GOAL_CELLS},
                 "smallKeys": {dungeon: progress.small_keys.get(dungeon, 0) for dungeon in items.SHORT_NAMES},
                 "bigKeys": {dungeon: BIG_KEYS[dungeon] in progress.items for dungeon in items.SHORT_NAMES},
             }

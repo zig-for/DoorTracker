@@ -11,11 +11,9 @@ from typing import Any
 from gui.Doors import entrance_shuffle
 from gui.Doors.logic import (
     EXPERT_ITEMS,
-    GANONS_TOWER_CRYSTALS,
     HARD_ITEMS,
     ITEMS_AT,
     NO_SWORDS,
-    PRIZES,
     PROGRESS_AT,
     FLUTE_ACTIVATED,
     INVERTED,
@@ -24,8 +22,6 @@ from gui.Doors.logic import (
     SWORDLESS,
     ZELDA_DELIVERED,
 )
-
-CRYSTALS = frozenset(prize for prize in PRIZES if prize.startswith("Crystal"))
 
 # The randomizer's values for the settings that have more than two, each with its name for it
 MODES = (("open", "Open"), ("standard", "Standard"), ("inverted", "Inverted"))
@@ -42,7 +38,6 @@ POTTERY = (
     ("lottery", "Lottery"),
 )
 ENEMY_DROPS = (("none", "None"), ("keys", "Keys"), ("underworld", "Underworld"))
-CRYSTAL_COUNTS = tuple((str(count), str(count)) for count in range(8))
 # Which medallion opens a dungeon is picked for each seed, and the game only says at the dungeon: the overworld's map
 # records what the player finds (Overworld.medallions)
 UNKNOWN_MEDALLION = "unknown"
@@ -80,7 +75,6 @@ DEFAULTS: dict[str, Any] = {
     "trap_door_mode": "optional",  # one of TRAP_DOOR_MODES
     "pottery_mode": "none",  # one of POTTERY
     "enemy_drop_mode": "none",  # one of ENEMY_DROPS
-    "crystals_gt": "7",  # how many crystals open Ganon's Tower: one of CRYSTAL_COUNTS
     "open_pyramid": False,  # the pyramid's hole is open from the start, and not only once Agahnim is beaten in Ganon's Tower
 }
 # What the tracker has no setting for, and so takes as the randomizer's default wherever it is asked: the bow's
@@ -109,10 +103,8 @@ def facts(seed: Mapping[str, Any]) -> frozenset[str]:
 
 def opened(seed: Mapping[str, Any], items: frozenset[str]) -> frozenset[str]:
     """What the player's items open in a seed with these settings, by the names the overworld's rules ask for it by:
-    Ganon's Tower, and the flute. The dungeons a medallion opens are the overworld's map's to say."""
+    the flute. The dungeons a medallion opens, and Ganon's Tower, are the overworld's map's to say."""
     found = set()
-    if len(items & CRYSTALS) >= int(seed["crystals_gt"]):
-        found.add(GANONS_TOWER_CRYSTALS)
     # An inverted seed's flute works from the start: the bird is freed in the light world, where the player cannot
     # start (ItemList.py puts the activated flute in the pool)
     if seed["mode"] == "inverted" and "Ocarina" in items:

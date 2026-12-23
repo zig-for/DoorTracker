@@ -1111,6 +1111,7 @@ async function start() {
   buildItems(contents.items, {
     clickSlot: (number, step) => ui.click_slot(number, step),
     clickHearts: (step) => tracker.click_hearts(step),
+    clickCrystalGoal: (goal, step) => tracker.overworld.click_crystals_needed(goal, step),
     clickSmallKeys: (name, step) => tracker.click_small_keys(name, step),
     clickBigKey: (name, step) => tracker.click_big_key(name, step),
     toggle: () => tracker.set_option("show_items", !settings.show_items),
