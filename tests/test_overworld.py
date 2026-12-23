@@ -16,7 +16,7 @@ from data.doors_sprite_data import REACHABLE
 from gui.Doors import drawing, mouse, options, overworld, pictures, rooms, style
 from gui.Doors.choices import CLEAR, interior_choices
 from gui.Doors.graph_model import CheckCounts, CheckState
-from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, crystal_goal_contents, picture_file
+from gui.Doors.items import BLOCKED_CHEST_PICTURE, CHEST_PICTURE, DOOR_PICTURE, UNKNOWN_MEDALLION_PICTURE, crystal_goal_tip, picture_file
 from gui.Doors import logic
 from gui.Doors.logic import BEAT_AGAHNIM, ITEMS_AT, ITEMS_LENGTH, MIRROR_SCROLL, READABLE, STARTING_ITEMS, Progress
 from gui.Doors.overworld import CHECKS, ENTRANCES, INTERIOR_NAMES, Overworld, PlayerOutside
@@ -153,11 +153,11 @@ def test_the_icon_above_a_dungeons_entrance_shows_and_sets_its_medallion():
 def test_a_click_in_the_items_panel_steps_how_many_crystals_a_goal_takes():
     tracker = new_tracker()
     model = tracker.overworld.model
-    assert crystal_goal_contents("Ganon", model.crystals_needed.get("Ganon")) == ("?", "Ganon: crystals not known")
+    assert crystal_goal_tip("Ganon", model.crystals_needed.get("Ganon")) == "Ganon: crystals not known"
     tracker.overworld.click_crystals_needed("Ganon", 1)
     tracker.overworld.click_crystals_needed("Ganons Tower", -1)
     assert model.crystals_needed == {"Ganon": 0, "Ganons Tower": 7}
-    assert crystal_goal_contents("Ganons Tower", 7) == ("7", "Ganon's Tower: 7 crystals")
+    assert crystal_goal_tip("Ganons Tower", 7) == "Ganon's Tower: 7 crystals"
     # They are kept with the map
     other = new_tracker()
     other.load_data(yaml.safe_load(tracker.tracker_file()))

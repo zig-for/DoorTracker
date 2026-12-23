@@ -11,16 +11,13 @@ function buildItems({ places, heartsPlace, crystalGoals, crystalGoalPicture, dun
     made.style.gridArea = `${row + 1} / ${column + 1}`;
     return made;
   };
-  // A picture with a number written on it, which showHeld sets, and a label along its top
-  const numbered = (clicked, place, picture, label = "") => {
-    const made = inGrid(cell(clicked), place);
-    made.append(element("img", { src: encodeURI(picture), alt: "" }), element("span", { className: "label", textContent: label }), element("span", { className: "number" }));
-    return made;
-  };
   itemCells.slots = places.map((place, number) => inGrid(cell((step) => clickSlot(number, step)), place));
-  itemCells.hearts = numbered(clickHearts, heartsPlace, "items/Heart Container.png");
+  itemCells.hearts = inGrid(cell(clickHearts), heartsPlace);
+  itemCells.hearts.append(element("img", { src: "items/Heart%20Container.png", alt: "" }), element("span", { className: "hearts" }));
+  // A crystal under the goal's label. showHeld adds the picture of the number
   for (const [goal, { place, label }] of Object.entries(crystalGoals)) {
-    itemCells.crystalGoals[goal] = numbered((step) => clickCrystalGoal(goal, step), place, crystalGoalPicture, label);
+    itemCells.crystalGoals[goal] = inGrid(cell((step) => clickCrystalGoal(goal, step)), place);
+    itemCells.crystalGoals[goal].append(element("img", { src: encodeURI(crystalGoalPicture), alt: "" }), element("img", { className: "count", alt: "" }), element("span", { className: "label", textContent: label }));
   }
   const keys = Object.entries(dungeons).map(([dungeon, short]) => {
     const title = dungeon.replaceAll("_", " ");
@@ -57,12 +54,15 @@ function showHeld(held) {
     cell.title = cell.ariaLabel = tip;
     cell.hidden = hidden;
   });
-  const showNumbered = (cell, number, tip) => {
-    cell.lastChild.textContent = number;
+  itemCells.hearts.lastChild.textContent = held.hearts;
+  itemCells.hearts.title = `${held.hearts} hearts`;
+  for (const [goal, { countPicture, tip }] of Object.entries(held.crystalGoals)) {
+    const cell = itemCells.crystalGoals[goal], count = cell.querySelector(".count");
+    count.hidden = countPicture === null;
+    if (countPicture !== null) count.src = countPicture;
+    cell.classList.toggle("unlit", countPicture === null);
     cell.title = cell.ariaLabel = tip;
-  };
-  showNumbered(itemCells.hearts, held.hearts, `${held.hearts} hearts`);
-  for (const [goal, [number, tip]] of Object.entries(held.crystalGoals)) showNumbered(itemCells.crystalGoals[goal], number, tip);
+  }
   for (const [dungeon, count] of Object.entries(held.smallKeys)) {
     itemCells.smallKeys[dungeon].textContent = count;
     itemCells.smallKeys[dungeon].classList.toggle("none", !count);

@@ -121,7 +121,8 @@ HEARTS_PLACE = (len(EQUIPMENT), len(MENU[0]) + 1)  # (row, column) of the heart 
 
 @dataclass(frozen=True)
 class CrystalGoalCell:
-    """The cell for how many crystals one of overworld.CRYSTAL_GOALS takes: a crystal with the number on it."""
+    """The cell for how many crystals one of overworld.CRYSTAL_GOALS takes: a crystal with the number's picture on
+    it, as a counted slot has, and greyed out while the number is not known."""
 
     place: tuple[int, int]  # (row, column)
     label: str  # written on the cell, above the number
@@ -166,12 +167,10 @@ def number_file(number: int) -> Path:
     return NUMBERS / f"{number}.png"
 
 
-def crystal_goal_contents(goal: str, count: int | None) -> tuple[str, str]:
-    """What a goal's cell shows for the number of crystals it takes, and its tip. count: None while not known."""
+def crystal_goal_tip(goal: str, count: int | None) -> str:
+    """The tip of a goal's cell. count: how many crystals the goal takes, None while not known."""
     name = CRYSTAL_GOAL_CELLS[goal].name
-    if count is None:
-        return "?", f"{name}: crystals not known"
-    return str(count), f"{name}: {count} crystal{'' if count == 1 else 's'}"
+    return f"{name}: crystals not known" if count is None else f"{name}: {count} crystal{'' if count == 1 else 's'}"
 
 
 def is_shown(slot: Slot, mode: str) -> bool:

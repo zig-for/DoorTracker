@@ -334,8 +334,11 @@ class Page:
             {
                 "slots": slots,
                 "hearts": hearts_held(progress.items),
-                # goal -> [the number its cell shows, its tip]
-                "crystalGoals": {goal: items.crystal_goal_contents(goal, crystals_needed.get(goal)) for goal in items.CRYSTAL_GOAL_CELLS},
+                # countPicture: None while the number is not known
+                "crystalGoals": {
+                    goal: {"countPicture": number_path(crystals_needed[goal]) if goal in crystals_needed else None, "tip": items.crystal_goal_tip(goal, crystals_needed.get(goal))}
+                    for goal in items.CRYSTAL_GOAL_CELLS
+                },
                 "smallKeys": {dungeon: progress.small_keys.get(dungeon, 0) for dungeon in items.SHORT_NAMES},
                 "bigKeys": {dungeon: BIG_KEYS[dungeon] in progress.items for dungeon in items.SHORT_NAMES},
             }
