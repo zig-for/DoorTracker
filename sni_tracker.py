@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import math
+import time
 from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -70,6 +71,17 @@ DROP_ENTRANCES = {f"{number:02x}": drop for drop, (number, _landing) in seed_map
 # this game's: the title, the file select and its screens and a file being loaded (0x00 to 0x05), and the game
 # playing itself (0x14). 0x0C and 0x0D are not used, and a byte past 0x1B is not this game running
 FILE_MODES = set(range(0x06, 0x1C)) - {0x0C, 0x0D, 0x14}
+# The modes before a file is loaded. The ROM is the game's in them as in any other, so the seed is told and its
+# settings can be loaded
+TITLE_MODES = range(0x00, 0x06)
+# In TITLE_MODES the mode's byte does not tell the game from whatever else the device runs: see game_is_running.
+# GAME_START: the first instructions the game runs after a reset, which the randomizer leaves as they are
+GAME_START = bytes.fromhex("789c00429c0c429c0b429c40219c4121")
+GAME_START_READ = {"start": (0x000000, len(GAME_START))}
+# The files an FXPak or an SD2SNES gives as running while its own menu is up. The last game's ROM is still read
+# from it then, with its seed hash
+MENU_FILES = ("/sd2snes/menu.bin", "/sd2snes/m3nu.bin")
+TITLE_CHECK_SECONDS = 1.0
 # The player walking about: in a dungeon or on the overworld, or either being loaded
 WALKING_MODES = range(0x06, 0x0B)
 OVERWORLD_MODE = 0x09  # the player is on the overworld. Its special areas, which are on neither world's map, are 0x0B
@@ -100,6 +112,18 @@ def build_multi_request(add_space, mem_mapping, addresses=mem_addresses):
         request.size = size
         requests[name] = request
     return requests
+
+
+async def game_is_running(mem_stub, info_stub, uri: str, add_space, mem_mapping) -> bool:
+    """Whether the device is running the game, for when no file is loaded: its ROM starts as the game's does, and
+    the device does not say its own menu is up. A device that does not say what file it runs has no such menu."""
+    if (await read_rom(mem_stub, uri, add_space, mem_mapping, GAME_START_READ))["start"] != GAME_START:
+        return False
+    try:
+        reply = await info_stub.FetchFields(sni_pb2.FieldsRequest(uri=uri, fields=[sni_pb2.Field.RomFileName]))
+    except grpc.aio.AioRpcError:
+        return True
+    return not (reply.values and reply.values[0].lower() in MENU_FILES)
 
 
 async def read_rom(stub, uri: str, add_space, mem_mapping, reads: Mapping[str, tuple[int, int]]) -> dict[str, bytes]:
@@ -381,6 +405,8 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
         ui.set_status(f"Auto-tracking Forced (!! Race Rom Detected !!) (Connected to {dev_uri})")
 
     game = Game()
+    # The seed hash of the game that game_is_running found before a file was loaded, and when it can next be asked
+    seed_at_title, title_check_due = None, 0.0
     old_data = {k: None for k in mem_request_names}
 
     # Main loop for data collection
@@ -410,9 +436,16 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 stay.was_mirroring = True
                 await asyncio.sleep(0.1)
                 continue
-            if mode not in FILE_MODES:
-                await asyncio.sleep(0.1)
-                continue
+            file_loaded = mode in FILE_MODES
+            if not file_loaded and data["seed_hash"] != seed_at_title:
+                # Asked once for a game, and until then no more often than every TITLE_CHECK_SECONDS
+                if mode in TITLE_MODES and time.monotonic() >= title_check_due:
+                    title_check_due = time.monotonic() + TITLE_CHECK_SECONDS
+                    if await game_is_running(mem_stub, sni.DeviceInfoStub(channel), dev_uri, dev_addrspace, mem_mapping):
+                        seed_at_title = data["seed_hash"]
+                if data["seed_hash"] != seed_at_title:
+                    await asyncio.sleep(0.1)
+                    continue
 
             if data["seed_hash"] != game.seed_hash:
                 if game.seed_hash is not None:
@@ -436,11 +469,12 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     entrances_read = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.ENTRANCE_READS)
                     game.entrance_at = {door: name for name, door in seed_map.entrance_doors(entrances_read).items()}
                     game.sanctuary_start_entrance = seed_map.sanctuary_start_entrance(entrances_read)
-                if readings_to_check_read == 0:
-                    readings_to_check_read = READINGS_PER_CHECK_READ
-                    reply = await mem_stub.MultiRead(sni_pb2.MultiReadMemoryRequest(uri=dev_uri, requests=list(check_request.values())))
-                    checks = {name: bytes(response.data) for name, response in zip(check_request, reply.responses)}
-                readings_to_check_read -= 1
+                if file_loaded:
+                    if readings_to_check_read == 0:
+                        readings_to_check_read = READINGS_PER_CHECK_READ
+                        reply = await mem_stub.MultiRead(sni_pb2.MultiReadMemoryRequest(uri=dev_uri, requests=list(check_request.values())))
+                        checks = {name: bytes(response.data) for name, response in zip(check_request, reply.responses)}
+                    readings_to_check_read -= 1
                 if (ui.seed_map_wanted or ui.seed_settings_wanted) and game.seed is None:
                     game.seed = seed_map.decode(await read_seed(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.READS))
                 if ui.seed_settings_wanted and game.settings is None and game.seed is not None:
@@ -471,6 +505,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             # If the checks just read are what made it wanted, it is not read from the ROM until the next reading
             if ui.seed_map_wanted and game.seed is not None:
                 ui.seed_map_read(game.seed)
+            if not file_loaded:
+                await asyncio.sleep(0.1)
+                continue
 
             # The rest follows the player from room to room, which is only done while they walk about: not with
             # the menu or a text box up, nor while dying, warping or being handed a boss's prize

@@ -99,7 +99,21 @@ class PlaybackOver(grpc.aio.AioRpcError):
         pass
 
 
-def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, during_check_read=None, sprite=None, drop_checks=(), outside_first=True, before_reading=None, settings=None):
+def play(
+    tracker,
+    monkeypatch,
+    steps,
+    collected=(),
+    equipment=None,
+    rom=None,
+    during_check_read=None,
+    sprite=None,
+    drop_checks=(),
+    outside_first=True,
+    before_reading=None,
+    settings=None,
+    running_file="/games/seed.sfc",
+):
     """Run the real tracking loop on the readings. Returns the map's state before each labelled reading, and at the end.
 
     steps: a list of (label or None, reading). A reading is what reading() returns.
@@ -111,6 +125,7 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
     rom: the ROM's data for the seed's layout, from support.a_rom. With none, every entrance comes in by its own door.
     sprite: the ROM's player sprite data, keyed as in link_sprite.READS. Missing keys read as zeros.
     settings: the ROM's bytes for the seed's settings, by name in seed_map.SETTING_READS. The rest are zeros.
+    running_file: the file the device says it is running.
     during_check_read: called while the tracker awaits its read of the collected checks.
     before_reading: called while the tracker awaits each reading of the player's position.
     """
@@ -128,7 +143,13 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
     # The ROM, as far as it is read: each stretch of in_seed_rom where it was read from, and the tables of the pots
     # and enemies that are checks
     rom_image = bytearray(0x200000)
-    stretches_read = [*rom_reads(in_seed_rom).values(), *seed_map.DROP_CHECK_READS.values(), *seed_map.SETTING_READS.values()]
+    rom_image[: len(sni_tracker.GAME_START)] = sni_tracker.GAME_START
+    stretches_read = [
+        *rom_reads(in_seed_rom).values(),
+        *seed_map.DROP_CHECK_READS.values(),
+        *seed_map.SETTING_READS.values(),
+        *sni_tracker.GAME_START_READ.values(),
+    ]
     for name, (address, size) in rom_reads(in_seed_rom).items():
         rom_image[address : address + size] = in_seed_rom[name]
     for name, value in (settings or {}).items():
@@ -182,8 +203,16 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
             self.served += 1
             return Reply(responses=[Reply(data=bytes.fromhex(values[name])) for name in sni_tracker.mem_addresses])
 
+    class Info:
+        def __init__(self, channel):
+            pass
+
+        async def FetchFields(self, request):
+            return Reply(values=[running_file])
+
     monkeypatch.setattr(sni_tracker.sni, "DevicesStub", Devices)
     monkeypatch.setattr(sni_tracker.sni, "DeviceMemoryStub", Memory)
+    monkeypatch.setattr(sni_tracker.sni, "DeviceInfoStub", Info)
 
     async def session():
         try:
@@ -799,6 +828,18 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
     # And again for a new map of the game
     tracker._clear_map()
     assert tracker.seed_settings_wanted
+
+    # They are loaded at the game's title, before a file is. Not while the device says its own menu is up, when
+    # it still has the last game's ROM
+    at_title = [(None, steps[0][1] | {"gamemode": "01"})] * 2
+    for running_file, is_loaded in (("/sd2snes/m3nu.bin", False), ("/games/seed.sfc", True)):
+        tracker.connected = False
+        tracker._clear_map()
+        tracker.seed_settings_wanted = True
+        play(tracker, monkeypatch, at_title, outside_first=False, **game, running_file=running_file)
+        assert (tracker.game_seed is not None) == is_loaded
+        assert ({name: tracker.settings[name] for name in seed_settings.DEFAULTS} == seed_settings.DEFAULTS | loaded) == is_loaded
+    tracker.seed_settings_wanted = False
 
     # Reduced and Clustered make checks of every pot in a cave and of some of the dungeons'
     in_caves = [("pot", pot.room, pot.mask) for pots in CAVE_DROPS.values() for pot in pots if pot.kind == "pot"]
