@@ -4,7 +4,7 @@ corner of the map, and its tab opens and closes it. gui/Doors/items.py defines i
 from collections.abc import Callable, Sequence
 from functools import cache, partial
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRect, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPalette, QPixmap, QPolygonF
 from PySide6.QtWidgets import QAbstractButton, QGridLayout, QHBoxLayout, QLabel, QLayout, QVBoxLayout, QWidget
 
@@ -18,7 +18,7 @@ from gui.Doors.items import (
     PLACES,
     SHORT_NAMES,
     Slot,
-    crystal_goal_contents,
+    crystal_goal_tip,
     is_shown,
     number_file,
     picture_file,
@@ -75,7 +75,7 @@ def slot_picture(slot: Slot, held: frozenset[str], screen_ratio: float = 1.0) ->
     if len(contents.pictures) == 2:
         cell = draw_two_picture_cell(contents.pictures)
     else:
-        cell = draw_single_picture_cell(contents.pictures[0], contents.count, screen_ratio)
+        cell = draw_single_picture_cell(contents.pictures[0], contents.count or None, screen_ratio)
     return cell if contents.lit else greyed(cell)
 
 
@@ -100,8 +100,8 @@ def draw_two_picture_cell(names: list[str]) -> QPixmap:
     return cell
 
 
-def draw_single_picture_cell(name: str, count: int, screen_ratio: float) -> QPixmap:
-    """A cell with one centred picture, and count drawn on it unless count is 0.
+def draw_single_picture_cell(name: str, count: int | None, screen_ratio: float) -> QPixmap:
+    """A cell with one centred picture, and count drawn on it unless count is None.
 
     The cell has the picture's device pixel ratio: 1 for a randomizer picture, which the label scales for the screen,
     and screen_ratio for one of OWN_PICTURES.
@@ -112,7 +112,7 @@ def draw_single_picture_cell(name: str, count: int, screen_ratio: float) -> QPix
     # Positions are in logical pixels, 0 to CELL, whatever the cell's device pixel ratio
     left = (CELL - round(pixmap.deviceIndependentSize().width())) // 2
     painter.drawPixmap(left, 0, pixmap)
-    if count:
+    if count is not None:
         painter.drawPixmap(0, 0, number(count))
     painter.end()
     return cell
@@ -123,23 +123,32 @@ def number(count: int) -> QPixmap:
     return QPixmap(str(number_file(count)))
 
 
-def numbered_picture(name: str, number: str, label: str = "") -> QPixmap:
-    """A picture with a number written on it: a heart container with how many the player has, or a crystal with how
-    many a goal takes. label: written small along the top."""
-    cell = make_empty_cell()
+def write_on_cell(cell: QPixmap, text: str, pixel_size: int, alignment: Qt.AlignmentFlag) -> None:
+    """Write on a cell's picture in white with a black edge, which reads over any picture."""
     painter = QPainter(cell)
-    pixmap = picture(name)
-    painter.drawPixmap((CELL - pixmap.width()) // 2, 0, pixmap)
     font = QFont()
+    font.setPixelSize(pixel_size)
     font.setBold(True)
-    for text, size, alignment in ((number, 13, Qt.AlignmentFlag.AlignCenter), (label, 9, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)):
-        font.setPixelSize(size)
-        painter.setFont(font)
-        # White on a black edge, to read over the picture
-        for dx, dy, colour in ((1, 1, "black"), (-1, -1, "black"), (1, -1, "black"), (-1, 1, "black"), (0, 0, "white")):
-            painter.setPen(QColor(colour))
-            painter.drawText(cell.rect().translated(dx, dy), alignment, text)
+    painter.setFont(font)
+    for dx, dy, colour in ((1, 1, "black"), (-1, -1, "black"), (1, -1, "black"), (-1, 1, "black"), (0, 0, "white")):
+        painter.setPen(QColor(colour))
+        painter.drawText(QRect(0, 0, CELL, CELL).translated(dx, dy), alignment, text)
     painter.end()
+
+
+def hearts_picture(count: int) -> QPixmap:
+    """A heart container with how many the player has written on it."""
+    cell = draw_single_picture_cell(HEART_PICTURE, None, 1.0)
+    write_on_cell(cell, str(count), 13, Qt.AlignmentFlag.AlignCenter)
+    return cell
+
+
+def crystal_goal_picture(goal: str, count: int | None) -> QPixmap:
+    """A goal's cell: see CrystalGoalCell. count: how many crystals the goal takes, None while not known."""
+    cell = draw_single_picture_cell(CRYSTAL_GOAL_PICTURE, count, 1.0)
+    if count is None:
+        cell = greyed(cell)
+    write_on_cell(cell, CRYSTAL_GOAL_CELLS[goal].label, 9, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
     return cell
 
 
@@ -306,12 +315,12 @@ class ItemsPanel(QWidget):
             label.setPixmap(slot_picture(slot, items, self.devicePixelRatioF()))
             label.setToolTip(slot_contents(slot, items).tip)
         hearts = hearts_held(items)
-        self.hearts.setPixmap(numbered_picture(HEART_PICTURE, str(hearts)))
+        self.hearts.setPixmap(hearts_picture(hearts))
         self.hearts.setToolTip(f"{hearts} hearts")
         for goal, cell in self.crystal_goals.items():
-            number, tip = crystal_goal_contents(goal, self.overworld_model.crystals_needed.get(goal))
-            cell.setPixmap(numbered_picture(CRYSTAL_GOAL_PICTURE, number, CRYSTAL_GOAL_CELLS[goal].label))
-            cell.setToolTip(tip)
+            count = self.overworld_model.crystals_needed.get(goal)
+            cell.setPixmap(crystal_goal_picture(goal, count))
+            cell.setToolTip(crystal_goal_tip(goal, count))
         for dungeon, count in self.counts.items():
             held = self.progress.small_keys.get(dungeon, 0)
             count.setText(str(held))
