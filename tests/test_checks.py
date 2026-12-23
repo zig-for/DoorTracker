@@ -9,7 +9,7 @@ from PySide6.QtTest import QTest
 
 from data.doors_data import regions_to_doors
 from data.doors_sprite_data import REACHABLE
-from gui.Doors.checks import DROPS, checks
+from gui.Doors.checks import CAVE_DROPS, DROPS, checks
 from gui.Doors.graph_model import CHECKS_BY_TILE
 from gui.Doors.room_map import CHECK_SIZE, CheckState, DoorState
 from gui.Doors import drawing, seed_settings
@@ -571,6 +571,10 @@ def test_each_value_of_pottery_makes_checks_of_the_pots_the_randomizer_says():
     # None of these makes a check of a dungeon pot without a key, and the tracker has no caves
     assert by_value["none"] == by_value["keys"] == by_value["cave"] == by_value["cavekeys"] == set()
     assert by_value["dungeon"] == by_value["lottery"] == named(plain)
+    # Reduced and Clustered pick some of those for each seed, and every pot in a cave
+    assert by_value["reduced"] == named(plain)
+    in_caves = [pot for pots in CAVE_DROPS.values() for pot in pots if pot.kind == "pot"]
+    assert all({"reduced", "lottery", "cave"} <= pot.modes and "dungeon" not in pot.modes for pot in in_caves)
     # Nonempty: the pots that hold something in the original game
     assert by_value["nonempty"] == named(lambda pot: plain(pot) and pot.item != PotItem.Nothing)
     # A pot over a switch is a check only with pots shuffled as well: no value of Pottery alone makes it one

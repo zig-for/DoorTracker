@@ -457,7 +457,7 @@ def _pottery_by_table(game_checks: DropChecks) -> str:
     if all(is_check(pot) for pot in in_dungeons if "lottery" in pot.modes):
         return "lottery"
     # Reduced or Clustered, which make checks of some of the dungeons' pots: see seed_settings.POTTERY
-    return "dungeon"
+    return "reduced"
 
 
 def settings_of(memory: Mapping[str, bytes], game_checks: DropChecks, seed: SeedMap) -> dict[str, Any]:

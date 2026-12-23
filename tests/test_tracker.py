@@ -805,7 +805,7 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
     some_in_dungeons = [("pot", pot.room, pot.mask) for pots in DROPS.values() for pot in pots[:1] if pot.kind == "pot"]
     tracker.connected = False
     play(tracker, monkeypatch, steps, **game | {"drop_checks": in_caves + some_in_dungeons})
-    assert tracker.settings["pottery_mode"] == "dungeon"
+    assert tracker.settings["pottery_mode"] == "reduced"
     # Cave+Keys with the pots shuffled has none in the ROM's table
     tracker.connected = False
     play(tracker, monkeypatch, steps, **game | {"drop_checks": []})

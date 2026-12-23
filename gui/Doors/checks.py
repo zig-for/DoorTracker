@@ -174,7 +174,9 @@ def drops() -> tuple[dict[tuple[int, int], list[Drop]], dict[str, list[Drop]]]:
             elif pot.item not in (PotItem.Key, PotItem.Hole):
                 what = "Large Block" if pot.flags & PotFlags.Block else "Pot"
                 name = f"{pot.room} {what if what == 'Large Block' else f'Pot #{place + 1}'}"
-                modes = frozenset(value for value, seed in seeds.items() if valid_pot_location(pot, set(), seed, 1))
+                # Its second argument is the pots that a seed with reduced or clustered pottery picked: any pot can
+                # be one, so every pot is taken to be
+                modes = frozenset(value for value, seed in seeds.items() if valid_pot_location(pot, [pot], seed, 1))
                 add(name, "pot", room, place, *pot_place(pot), what, frozenset() if pot.item == PotItem.Switch else modes, pot.room)
     # And of an enemy, asked of a seed with every enemy's drop shuffled
     seed = SimpleNamespace(dropshuffle={1: "underworld"}, data_tables={1: SimpleNamespace(enemy_stats=init_enemy_stats())})

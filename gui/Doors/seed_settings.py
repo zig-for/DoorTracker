@@ -30,14 +30,15 @@ CRYSTALS = frozenset(prize for prize in PRIZES if prize.startswith("Crystal"))
 # The randomizer's values for the settings that have more than two, each with its name for it
 MODES = (("open", "Open"), ("standard", "Standard"), ("inverted", "Inverted"))
 ITEM_FUNCTIONALITY = (("normal", "Normal"), ("hard", "Hard"), ("expert", "Expert"))
-# Reduced and Clustered make checks of some of the dungeon pots, picked for each seed: they go by the value for
-# every one
+# Reduced and Clustered make checks of every pot in a cave and of some of the dungeons' pots, picked for each seed.
+# They have one value, which has every dungeon pot as a check until the game shows which are
 POTTERY = (
     ("none", "None"),
     ("keys", "Keys"),
     ("cave", "Cave"),
     ("cavekeys", "Cave+Keys"),
-    ("dungeon", "Dungeon, Reduced, Clustered"),
+    ("dungeon", "Dungeon"),
+    ("reduced", "Reduced, Clustered"),
     ("nonempty", "Nonempty"),
     ("lottery", "Lottery"),
 )

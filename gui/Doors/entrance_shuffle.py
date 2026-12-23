@@ -179,10 +179,10 @@ def rules(settings: Mapping[str, Any], dark_entrances: frozenset[str]) -> Rules:
 
     dark_entrances: the entrances that are in the dark world in that seed."""
     enemy_drops_are_checks = settings["enemy_drop_mode"] not in ("none", "keys")
-    # The conditions of the randomizer's pools that hold in the seed: see _rules. Its pottery setting has more values
-    # than the tracker's, whose "dungeon" stands for some that make checks of the pots in caves and some that do not
+    # The conditions of the randomizer's pools that hold in the seed: see _rules. "pottery" is that the seed makes
+    # checks of pots in caves
     conditions = {
-        "pottery": settings["pottery_mode"] not in ("none", "keys"),
+        "pottery": settings["pottery_mode"] not in ("none", "keys", "dungeon"),
         "dropshuffle": enemy_drops_are_checks,
         "enemy_drop": enemy_drops_are_checks and settings["enemy_shuffle"],
     }

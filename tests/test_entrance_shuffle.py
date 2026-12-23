@@ -176,11 +176,12 @@ def test_coming_out_of_a_cave_records_nothing_in_a_type_whose_exits_lead_elsewhe
 
 
 def test_a_file_from_before_the_types_loads_as_vanilla_or_as_the_type_that_assumes_least():
-    assert options.parse_settings("entrance_shuffle: false") == {"entrance_shuffle": "vanilla"}
-    assert options.parse_settings("entrance_shuffle: true") == {"entrance_shuffle": "crossed"}
     tracker = new_tracker()
     data = yaml.safe_load(tracker.tracker_file())
     data["seed"]["entrance_shuffle"] = True
     data[overworld.TAB] = {"found": {"Chicken House": "Brewery"}}
     tracker.load_data(data)
     assert tracker.settings["entrance_shuffle"] == "crossed" and tracker.overworld.model.leads_to("Chicken House") == "Brewery"
+    data["seed"]["entrance_shuffle"] = False
+    tracker.load_data(data)
+    assert tracker.settings["entrance_shuffle"] == "vanilla"
