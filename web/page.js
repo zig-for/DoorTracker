@@ -1046,8 +1046,8 @@ const actions = {
   tracking: (on) => tracker.set_tracking(on),
   device: (uri) => tracker.pick_device(uri),
 };
-// The Tracking panel's buttons call Tracker.press
-const trackingButtons = () => Object.fromEntries(contents.trackingButtons.map((name) => [name, () => tracker.press(name)]));
+// The Seed and Tracking panels' buttons call Tracker.press
+const trackerButtons = () => Object.fromEntries(contents.trackerButtons.map((name) => [name, () => tracker.press(name)]));
 
 function unpack(python, zip) {
   python.FS.writeFile("/tmp/python.zip", new Uint8Array(zip));
@@ -1144,7 +1144,7 @@ async function start() {
   tracker = ui.tracker;
   contents = JSON.parse(ui.contents());
   settings = contents.settings;
-  buildPanels(contents.panels, settings, setOption, { ...actions, ...trackingButtons() });
+  buildPanels(contents.panels, settings, setOption, { ...actions, ...trackerButtons() });
   buildItems(contents.items, {
     clickSlot: (number, step) => ui.click_slot(number, step),
     clickHearts: (step) => tracker.click_hearts(step),

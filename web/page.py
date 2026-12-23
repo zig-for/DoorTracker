@@ -24,7 +24,7 @@ from gui.Doors.graph_model import Edge
 from gui.Doors.kill_rooms import PICKS, picker_picture
 from gui.Doors.mouse import Hit
 from gui.Doors.logic import BIG_KEYS, hearts_held
-from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKING_BUTTONS
+from gui.Doors.options import AI_DISCLOSURE, CREDITS, PANELS, TRACKER_BUTTONS
 from gui.Doors.room_map import CHECK_SIZE, THUMB, CheckSpot, RoomMap
 from gui.Doors.rooms import SUPERTILE, WHOLE, EdgeKind, Node, Tile
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, MapTab, Tracker
@@ -276,7 +276,7 @@ class Page:
                 "panels": panels,
                 "settings": self.tracker.settings,
                 "slowOptions": list(BLOCK_OPTIONS),
-                "trackingButtons": TRACKING_BUTTONS,
+                "trackerButtons": TRACKER_BUTTONS,
                 "zoom": [view.MIN_ZOOM, view.MAX_ZOOM],
                 "items": {"places": [place for _slot, place in items.PLACES], "heartsPlace": items.HEARTS_PLACE, "dungeons": items.SHORT_NAMES},
                 # Boss and enemy choices, in the format menus.js's pickPicture takes

@@ -5,7 +5,7 @@ import asyncio
 import math
 from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 import grpc.aio
 
@@ -249,6 +249,10 @@ class TrackerUI(Protocol):
 
     def seed_map_read(self, seed: seed_map.SeedMap) -> None: ...
 
+    seed_settings_wanted: bool  # if True, read the seed's settings from the ROM and call seed_settings_read
+
+    def seed_settings_read(self, found: Mapping[str, Any]) -> None: ...  # what seed_map.settings_of gives
+
     def player_sprite_read(self, heads: list[bytes]) -> None: ...  # as link_sprite.decode gives them
 
     def drop_checks_read(self, game_checks: seed_map.DropChecks) -> None: ...  # what seed_map.drop_checks gives
@@ -297,6 +301,7 @@ class Game:
     stay: Stay = field(default_factory=lambda: Stay(resumed=True))
     seed_hash: str | None = None  # None until the game is first read
     seed: seed_map.SeedMap | None = None  # the seed's own map, read from the ROM the first time the window asks
+    settings: dict[str, Any] | None = None  # the seed's settings, read from the ROM the first time the window asks
     heads: list[bytes] | None = None  # the player's head as the game's sprite has it, read from the ROM once
     drop_checks: seed_map.DropChecks | None = None  # which pots and enemies the seed made checks of, read from the ROM once
     # Door -> the dungeon entrance the seed has come in by it, as the randomizer names it. Read from the ROM once
@@ -436,8 +441,11 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                     reply = await mem_stub.MultiRead(sni_pb2.MultiReadMemoryRequest(uri=dev_uri, requests=list(check_request.values())))
                     checks = {name: bytes(response.data) for name, response in zip(check_request, reply.responses)}
                 readings_to_check_read -= 1
-                if ui.seed_map_wanted and game.seed is None:
+                if (ui.seed_map_wanted or ui.seed_settings_wanted) and game.seed is None:
                     game.seed = seed_map.decode(await read_seed(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.READS))
+                if ui.seed_settings_wanted and game.settings is None and game.seed is not None:
+                    settings_read = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.SETTING_READS)
+                    game.settings = seed_map.settings_of(settings_read, game.drop_checks, game.seed)
 
             # Before the race check, so a race seed gets its own map even though it is not tracked
             if not await ui.seed_seen(data["seed_hash"]):
@@ -455,6 +463,9 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
             # Given on every reading, not only when read: the map they are kept with can be replaced at any time
             if game.drop_checks is not None:
                 ui.drop_checks_read(game.drop_checks)
+            # Before the checks, which set what the save data shows of the settings
+            if ui.seed_settings_wanted and game.settings is not None:
+                ui.seed_settings_read(game.settings)
             if checks is not None:
                 ui.checks_read(checks)
             # If the checks just read are what made it wanted, it is not read from the ROM until the next reading

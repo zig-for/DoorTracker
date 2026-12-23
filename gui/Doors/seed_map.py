@@ -10,9 +10,9 @@ sprites (Bossmizer.py), and is read back from there. Where the falls land is rea
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
-from gui.Doors.checks import ORIGINAL_SPRITES
+from gui.Doors.checks import DROPS_BY_NAME, ORIGINAL_SPRITES
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import MANUAL_DROPS, tile_of
 from gui.Doors.seed_settings import MEDALLIONS
@@ -192,6 +192,10 @@ class DropChecks:
     # lists of sprites were not read or are not as sprite_lists expects: every bit is then taken to be the original
     # game's
     enemy_masks: dict[tuple[int, int], int] | None
+
+    def has(self, kind: str, room: int, mask: int) -> bool:
+        """Whether the ROM's table of pots or of enemies has a bit of a room's word set."""
+        return bool(int.from_bytes(self.tables[kind][room * 2 : room * 2 + 2], "little") & mask)
 
 
 def next_reads(memory: Mapping[str, bytes]) -> dict[str, tuple[int, int]]:
@@ -411,3 +415,71 @@ def decode(memory: Mapping[str, bytes]) -> SeedMap:
         dungeon: MEDALLIONS[number] for dungeon in MEDALLION_ADDRESSES if (number := memory[f"medallion of {dungeon}"][0]) < len(MEDALLIONS)
     }
     return SeedMap(leads, entrances, bosses, falls, drops, sanctuary_start_entrance(memory), outside_interiors, medallions, enemy_kinds(sprites))
+
+
+# Where a ROM records the seed's settings, by name: (address, length). The randomizer writes each where the comment
+# says. The table of a new save file is in the ROM at 0x183000 (Rom.py writes initial_sram there)
+NEW_SAVE_AT = 0x183000
+SETTING_READS = {
+    "inverted": (0x18004A, 1),  # Rom.py: 1 in an inverted seed
+    "starting_entrance": (NEW_SAVE_AT + 0x3C8, 1),  # InitialSram.py's set_starting_entrance: 0 in a standard seed
+    "swordless": (0x18003F, 1),  # Rom.py: 1 in a swordless seed
+    "item_functionality": (0x180180, 1),  # Rom.py: see ITEM_FUNCTIONALITY_BYTES
+    "bosses_shuffled": (snes_to_pc(0x368107), 1),  # Bossmizer.py's boss_writes: 1
+    "enemies_shuffled": (snes_to_pc(0x368105), 1),  # Enemizer.py's write_enemy_shuffle_settings: 1
+    "enemies_drop": (0x142A51, 1),  # Rom.py's multiClientFlags: bit 0 unless enemy drops are "none"
+    "enemies_drop_underworld": (snes_to_pc(0x368109), 1),  # write_enemy_shuffle_settings: 1 for "underworld"
+    "pots_in_dungeons": (0x142A55, 1),  # Rom.py: bit 0 unless pottery is "none" or "cave"
+    "pots_beyond_keys": (snes_to_pc(0x0DB457), 1),  # Rom.py: 0x40 unless pottery is "none" or "keys"
+    # Rom.py's gt_entry: 2, the number of crystals, 0xFF. Another goal for the tower, from a customized seed, is not
+    # those three bytes
+    "ganons_tower_goal": (snes_to_pc(0xB00000 + 0x8198 + 8), 3),
+    "pyramid": (NEW_SAVE_AT + 0x280 + 0x5B, 1),  # InitialSram.py's pre_open_pyramid_hole: bit 0x20
+    "doors_shuffled": (0x138002, 1),  # Rom.py: 0 in a seed that leaves the dungeons' doors alone
+}
+ITEM_FUNCTIONALITY_BYTES = {0x03: "normal", 0x02: "hard", 0x00: "expert"}
+# The values of Pottery that make checks of pots in dungeons and of more than those with keys: a ROM has no byte
+# that tells them apart, and its table of the pots that are checks does
+POTTERY_BY_TABLE = ("cavekeys", "dungeon", "nonempty", "lottery")
+
+
+def settings_of(memory: Mapping[str, bytes], game_checks: DropChecks, seed: SeedMap) -> dict[str, Any]:
+    """The seed's settings that a ROM tells, by name in seed_settings.DEFAULTS. The type of entrance shuffle, whether
+    the player's house is shuffled and the two settings of the trap doors are not among them: the ROM has no record
+    of those.
+
+    memory: what was read of the ROM, by name in SETTING_READS. game_checks and seed: what drop_checks and decode
+    give of the same ROM."""
+    found: dict[str, Any] = {
+        "mode": "inverted" if memory["inverted"][0] else "open" if memory["starting_entrance"][0] else "standard",
+        "swordless": bool(memory["swordless"][0]),
+        "boss_shuffle": bool(memory["bosses_shuffled"][0]),
+        "enemy_shuffle": bool(memory["enemies_shuffled"][0]),
+        "enemy_drop_mode": "underworld" if memory["enemies_drop_underworld"][0] else "keys" if memory["enemies_drop"][0] & 0x01 else "none",
+        "open_pyramid": bool(memory["pyramid"][0] & 0x20),
+        # A seed that shuffles the falls has some hole land elsewhere than its own landing
+        "drop_shuffle": any(door != MANUAL_DROPS[hole] for hole, door in seed.falls.items()) or any(door != drop for drop, door in seed.drops.items()),
+    }
+    if memory["item_functionality"][0] in ITEM_FUNCTIONALITY_BYTES:
+        found["item_functionality"] = ITEM_FUNCTIONALITY_BYTES[memory["item_functionality"][0]]
+    goal = memory["ganons_tower_goal"]
+    if (goal[0], goal[2]) == (0x02, 0xFF) and goal[1] <= 7:
+        found["crystals_gt"] = str(goal[1])
+
+    in_dungeons, beyond_keys = bool(memory["pots_in_dungeons"][0] & 0x01), memory["pots_beyond_keys"][0] == 0x40
+    if in_dungeons and beyond_keys:
+        # The value whose pots are nearest to the ROM's: a seed can make checks of other pots than any value's
+        pots = [drop for drop in DROPS_BY_NAME.values() if drop.kind == "pot" and drop.modes]
+        found["pottery_mode"] = min(
+            POTTERY_BY_TABLE, key=lambda mode: sum((mode in pot.modes) != game_checks.has("pot", pot.room, pot.mask) for pot in pots)
+        )
+    else:
+        found["pottery_mode"] = "keys" if in_dungeons else "cave" if beyond_keys else "none"
+
+    # These two do nothing in a seed that leaves the doors alone, and nothing there tells them
+    if memory["doors_shuffled"][0]:
+        # Coupled doors lead back: see SeedMap.links
+        found["decoupled_doors"] = any(seed.leads.get(b) != a and b not in NO_WAY_BACK for a, b in seed.leads.items())
+        _doors, portals = doors_and_portals()
+        found["lobby_shuffle"] = any(seed.entrances[portal.name] != portal.door.name for portal in portals)
+    return found

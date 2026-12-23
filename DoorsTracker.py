@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from gui import files
 from gui.Doors import link_sprite, overworld, rooms
-from gui.Doors.options import AI_DISCLOSURE, CREDITS, OPTIONS, TRACKING_BUTTONS
+from gui.Doors.options import AI_DISCLOSURE, CREDITS, OPTIONS, TRACKER_BUTTONS
 from gui.Doors.tracker import BLOCK_OPTIONS, DungeonMap, Storage, Tracker
 from gui.qt.graph_page import Assets, GraphPage, wait_cursor
 from gui.qt.items_panel import picture
@@ -108,10 +108,10 @@ class MainWindow(QMainWindow):
             settings,
             self._set_option,
             {
-                # fit and relayout are the View panel's buttons. The Tracking panel's buttons call Tracker.press
+                # fit and relayout are the View panel's buttons. The Seed and Tracking panels' call Tracker.press
                 "fit": self._fit,
                 "relayout": self._relayout,
-                **{name: functools.partial(self._press, name) for name in TRACKING_BUTTONS},
+                **{name: functools.partial(self._press, name) for name in TRACKER_BUTTONS},
             },
         )
         self.tracking_box = self.panels.boxes["tracking"]

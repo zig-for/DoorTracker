@@ -71,7 +71,7 @@ class SeedDrops:
     def _is_check_in_game(self, drop: Drop) -> bool:
         """Whether the game's tables have a pot or an enemy as a check. Only while a game is read."""
         assert self.game_checks is not None
-        return bool(int.from_bytes(self.game_checks.tables[drop.kind][drop.room * 2 : drop.room * 2 + 2], "little") & self.mask(drop))
+        return self.game_checks.has(drop.kind, drop.room, self.mask(drop))
 
     def is_empty_in_game(self, drop: Drop) -> bool:
         """Whether an enemy that enemy shuffle changes, and that the settings would make a check, was seen to be
