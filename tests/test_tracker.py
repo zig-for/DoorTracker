@@ -15,7 +15,7 @@ from data.doors_sprite_data import REACHABLE
 from data.doors_sprite_data import dungeon_lobbies as sprite_lobbies
 from gui.Doors import link_sprite, seed_map, seed_settings
 from gui.Doors.kill_rooms import KILL_ROOMS_BY_SPRITE, PICKS, pick_for
-from gui.Doors.checks import DROPS, DROPS_BY_NAME, QUADRANTS_SEEN
+from gui.Doors.checks import CAVE_DROPS, DROPS, DROPS_BY_NAME, QUADRANTS_SEEN
 from gui.Doors.graph_model import THUMB
 from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, NO_SWORDS, PROGRESS_AT, STARTING_ITEMS, SWORD
 from gui.Doors.overworld import ENTRANCES, INTERIOR_NAMES
@@ -800,11 +800,16 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
     tracker._clear_map()
     assert tracker.seed_settings_wanted
 
-    # A seed that makes checks of some of the dungeons' pots and of none in a cave
-    some_dungeon_pots = [("pot", pot.room, pot.mask) for pots in DROPS.values() for pot in pots[:1] if pot.kind == "pot" and pot.modes]
+    # Reduced and Clustered make checks of every pot in a cave and of some of the dungeons'
+    in_caves = [("pot", pot.room, pot.mask) for pots in CAVE_DROPS.values() for pot in pots if pot.kind == "pot"]
+    some_in_dungeons = [("pot", pot.room, pot.mask) for pots in DROPS.values() for pot in pots[:1] if pot.kind == "pot"]
     tracker.connected = False
-    play(tracker, monkeypatch, steps, **game | {"drop_checks": some_dungeon_pots})
+    play(tracker, monkeypatch, steps, **game | {"drop_checks": in_caves + some_in_dungeons})
     assert tracker.settings["pottery_mode"] == "dungeon"
+    # Cave+Keys with the pots shuffled has none in the ROM's table
+    tracker.connected = False
+    play(tracker, monkeypatch, steps, **game | {"drop_checks": []})
+    assert tracker.settings["pottery_mode"] == "cavekeys"
 
 
 def test_the_cheat_reads_the_kind_of_every_enemy_that_enemy_shuffle_changes(tracker, monkeypatch):

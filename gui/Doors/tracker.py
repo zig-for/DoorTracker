@@ -928,10 +928,15 @@ class Tracker:
                 self.ui.warn("Settings not saved", f"{self.storage.location(SETTINGS)}\n\n{error!r}\n\nSettings changed from now on are not kept.")
 
     def set_option(self, name: str, value: bool | float | str) -> None:
-        self.set_setting(name, value)
+        """Set a setting as the user does in a panel. Pottery and Enemy Drops set by hand take over from what was
+        seen in a game."""
         if name in COUNTED.values():
-            # Set by hand: the setting takes over from what was seen in a game. The maps are drawn again below
-            self._drops_changed(self.drops.load({}), repaint=False)
+            self._drops_changed(self.drops.load({}), repaint=False)  # the maps are drawn again by _apply_option
+        self._apply_option(name, value)
+
+    def _apply_option(self, name: str, value: bool | float | str) -> None:
+        """Set a setting, and have the maps and the UI go by it."""
+        self.set_setting(name, value)
         self.ui.option_changed(name)
         with self.several_maps_changing():
             for dungeon in self.maps.values():
@@ -1350,7 +1355,7 @@ class Tracker:
                     return False
                 # The log is read by the seed's settings as they are set, which stay: _show_rooms goes by them
                 data = {**{dungeon: {} for dungeon in self.maps}, "seed": {name: self.settings[name] for name in seed_settings.DEFAULTS}}
-            seed =data.get("seed_hash")
+            seed = data.get("seed_hash")
             if seed is not None and self.game_seed is not None and seed != self.game_seed:
                 # With tracking left on, seed_seen would swap this map out again at the next reading
                 answer = await self.ui.ask(
@@ -1684,7 +1689,8 @@ class Tracker:
         self.seed_settings_wanted = False
         for name, value in found.items():
             if self.settings[name] != value:
-                self.set_option(name, value)
+                # Not set_option: what was seen of the game's pots and enemies is the same game's, and stays
+                self._apply_option(name, value)
 
     @property
     def seed_map_wanted(self) -> bool:
