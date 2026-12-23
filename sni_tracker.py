@@ -13,9 +13,9 @@ import grpc.aio
 import sni.sni_pb2 as sni_pb2
 import sni.sni_pb2_grpc as sni
 from data.doors_data import dark_tiles, door_coordinates, doors_data
-from gui.Doors import link_sprite, seed_map
+from gui.Doors import link_sprite, seed_map, seed_settings
 from gui.Doors.logic import DUNGEON_NUMBERS, ITEMS_AT, ITEMS_LENGTH
-from gui.Doors.overworld import CHECK_TABLES, FIRST_DARK_WORLD_AREA
+from gui.Doors.overworld import CHECK_TABLES, FIRST_DARK_WORLD_AREA, shuffle_settings_of
 from gui.Doors.overworld import TAB as OVERWORLD_TAB
 from gui.Doors.rooms import DOORS, MIRROR_ROUTE, tile_of
 
@@ -115,12 +115,14 @@ def build_multi_request(add_space, mem_mapping, addresses=mem_addresses):
 
 async def game_is_running(mem_stub, info_stub, uri: str, add_space, mem_mapping) -> bool:
     """Whether the device is running the game, for when no file is loaded: its ROM starts as the game's does, and
-    the device does not say its own menu is up. A device that does not say what file it runs has no such menu."""
+    the device does not say its own menu is up. A device that SNI cannot ask what file it runs has no such menu."""
     if (await read_rom(mem_stub, uri, add_space, mem_mapping, GAME_START_READ))["start"] != GAME_START:
         return False
     try:
         reply = await info_stub.FetchFields(sni_pb2.FieldsRequest(uri=uri, fields=[sni_pb2.Field.RomFileName]))
-    except grpc.aio.AioRpcError:
+    except grpc.aio.AioRpcError as error:
+        if error.code() != grpc.StatusCode.UNIMPLEMENTED:
+            raise
         return True
     return not (reply.values and reply.values[0].lower() in MENU_FILES)
 
@@ -479,6 +481,8 @@ async def _sni_session(ui: TrackerUI, args: argparse.Namespace, channel, forced_
                 if ui.seed_settings_wanted and game.settings is None and game.seed is not None:
                     settings_read = await read_rom(mem_stub, dev_uri, dev_addrspace, mem_mapping, seed_map.SETTING_READS)
                     game.settings = seed_map.settings_of(settings_read, game.drop_checks, game.seed)
+                    # The entrances' settings go by the others, which say which entrances a type leaves alone
+                    game.settings |= shuffle_settings_of(game.seed.outside_interiors, seed_settings.DEFAULTS | game.settings)
 
             # Before the race check, so a race seed gets its own map even though it is not tracked
             if not await ui.seed_seen(data["seed_hash"]):

@@ -330,9 +330,10 @@ POTTERY_BY_TABLE = ("cavekeys", "dungeon", "nonempty", "lottery")
 
 
 def settings_of(memory: Mapping[str, bytes], game_checks: Mapping[str, bytes], seed: SeedMap) -> dict[str, Any]:
-    """The seed's settings that a ROM tells, by name in seed_settings.DEFAULTS. The type of entrance shuffle, whether
-    the player's house is shuffled and the two settings of the trap doors are not among them: the ROM has no record
-    of those. Nor is the number of crystals for Ganon's Tower, which the player finds out in the game.
+    """The seed's settings that a ROM tells, by name in seed_settings.DEFAULTS. The two settings of the trap doors are
+    not among them: the ROM has no record of those. Nor is the number of crystals for Ganon's Tower, which the player
+    finds out in the game. The type of entrance shuffle and whether the player's house is shuffled are told from
+    where the entrances lead, by overworld.shuffle_settings_of.
 
     memory: what was read of the ROM, by name in SETTING_READS. game_checks: the same ROM's tables of the pots and
     enemies that are checks, by name in DROP_CHECK_READS. seed: what decode gives of the same ROM."""

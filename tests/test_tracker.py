@@ -93,6 +93,16 @@ class PlaybackOver(grpc.aio.AioRpcError):
         pass
 
 
+class NotSupported(grpc.aio.AioRpcError):
+    """What SNI answers for a call the device's driver does not have."""
+
+    def __init__(self):
+        pass
+
+    def code(self):
+        return grpc.StatusCode.UNIMPLEMENTED
+
+
 def play(
     tracker,
     monkeypatch,
@@ -119,7 +129,7 @@ def play(
     rom: the ROM's data for the seed's layout, from support.a_rom. With none, every entrance comes in by its own door.
     sprite: the ROM's player sprite data, keyed as in link_sprite.READS. Missing keys read as zeros.
     settings: the ROM's bytes for the seed's settings, by name in seed_map.SETTING_READS. The rest are zeros.
-    running_file: the file the device says it is running.
+    running_file: the file the device says it is running. None for a device that SNI cannot ask.
     during_check_read: called while the tracker awaits its read of the collected checks.
     before_reading: called while the tracker awaits each reading of the player's position.
     """
@@ -202,6 +212,8 @@ def play(
             pass
 
         async def FetchFields(self, request):
+            if running_file is None:
+                raise NotSupported()
             return Reply(values=[running_file])
 
     monkeypatch.setattr(sni_tracker.sni, "DevicesStub", Devices)
@@ -785,9 +797,12 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
         "doors_shuffled": b"\x02",
     }
     nonempty_pots = [("pot", pot.room, pot.mask) for pots in DROPS.values() for pot in pots if pot.kind == "pot" and "nonempty" in pot.modes]
+    # An inverted seed has the two towers behind each other's entrances. This one has two dungeons swapped as well
+    outside = {"Ganons Tower": "Agahnims Tower", "Eastern Palace": "Tower of Hera"}
+    outside |= {interior: entrance for entrance, interior in outside.items()}
     # A game as that seed starts it: no sword to find, and Zelda not waiting in her cell
     game = dict(
-        rom=a_rom(VANILLA, default_one_way_connections, moved={"Desert West": "Desert East Lobby S", "Desert East": "Desert West S"}),
+        rom=a_rom(VANILLA, default_one_way_connections, moved={"Desert West": "Desert East Lobby S", "Desert East": "Desert West S"}, outside=outside),
         settings=in_rom,
         drop_checks=nonempty_pots,
         equipment={SWORD: NO_SWORDS, PROGRESS_AT: 2},
@@ -801,6 +816,7 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
         "pottery_mode": "nonempty",
         "open_pyramid": True,
         "lobby_shuffle": True,
+        "entrance_shuffle": "dungeonssimple",
     }
 
     # Not unless it is asked for
@@ -824,9 +840,9 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
     assert tracker.seed_settings_wanted
 
     # They are loaded at the game's title, before a file is. Not while the device says its own menu is up, when
-    # it still has the last game's ROM
+    # it still has the last game's ROM. A device that cannot be asked what it runs has no such menu
     at_title = [(None, steps[0][1] | {"gamemode": "01"})] * 2
-    for running_file, is_loaded in (("/sd2snes/m3nu.bin", False), ("/games/seed.sfc", True)):
+    for running_file, is_loaded in (("/sd2snes/m3nu.bin", False), ("/games/seed.sfc", True), (None, True)):
         tracker.connected = False
         tracker._clear_map()
         tracker.seed_settings_wanted = True

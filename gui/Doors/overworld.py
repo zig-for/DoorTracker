@@ -506,6 +506,54 @@ OLD_CRYSTALS_SET = tuple(str(count) for count in range(len(CRYSTALS)))
 Spot = Entrance | Check | MedallionSpot
 
 
+def shuffle_settings_of(outside_interiors: Mapping[str, int], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """A seed's type of entrance shuffle and whether it shuffles the player's house, told from the interior behind
+    every entrance: of the types whose rules can place every entrance where the seed has it, the one that leaves the
+    least open. Insanity is not among them, as where the doors out of its interiors lead is not read: such a seed is
+    told as the type nearest to it.
+
+    outside_interiors: entrance -> the number of its interior, as seed_map.SeedMap has it. settings: the seed's other
+    settings that entrance_shuffle.rules goes by. Returns nothing if no type fits, or no interiors were read."""
+    is_inverted = settings["mode"] == "inverted"
+    entrances = INVERTED_ENTRANCES if is_inverted else ENTRANCES
+    behind = {entrance: outside_interiors[entrance] for entrance in ENTRANCES if entrance in outside_interiors}
+
+    def number_of(interior: str) -> int:
+        """An interior's number, from its name in the rules: the entrance it is behind in the original game."""
+        return ENTRANCES[interior].own_interior
+
+    def fits(rules: entrance_shuffle.Rules) -> bool:
+        for entrance, interior in behind.items():
+            can_be = [name for name in rules.can_lead_to[entrance] if number_of(name) == interior]
+            if not can_be:
+                return False
+            # What the type places along with the entrance. Not for an interior that several entrances share in the
+            # original game, which has no one name
+            placed_with = rules.found_with(entrance, can_be[0]) if len(can_be) == 1 else {}
+            if any(other in behind and behind[other] != number_of(other_interior) for other, other_interior in placed_with.items()):
+                return False
+        for cave in rules.same_world_caves:
+            numbers = {number_of(interior) for interior in cave}
+            if len({entrances[entrance].in_dark_world for entrance, interior in behind.items() if interior in numbers}) > 1:
+                return False
+        return True
+
+    fitting = []
+    for shuffle, _label in entrance_shuffle.TYPES:
+        for shuffles_house in (False, True):
+            type_settings = {**settings, "entrance_shuffle": shuffle, "shuffle_links_house": shuffles_house}
+            rules = entrance_shuffle.rules(type_settings, DARK_ENTRANCES[is_inverted])
+            if rules.coupled and fits(rules):
+                # How much the type leaves open: the interiors each entrance can lead to, then whether a cave's
+                # entrances can be in both worlds, then whether two entrances need not swap
+                open_to = (sum(map(len, rules.can_lead_to.values())), -len(rules.same_world_caves), not rules.swapped)
+                fitting.append((open_to, shuffle, shuffles_house))
+    if not behind or not fitting:
+        return {}
+    _open_to, shuffle, shuffles_house = min(fitting, key=lambda fit: fit[0])
+    return {"entrance_shuffle": shuffle, "shuffle_links_house": shuffles_house}
+
+
 def nearest_entrance(
     entrances: Mapping[str, Entrance], in_dark_world: bool, x: float, y: float, reach: float, is_hole: bool | None = None
 ) -> str | None:

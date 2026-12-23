@@ -173,11 +173,32 @@ def test_coming_out_of_a_cave_records_nothing_in_a_type_whose_exits_lead_elsewhe
 
 
 def test_a_file_from_before_the_types_loads_as_vanilla_or_as_the_type_that_assumes_least():
-    assert options.parse_settings("entrance_shuffle: false") == {"entrance_shuffle": "vanilla"}
-    assert options.parse_settings("entrance_shuffle: true") == {"entrance_shuffle": "crossed"}
     tracker = new_tracker()
     data = yaml.safe_load(tracker.tracker_file())
     data["seed"]["entrance_shuffle"] = True
     data[overworld.TAB] = {"found": {"Chicken House": "Brewery"}}
     tracker.load_data(data)
     assert tracker.settings["entrance_shuffle"] == "crossed" and tracker.overworld.model.leads_to("Chicken House") == "Brewery"
+    data["seed"]["entrance_shuffle"] = False
+    tracker.load_data(data)
+    assert tracker.settings["entrance_shuffle"] == "vanilla"
+
+
+def test_the_type_is_told_from_where_a_seeds_entrances_lead():
+    def told(swapped, mode="open"):
+        """What is told of a seed that has these entrances lead to each other's interiors, and the rest to their own."""
+        swapped = swapped | {interior: entrance for entrance, interior in swapped.items()}
+        if mode == "inverted":
+            swapped = dict(zip(entrance_shuffle.INVERTED_SWAP, reversed(entrance_shuffle.INVERTED_SWAP))) | swapped
+        interiors = {entrance: ENTRANCES[swapped.get(entrance, entrance)].own_interior for entrance in ENTRANCES}
+        return overworld.shuffle_settings_of(interiors, {**options.DEFAULT_SETTINGS, "mode": mode})
+
+    for mode in ("open", "standard", "inverted"):
+        assert told({}, mode) == {"entrance_shuffle": "vanilla", "shuffle_links_house": False}
+    # Two dungeons swapped, which the type that shuffles only the dungeons does
+    assert told({"Eastern Palace": "Tower of Hera"}) == {"entrance_shuffle": "dungeonssimple", "shuffle_links_house": False}
+    # A dungeon behind a house's door takes a type that shuffles the two together
+    assert told({"Eastern Palace": "Kakariko Shop"})["entrance_shuffle"] == "full"
+    assert told({"Links House": "Kakariko Shop"})["shuffle_links_house"]
+    # Nothing is told where no interiors were read
+    assert overworld.shuffle_settings_of({}, options.DEFAULT_SETTINGS) == {}
