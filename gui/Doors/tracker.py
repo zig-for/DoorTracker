@@ -931,6 +931,8 @@ class Tracker:
             for dungeon in self.maps.values():
                 dungeon.clear()
             self.overworld.clear()
+        # The items panel shows the numbers of crystals, which went with the overworld's map
+        self.ui.held_changed()
 
     def _forget_game(self) -> None:
         """Reset what came from the previous game: cheat_wanted, and the items and small keys."""

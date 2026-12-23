@@ -167,8 +167,11 @@ def test_a_click_in_the_items_panel_steps_how_many_crystals_a_goal_takes():
     old_file["seed"]["crystals_gt"] = "3"
     tracker.load_data(old_file)
     assert model.crystals_needed == {"Ganons Tower": 3}
+    # They are gone with the map, and the items panel is drawn again without them
+    drawn = []
+    tracker.ui.held_changed = lambda: drawn.append(dict(model.crystals_needed))
     tracker._clear_map()
-    assert model.crystals_needed == {}
+    assert model.crystals_needed == {} and drawn[-1] == {}
 
 
 def test_an_entrance_found_to_be_a_dark_room_has_a_lamp_in_a_circle_that_says_whether_the_player_has_one():
