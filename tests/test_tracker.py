@@ -15,7 +15,7 @@ from data.doors_sprite_data import REACHABLE
 from data.doors_sprite_data import dungeon_lobbies as sprite_lobbies
 from gui.Doors import link_sprite, seed_map, seed_settings
 from gui.Doors.kill_rooms import KILL_ROOMS_BY_SPRITE, PICKS, pick_for
-from gui.Doors.checks import DROPS, QUADRANTS_SEEN
+from gui.Doors.checks import DROPS, DROPS_BY_NAME, QUADRANTS_SEEN
 from gui.Doors.graph_model import THUMB
 from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, NO_SWORDS, PROGRESS_AT, STARTING_ITEMS, SWORD
 from gui.Doors.overworld import ENTRANCES, INTERIOR_NAMES
@@ -761,7 +761,7 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
         "pyramid": b"\x20",
         "doors_shuffled": b"\x02",
     }
-    nonempty_pots = [("pot", pot.room, pot.mask) for pots in DROPS.values() for pot in pots if pot.kind == "pot" and "nonempty" in pot.modes]
+    nonempty_pots = [("pot", pot.room, pot.mask) for pot in DROPS_BY_NAME.values() if pot.kind == "pot" and "nonempty" in pot.modes]
     # A game as that seed starts it: no sword to find, and Zelda not waiting in her cell
     game = dict(
         rom=a_rom(VANILLA, default_one_way_connections, moved={"Desert West": "Desert East Lobby S", "Desert East": "Desert West S"}),
@@ -796,6 +796,15 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
     tracker.connected = False
     play(tracker, monkeypatch, steps, **game)
     assert tracker.settings["open_pyramid"]
+    # And again for a new map of the game
+    tracker._clear_map()
+    assert tracker.seed_settings_wanted
+
+    # A seed that makes checks of some of the dungeons' pots and of none in a cave
+    some_dungeon_pots = [("pot", pot.room, pot.mask) for pots in DROPS.values() for pot in pots[:1] if pot.kind == "pot" and pot.modes]
+    tracker.connected = False
+    play(tracker, monkeypatch, steps, **game | {"drop_checks": some_dungeon_pots})
+    assert tracker.settings["pottery_mode"] == "dungeon"
 
 
 def test_the_cheat_reads_the_kind_of_every_enemy_that_enemy_shuffle_changes(tracker, monkeypatch):

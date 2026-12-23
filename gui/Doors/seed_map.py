@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from gui.Doors.checks import DROPS_BY_NAME, ORIGINAL_SPRITES
+from gui.Doors.checks import CAVE_DROPS, DROPS_BY_NAME, ORIGINAL_SPRITES, Drop
 from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import MANUAL_DROPS, tile_of
 from gui.Doors.seed_settings import MEDALLIONS
@@ -435,9 +435,9 @@ SETTING_READS = {
     "doors_shuffled": (0x138002, 1),  # Rom.py: 0 in a seed that leaves the dungeons' doors alone
 }
 ITEM_FUNCTIONALITY_BYTES = {0x03: "normal", 0x02: "hard", 0x00: "expert"}
-# The values of Pottery that make checks of pots in dungeons and of more than those with keys: a ROM has no byte
-# that tells them apart, and its table of the pots that are checks does
-POTTERY_BY_TABLE = ("cavekeys", "dungeon", "nonempty", "lottery")
+# The values of Pottery that make checks of pots in dungeons and in caves: a ROM has no byte that tells them apart,
+# and its table of the pots that are checks does
+POTTERY_WITH_CAVES = ("cavekeys", "nonempty", "lottery")
 
 
 def settings_of(memory: Mapping[str, bytes], game_checks: DropChecks, seed: SeedMap) -> dict[str, Any]:
@@ -462,11 +462,17 @@ def settings_of(memory: Mapping[str, bytes], game_checks: DropChecks, seed: Seed
 
     in_dungeons, beyond_keys = bool(memory["pots_in_dungeons"][0] & 0x01), memory["pots_beyond_keys"][0] == 0x40
     if in_dungeons and beyond_keys:
-        # The value whose pots are nearest to the ROM's: a seed can make checks of other pots than any value's
-        pots = [drop for drop in DROPS_BY_NAME.values() if drop.kind == "pot" and drop.modes]
-        found["pottery_mode"] = min(
-            POTTERY_BY_TABLE, key=lambda mode: sum((mode in pot.modes) != game_checks.has("pot", pot.room, pot.mask) for pot in pots)
-        )
+
+        def is_check(pot: Drop) -> bool:
+            return game_checks.has("pot", pot.room, pot.mask)
+
+        if not any(is_check(pot) for pots in CAVE_DROPS.values() for pot in pots if pot.kind == "pot"):
+            # Reduced and Clustered too, which make checks of only some of the dungeons' pots
+            found["pottery_mode"] = "dungeon"
+        else:
+            # The value whose pots are nearest to the ROM's: a seed can make checks of other pots than any value's
+            pots = [drop for drop in DROPS_BY_NAME.values() if drop.kind == "pot" and drop.modes]
+            found["pottery_mode"] = min(POTTERY_WITH_CAVES, key=lambda mode: sum((mode in pot.modes) != is_check(pot) for pot in pots))
     else:
         found["pottery_mode"] = "keys" if in_dungeons else "cave" if beyond_keys else "none"
 

@@ -130,8 +130,11 @@ def test_a_spoiler_says_which_of_the_original_trap_doors_the_seed_kept():
 
 def test_opening_a_spoiler_log_shows_its_map_and_a_file_that_is_neither_changes_nothing(tracker):
     log = "Doors:\n\nEastern Courtyard N <=> Eastern Darkness S (Eastern Palace)\n\nDoor Types:\n\nEastern Courtyard N (Eastern Palace) Trap Door\n"
+    tracker.set_option("decoupled_doors", True)
     assert asyncio.run(tracker.open_text(log, "spoiler.txt"))
     model = tracker.maps["Eastern_Palace"].model
+    # The log is read by the seed's settings as they were set
+    assert tracker.settings["decoupled_doors"]
     assert tracker.ui.warnings == [] and DOORS["Eastern Courtyard N"].tile in model.tiles
     assert model.special_doors["Eastern Courtyard N"] == "Trap Door"
 
