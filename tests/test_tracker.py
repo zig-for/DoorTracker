@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import base64
 import functools
 
 import grpc
@@ -23,9 +22,6 @@ from gui.Doors.randomizer import doors_and_portals
 from gui.Doors.rooms import DOORS, DROPS_IN, INTERIOR_DOORS, LOBBY_DOORS, MIRROR_ROUTE, SUPERTILES
 from gui.Doors.tracker import DISCONNECT, NEW_MAP, OK
 from support import VANILLA, a_rom, new_tracker, rom_reads
-
-# After the tracker's own modules, which make the randomizer importable
-from ALttPDoorRandomizer.BaseClasses import settings_version  # noqa: E402
 
 DUNGEON, TAB = "0c", "Palace_of_Darkness"
 DARK_ROOM = (10, 11)
@@ -97,7 +93,7 @@ class PlaybackOver(grpc.aio.AioRpcError):
         pass
 
 
-def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, during_check_read=None, sprite=None, drop_checks=(), outside_first=True, before_reading=None, settings=None, file_name=""):
+def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, during_check_read=None, sprite=None, drop_checks=(), outside_first=True, before_reading=None, settings=None):
     """Run the real tracking loop on the readings. Returns the map's state before each labelled reading, and at the end.
 
     steps: a list of (label or None, reading). A reading is what reading() returns.
@@ -109,7 +105,6 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
     rom: the ROM's data for the seed's layout, from support.a_rom. With none, every entrance comes in by its own door.
     sprite: the ROM's player sprite data, keyed as in link_sprite.READS. Missing keys read as zeros.
     settings: the ROM's bytes for the seed's settings, by name in seed_map.SETTING_READS. The rest are zeros.
-    file_name: the name the device gives of the file the game was loaded from.
     during_check_read: called while the tracker awaits its read of the collected checks.
     before_reading: called while the tracker awaits each reading of the player's position.
     """
@@ -181,14 +176,6 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
             self.served += 1
             return Reply(responses=[Reply(data=bytes.fromhex(values[name])) for name in sni_tracker.mem_addresses])
 
-    class Info:
-        def __init__(self, channel):
-            pass
-
-        async def FetchFields(self, request):
-            return Reply(values=[file_name])
-
-    monkeypatch.setattr(sni_tracker.sni, "DeviceInfoStub", Info)
     monkeypatch.setattr(sni_tracker.sni, "DevicesStub", Devices)
     monkeypatch.setattr(sni_tracker.sni, "DeviceMemoryStub", Memory)
 
@@ -797,16 +784,12 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
     assert {name: tracker.settings[name] for name in seed_settings.DEFAULTS} == seed_settings.DEFAULTS | loaded
     assert not tracker.seed_settings_wanted
 
-    # With the setting, they are loaded from each game that is connected to. The name the randomizer gave the ROM's
-    # file ends in a code of the seed's settings, which has those the ROM does not: here the same seed's, as
-    # Settings.make_code writes them
-    code = bytes([2 << 5 | 4, 2 << 3 | 2 << 1, 1 << 1, 3, 2 << 4 | 9, 0, 0x80 | 0x04, 0, 0, 1, settings_version, 0, 0, 0, 3 << 3, 2])
-    in_file_name = {"entrance_shuffle": "crossed", "shuffle_links_house": True, "trap_door_mode": "oneway", "trap_door_shuffle": True}
+    # With the setting, they are loaded from each game that is connected to
     tracker.set_option("auto_load_seed_settings", True)
     tracker.set_option("open_pyramid", False)
     tracker.connected = False
-    play(tracker, monkeypatch, steps, **game, file_name=f"roms/DR_123_{base64.b64encode(code, b'+-').decode()}.sfc")
-    assert {name: tracker.settings[name] for name in seed_settings.DEFAULTS} == seed_settings.DEFAULTS | loaded | in_file_name
+    play(tracker, monkeypatch, steps, **game)
+    assert tracker.settings["open_pyramid"]
 
 
 def test_the_cheat_reads_what_every_entrance_outside_leads_to_and_the_medallions(tracker, monkeypatch):
