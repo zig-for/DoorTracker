@@ -900,11 +900,18 @@ class Tracker:
                 self.set_setting(name, value)
                 self.ui.option_changed(name)
 
+    def _auto_load_seed_settings(self) -> None:
+        """Ask for the seed's settings to be read from the game, if the user has that done and a game is being
+        read: for a game that is new to the tracker, and for a new map of the same one."""
+        if self.settings["auto_load_seed_settings"] and self.can_load_seed_settings:
+            self.seed_settings_wanted = True
+
     def _clear_map(self) -> None:
         self.progress.collected = set()
         self._forget_game()
         self._set_game_drops(None)
         self._replace_seed_settings(seed_settings.DEFAULTS)
+        self._auto_load_seed_settings()
         with self.several_maps_changing():
             for dungeon in self.maps.values():
                 dungeon.clear()
@@ -1059,7 +1066,7 @@ class Tracker:
                 self.game_seed = seed_hash
                 self._drop_options_changed()
                 self.ui.tracking_changed()
-                self.seed_settings_wanted = self.settings["auto_load_seed_settings"]
+                self._auto_load_seed_settings()
             if seed_hash == self.seed_hash:
                 return True
             saved = autosave_name(seed_hash)
@@ -1145,6 +1152,7 @@ class Tracker:
                 any(dungeon.model.edited for dungeon in self.maps.values())
                 or self.overworld.model.found
                 or self.overworld.model.icons
+                or self.overworld.model.medallions
                 or self.progress != Progress()
             ):
                 # Ask only if the map would be lost: it has no seed, or autosave is off
@@ -1195,8 +1203,9 @@ class Tracker:
                         f"{name}\n\nNeither a tracker file nor a spoiler log the tracker can read: it needs a Doors section and one player.",
                     )
                     return False
-                data = {dungeon: {} for dungeon in self.maps}
-            seed = data.get("seed_hash")
+                # The log is read by the seed's settings as they are set, which stay: _show_rooms goes by them
+                data = {**{dungeon: {} for dungeon in self.maps}, "seed": {name: self.settings[name] for name in seed_settings.DEFAULTS}}
+            seed =data.get("seed_hash")
             if seed is not None and self.game_seed is not None and seed != self.game_seed:
                 # With tracking left on, seed_seen would swap this map out again at the next reading
                 answer = await self.ui.ask(

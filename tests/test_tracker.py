@@ -790,6 +790,9 @@ def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
     tracker.connected = False
     play(tracker, monkeypatch, steps, **game)
     assert tracker.settings["open_pyramid"]
+    # And again for a new map of the game
+    tracker._clear_map()
+    assert tracker.seed_settings_wanted
 
 
 def test_the_cheat_reads_what_every_entrance_outside_leads_to_and_the_medallions(tracker, monkeypatch):
