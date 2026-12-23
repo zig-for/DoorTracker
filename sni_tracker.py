@@ -71,9 +71,9 @@ DROP_ENTRANCES = {f"{number:02x}": drop for drop, (number, _landing) in seed_map
 # this game's: the title, the file select and its screens and a file being loaded (0x00 to 0x05), and the game
 # playing itself (0x14). 0x0C and 0x0D are not used, and a byte past 0x1B is not this game running
 FILE_MODES = set(range(0x06, 0x1C)) - {0x0C, 0x0D, 0x14}
-# The modes before a file is loaded. The ROM is the game's in them as in any other, so the seed is told and its
-# settings can be loaded
-TITLE_MODES = range(0x00, 0x06)
+# The modes before a file is loaded, with the game playing itself, which it does when left at its title. The ROM is
+# the game's in them as in any other, so the seed is told and its settings can be loaded
+TITLE_MODES = {*range(0x00, 0x06), 0x14}
 # In TITLE_MODES the mode's byte does not tell the game from whatever else the device runs: see game_is_running.
 # GAME_START: the first instructions the game runs after a reset, which the randomizer leaves as they are
 GAME_START = bytes.fromhex("789c00429c0c429c0b429c40219c4121")
