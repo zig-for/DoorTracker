@@ -12,10 +12,10 @@ import sni_tracker
 from data.doors_data import dark_tiles, default_one_way_connections, door_coordinates, doors_data
 from data.doors_sprite_data import REACHABLE
 from data.doors_sprite_data import dungeon_lobbies as sprite_lobbies
-from gui.Doors import link_sprite, seed_map
+from gui.Doors import link_sprite, seed_map, seed_settings
 from gui.Doors.checks import DROPS
 from gui.Doors.graph_model import THUMB
-from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, STARTING_ITEMS
+from gui.Doors.logic import BITS, COMPASSES, DUNGEON_NUMBERS, ITEMS_AT, MAPS, NO_SWORDS, PROGRESS_AT, STARTING_ITEMS, SWORD
 from gui.Doors.overworld import ENTRANCES, INTERIOR_NAMES
 from gui.Doors.overworld import TAB as OVERWORLD_TAB
 from gui.Doors.randomizer import doors_and_portals
@@ -93,7 +93,7 @@ class PlaybackOver(grpc.aio.AioRpcError):
         pass
 
 
-def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, during_check_read=None, sprite=None, drop_checks=(), outside_first=True, before_reading=None):
+def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, during_check_read=None, sprite=None, drop_checks=(), outside_first=True, before_reading=None, settings=None):
     """Run the real tracking loop on the readings. Returns the map's state before each labelled reading, and at the end.
 
     steps: a list of (label or None, reading). A reading is what reading() returns.
@@ -104,6 +104,7 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
     equipment: {save data address: byte} for the items held.
     rom: the ROM's data for the seed's layout, from support.a_rom. With none, every entrance comes in by its own door.
     sprite: the ROM's player sprite data, keyed as in link_sprite.READS. Missing keys read as zeros.
+    settings: the ROM's bytes for the seed's settings, by name in seed_map.SETTING_READS. The rest are zeros.
     during_check_read: called while the tracker awaits its read of the collected checks.
     before_reading: called while the tracker awaits each reading of the player's position.
     """
@@ -118,10 +119,18 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
         tables[table][room * 2 : room * 2 + 2] = word.to_bytes(2, "little")
     for address, value in (equipment or {}).items():
         tables["items"][address - ITEMS_AT] = value
-    in_rom = {name: bytearray(size) for name, (_, size) in seed_map.DROP_CHECK_READS.items()}
+    # The ROM, as far as it is read: each stretch of in_seed_rom where it was read from, and the tables of the pots
+    # and enemies that are checks
+    rom_image = bytearray(0x200000)
+    stretches_read = [*rom_reads(in_seed_rom).values(), *seed_map.DROP_CHECK_READS.values(), *seed_map.SETTING_READS.values()]
+    for name, (address, size) in rom_reads(in_seed_rom).items():
+        rom_image[address : address + size] = in_seed_rom[name]
+    for name, value in (settings or {}).items():
+        address = seed_map.SETTING_READS[name][0]
+        rom_image[address : address + len(value)] = value
     for table, room, mask in drop_checks:
-        word = int.from_bytes(in_rom[table][room * 2 : room * 2 + 2], "little") | mask
-        in_rom[table][room * 2 : room * 2 + 2] = word.to_bytes(2, "little")
+        at = seed_map.DROP_CHECK_READS[table][0] + room * 2
+        rom_image[at : at + 2] = (int.from_bytes(rom_image[at : at + 2], "little") | mask).to_bytes(2, "little")
 
     def state():
         return {
@@ -154,13 +163,8 @@ def play(tracker, monkeypatch, steps, collected=(), equipment=None, rom=None, du
             for name, (address, size) in link_sprite.READS.items():
                 if request.requests[0].requestAddress == address:
                     return Reply(responses=[Reply(data=(sprite or {}).get(name, bytes(size)))])
-            for name, (address, size) in seed_map.DROP_CHECK_READS.items():
-                if address <= request.requests[0].requestAddress < address + size:
-                    return Reply(responses=[Reply(data=bytes(in_rom[name][piece.requestAddress - address :][: piece.size])) for piece in request.requests])
-            for name, (address, size) in rom_reads(in_seed_rom).items():
-                if address <= request.requests[0].requestAddress < address + size:
-                    pieces = [(piece.requestAddress - address, piece.size) for piece in request.requests]
-                    return Reply(responses=[Reply(data=in_seed_rom[name][at : at + length]) for at, length in pieces])
+            if any(address <= request.requests[0].requestAddress < address + size for address, size in stretches_read):
+                return Reply(responses=[Reply(data=bytes(rom_image[piece.requestAddress :][: piece.size])) for piece in request.requests])
             if before_reading is not None:
                 before_reading()
             if self.served == len(steps):
@@ -734,6 +738,60 @@ def test_the_cheat_reads_the_seeds_map_out_of_the_rom(tracker, monkeypatch):
     # The ROM has the doors as in the original game: a tab the player has not been in has its dungeon's rooms
     assert set(tracker.maps["Eastern_Palace"].model.tiles) == {tile for tile, record in SUPERTILES.items() if record.dungeon == "Eastern_Palace"}
     assert ("Eastern Cannonball S", "Eastern Lobby Bridge N") in [(link.door, link.linked_door) for link in tracker.maps["Eastern_Palace"].model.door_links]
+
+
+def test_the_seeds_settings_are_loaded_from_the_rom(tracker, monkeypatch):
+    tile, door = door_facing("No")
+    steps = [("in a room", reading(tile, door["x"], door["y"]))] * 2
+    in_rom = {
+        "inverted": b"\x01",
+        "swordless": b"\x01",
+        "item_functionality": b"\x02",
+        "bosses_shuffled": b"\x01",
+        "enemies_drop": b"\x01",
+        "enemies_drop_underworld": b"\x01",
+        "pots_in_dungeons": b"\x01",
+        "pots_beyond_keys": b"\x40",
+        "ganons_tower_goal": b"\x02\x03\xff",
+        "pyramid": b"\x20",
+        "doors_shuffled": b"\x02",
+    }
+    nonempty_pots = [("pot", pot.room, pot.mask) for pots in DROPS.values() for pot in pots if pot.kind == "pot" and "nonempty" in pot.modes]
+    # A game as that seed starts it: no sword to find, and Zelda not waiting in her cell
+    game = dict(
+        rom=a_rom(VANILLA, default_one_way_connections, moved={"Desert West": "Desert East Lobby S", "Desert East": "Desert West S"}),
+        settings=in_rom,
+        drop_checks=nonempty_pots,
+        equipment={SWORD: NO_SWORDS, PROGRESS_AT: 2},
+    )
+    loaded = {
+        "mode": "inverted",
+        "swordless": True,
+        "item_functionality": "hard",
+        "boss_shuffle": True,
+        "enemy_drop_mode": "underworld",
+        "pottery_mode": "nonempty",
+        "crystals_gt": "3",
+        "open_pyramid": True,
+        "lobby_shuffle": True,
+    }
+
+    # Not unless it is asked for
+    play(tracker, monkeypatch, steps, **game)
+    assert {name: tracker.settings[name] for name in seed_settings.DEFAULTS} == seed_settings.DEFAULTS | {"swordless": True}
+
+    # The button asks for it once
+    tracker.seed_settings_wanted = True
+    play(tracker, monkeypatch, steps, **game)
+    assert {name: tracker.settings[name] for name in seed_settings.DEFAULTS} == seed_settings.DEFAULTS | loaded
+    assert not tracker.seed_settings_wanted
+
+    # With the setting, they are loaded from each game that is connected to
+    tracker.set_option("auto_load_seed_settings", True)
+    tracker.set_option("crystals_gt", "7")
+    tracker.connected = False
+    play(tracker, monkeypatch, steps, **game)
+    assert tracker.settings["crystals_gt"] == "3"
 
 
 def test_the_cheat_reads_what_every_entrance_outside_leads_to_and_the_medallions(tracker, monkeypatch):

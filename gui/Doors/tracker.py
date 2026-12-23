@@ -687,6 +687,10 @@ class Tracker:
         self._player_heads: list[bytes] = []  # empty, or the player's head sprite for green, blue and red mail
         self._player_dungeon: str | None = None
         self.cheat_wanted = False  # Reveal All was confirmed and has not been applied yet
+        # The seed's settings are to be set from the connected game's ROM: sni_tracker.py reads them and calls
+        # seed_settings_read. Set by the Seed panel's button, and with auto_load_seed_settings for each game that
+        # is connected to
+        self.seed_settings_wanted = False
 
         self.shown: str | None = None  # the tab on screen, a dungeon's name or overworld.TAB; see show
         self.maps = {name: DungeonMap(self, name) for name in dungeon_worlds if name not in ("Overworld", "Underworld")}
@@ -1054,6 +1058,7 @@ class Tracker:
             if seed_hash != self.game_seed:
                 self.game_seed = seed_hash
                 self._drop_options_changed()
+                self.seed_settings_wanted = self.settings["auto_load_seed_settings"]
             if seed_hash == self.seed_hash:
                 return True
             saved = autosave_name(seed_hash)
@@ -1358,13 +1363,18 @@ class Tracker:
         self.ui.tracking_changed()
 
     async def press(self, button: str) -> None:
-        """Handle one of TRACKING_BUTTONS. The UI handles the View panel's buttons itself."""
+        """Handle one of TRACKER_BUTTONS. The UI handles the View panel's buttons itself."""
         if button == "reconnect":
             self.set_tracking(True)
         elif button == "refresh_devices":
             self.devices_wanted = True
         elif button == "reveal_all":
             await self.reveal_all()
+        elif button == "load_seed_settings":
+            if self.connected:
+                self.seed_settings_wanted = True
+            else:
+                self.ui.warn("Load From ROM", "SNI connection required.")
         else:
             raise ValueError(f"no button {button!r}")
 
@@ -1387,6 +1397,7 @@ class Tracker:
         self.ui.tracking_changed()
         if not connected:
             self.game_seed = None  # the next connection may be to a different game
+            self.seed_settings_wanted = False
             self._drop_options_changed()
 
     @property
@@ -1488,6 +1499,14 @@ class Tracker:
         that have a boss room with no boss set."""
         with_compass = self._holding("compass_reveals", COMPASSES)
         return [dungeon for name, dungeon in self.maps.items() if self.cheat_wanted or (name in with_compass and dungeon.model.bosses_to_reveal())]
+
+    def seed_settings_read(self, found: Mapping[str, Any]) -> None:
+        """Set the seed's settings to what the game's ROM shows of them: setting -> its value, for those the ROM
+        tells. See seed_settings_wanted."""
+        self.seed_settings_wanted = False
+        for name, value in found.items():
+            if self.settings[name] != value:
+                self.set_option(name, value)
 
     @property
     def seed_map_wanted(self) -> bool:

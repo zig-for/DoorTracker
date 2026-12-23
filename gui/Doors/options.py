@@ -64,6 +64,8 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
             (
                 "",
                 [
+                    Buttons((("load_seed_settings", "Load From ROM"),)),
+                    Option("auto_load_seed_settings", "Auto-load From ROM", "Load them from each game that auto-tracking connects to"),
                     Option("mode", "Mode", "A standard seed's rules for the escape hold until Zelda is delivered", choices=MODES),
                     Option("swordless", "Swordless"),
                     Option("item_functionality", "Item Functionality", choices=ITEM_FUNCTIONALITY),
@@ -146,10 +148,11 @@ PANELS: dict[str, list[list[tuple[str, list[Row]]]]] = {
         ]
     ],
 }
-# Names of the Tracking panel's buttons, including refresh buttons. Tracker.press handles each one
-TRACKING_BUTTONS = [
+# Names of the Seed and Tracking panels' buttons, including refresh buttons. Tracker.press handles each one
+TRACKER_BUTTONS = [
     name
-    for _heading, rows in PANELS["Tracking"][0]
+    for panel in ("Seed", "Tracking")
+    for _heading, rows in PANELS[panel][0]
     for row in rows
     for name in ([name for name, _label in row.buttons] if isinstance(row, Buttons) else [row.refresh] if isinstance(row, Dropdown) and row.refresh else [])
 ]
@@ -201,6 +204,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # The Tracking panel
     "tracking": True,  # the Auto-tracking checkbox. Tracker.connected says whether a game is connected
     "device": None,  # the device the user last picked
+    "auto_load_seed_settings": False,  # in the Seed panel, with the button that does it once
     "track_entrances": True,
     "map_reveals": False,
     "compass_reveals": False,
