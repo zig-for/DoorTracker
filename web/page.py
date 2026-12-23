@@ -205,7 +205,8 @@ class Page:
         js_page.showAutosave(self.tracker.autosave_on)
 
     def tracking_changed(self) -> None:
-        js_page.showTracking(self.tracker.tracking, self.tracker.light, self.tracker.status or "Auto-tracking disabled")
+        tracker = self.tracker
+        js_page.showTracking(tracker.tracking, tracker.light, tracker.status or "Auto-tracking disabled", tracker.can_load_seed_settings)
 
     def devices_changed(self) -> None:
         js_page.showDevices(json.dumps(self.tracker.devices), self.tracker.device or "")

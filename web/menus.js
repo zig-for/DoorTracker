@@ -95,14 +95,18 @@ addEventListener("contextmenu", (event) => { if (!event.target.closest("a")) eve
 // ---------------------------------------------------------------- panels
 
 // name -> {input, show}. input is the control's element, which page.js disables. show(value) displays a value in it.
-// The entries for a Dropdown and for a refresh button have no show
+// The entries for a Dropdown and for a button have no show
 const controls = {};
 
 function buildPanels(panels, settings, changed, actions) {
   // changed(name, value): called when the user changes a setting's control.
   // actions: name -> handler. A button's handler takes no argument. A TickBox's takes its checked state, and a
   // Dropdown's takes its value
-  const button = (name, label, properties) => element("button", { textContent: label, onclick: () => actions[name](), ...properties });
+  const button = (name, label, properties) => {
+    const input = element("button", { textContent: label, onclick: () => actions[name](), ...properties });
+    controls[name] = { input };
+    return input;
+  };
   const buildRow = (row) => {
     if (row.kind === "Buttons") return [element("div", { className: "row wide" }, ...row.buttons.map(([name, label]) => button(name, label)))];
     if (row.kind === "TickBox") {
@@ -115,9 +119,7 @@ function buildPanels(panels, settings, changed, actions) {
       controls[row.name] = { input };
       const across = element("div", { className: "row" }, input);
       if (row.refresh) {
-        const refresh = button(row.refresh, "↻", { title: "Refresh", ariaLabel: "Refresh", className: "refresh" });
-        controls[row.refresh] = { input: refresh };
-        across.append(refresh);
+        across.append(button(row.refresh, "↻", { title: "Refresh", ariaLabel: "Refresh", className: "refresh" }));
       }
       return [element("label", { textContent: row.label, htmlFor: row.name }), across];
     }

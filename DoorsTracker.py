@@ -346,6 +346,7 @@ class MainWindow(QMainWindow):
         self.tracking_box.setChecked(on)
         self.device_list.setEnabled(on and self.device_list.count() > 0)
         self.panels.buttons["refresh_devices"].setEnabled(on)
+        self.panels.buttons["load_seed_settings"].setEnabled(self.tracker.can_load_seed_settings)
         self.panels.set_light("Tracking", self.tracker.light)
         self.setWindowTitle(f"{TITLE} - {self.tracker.status}" if self.tracker.status else TITLE)
 

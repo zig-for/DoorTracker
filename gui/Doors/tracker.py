@@ -120,7 +120,7 @@ class UI(Protocol):
 
     def autosave_changed(self) -> None: ...  # Tracker.autosave_on changed
 
-    def tracking_changed(self) -> None: ...  # Tracker.tracking, light or status changed
+    def tracking_changed(self) -> None: ...  # Tracker.tracking, light, status or can_load_seed_settings changed
 
     def devices_changed(self) -> None: ...  # Tracker.devices or device changed
 
@@ -1058,6 +1058,7 @@ class Tracker:
             if seed_hash != self.game_seed:
                 self.game_seed = seed_hash
                 self._drop_options_changed()
+                self.ui.tracking_changed()
                 self.seed_settings_wanted = self.settings["auto_load_seed_settings"]
             if seed_hash == self.seed_hash:
                 return True
@@ -1281,6 +1282,12 @@ class Tracker:
 
         return [drop for drop in DROPS.get(tile, ()) if is_check(drop)]
 
+    @property
+    def can_load_seed_settings(self) -> bool:
+        """Whether the Seed panel's Load From ROM button is enabled: a game is being read. The UI shows it again
+        with tracking_changed."""
+        return self.game_seed is not None
+
     def can_set(self, option: str) -> bool:
         """Whether a setting's control is enabled. Pottery and Enemy Drops are disabled while a game is read: its
         tables say which drops are checks, and are given again on every reading. Otherwise setting one drops the
@@ -1371,10 +1378,7 @@ class Tracker:
         elif button == "reveal_all":
             await self.reveal_all()
         elif button == "load_seed_settings":
-            if self.connected:
-                self.seed_settings_wanted = True
-            else:
-                self.ui.warn("Load From ROM", "SNI connection required.")
+            self.seed_settings_wanted = self.can_load_seed_settings
         else:
             raise ValueError(f"no button {button!r}")
 
@@ -1394,11 +1398,11 @@ class Tracker:
     @connected.setter
     def connected(self, connected: bool) -> None:
         self._connected = connected
-        self.ui.tracking_changed()
         if not connected:
             self.game_seed = None  # the next connection may be to a different game
             self.seed_settings_wanted = False
             self._drop_options_changed()
+        self.ui.tracking_changed()
 
     @property
     def lost(self) -> bool:

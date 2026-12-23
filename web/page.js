@@ -80,8 +80,9 @@ globalThis.page = {
     }
     optionShown(name);
   },
-  showTracking(on, colour, status) {
+  showTracking(on, colour, status, canLoadSeedSettings) {
     controls.tracking.show(on);
+    controls.load_seed_settings.input.disabled = !canLoadSeedSettings;
     controls.device.input.disabled = !on || !controls.device.input.options[0].value;
     controls.refresh_devices.input.disabled = !on;
     $("light").style.background = colour;
